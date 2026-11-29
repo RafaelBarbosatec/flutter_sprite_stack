@@ -655,6 +655,134 @@ class SpriteStackScene {
     return nearest;
   }
 
+  /// Casts a ray through world space from [from] and returns the first collider
+  /// it enters, or `null` when nothing blocks it.
+  ///
+  /// The 3D counterpart of [raycastGround]: a body only blocks the ray inside
+  /// `z = 0 .. height`, so a shot clears a low wall and a sentry looks over a
+  /// crate. [from] is used at its real height — pass the eye, not the feet — and
+  /// [direction] is a world vector that may point up or down; it is normalised
+  /// internally, so it does not need length 1.
+  ///
+  /// * [maxDistance] caps the reach, in world units.
+  /// * [ignore] skips one object, normally the caster.
+  /// * [ignoreAll] skips several: a line-of-sight query passes the target here,
+  ///   because its own body would stop the ray at its surface.
+  /// * [stepHeight] leaves out bodies no taller than it, matching [move], so a
+  ///   ray does not stop at a curb the character can walk over.
+  ///
+  /// ```dart
+  /// final eye = player.position + const SpriteStackPoint(0, 0, 40);
+  /// final hit = scene.raycast(eye, aim, maxDistance: 400, ignore: player);
+  /// if (hit?.object case final Door door) door.open();
+  /// ```
+  SpriteStackRayHit? raycast(
+    SpriteStackPoint from,
+    SpriteStackPoint direction, {
+    double maxDistance = double.infinity,
+    SpriteStackSceneObject? ignore,
+    Iterable<SpriteStackSceneObject> ignoreAll = const [],
+    double stepHeight = 0,
+  }) {
+    final length = direction.length;
+    if (length < 1e-9 || maxDistance <= 0 || maxDistance.isNaN) return null;
+    final unit = direction * (1 / length);
+
+    SpriteStackRayHit? nearest;
+    for (final body in collisionBodies(
+      ignore: ignore,
+      ignoreAll: ignoreAll,
+      stepHeight: stepHeight,
+    )) {
+      final distance = body.rayDistance3D(from, unit, maxDistance: maxDistance);
+      if (distance == null) continue;
+      if (nearest != null && distance >= nearest.distance) continue;
+      nearest = SpriteStackRayHit(
+        body: body,
+        point: from + unit * distance,
+        distance: distance,
+      );
+    }
+    return nearest;
+  }
+
+  /// Whether a straight line from [from] to [to] arrives without entering a
+  /// collider.
+  ///
+  /// Both ends are world points, so pass the eye and the target at their real
+  /// heights: a guard whose eye is at `z = 40` sees over a 30-unit fence, and
+  /// the same guard blocks his own view if you pass his feet.
+  ///
+  /// [ignore] is the observer and [ignoreAll] takes the rest — normally the
+  /// target, whose own body would otherwise stop the line at its surface.
+  /// [stepHeight] drops bodies short enough to walk over, so a curb does not
+  /// break sight.
+  ///
+  /// ```dart
+  /// final seen = scene.hasLineOfSight(
+  ///   guard.position + const SpriteStackPoint(0, 0, 40),
+  ///   player.position + const SpriteStackPoint(0, 0, 20),
+  ///   ignore: guard,
+  ///   ignoreAll: [player],
+  /// );
+  /// ```
+  bool hasLineOfSight(
+    SpriteStackPoint from,
+    SpriteStackPoint to, {
+    SpriteStackSceneObject? ignore,
+    Iterable<SpriteStackSceneObject> ignoreAll = const [],
+    double stepHeight = 0,
+  }) {
+    final delta = to - from;
+    final distance = delta.length;
+    if (distance < 1e-9) return true;
+    final hit = raycast(
+      from,
+      delta,
+      maxDistance: distance,
+      ignore: ignore,
+      ignoreAll: ignoreAll,
+      stepHeight: stepHeight,
+    );
+    return hit == null;
+  }
+
+  /// Whether [target] sits inside a cone of [halfAngle] radians around
+  /// [direction], measured from [origin].
+  ///
+  /// Pure geometry: it never looks at colliders. Compose it with
+  /// [hasLineOfSight] for aggro that needs both an angle and a clear line.
+  ///
+  /// [direction] need not be normalised and may point up or down, so a flying
+  /// prop can scan a cone in 3D. [halfAngle] is half the cone's opening —
+  /// `pi / 4` is a 90-degree field of view — and [maxDistance] caps the range.
+  ///
+  /// ```dart
+  /// final inCone = scene.inFieldOfView(
+  ///   guard.position,
+  ///   SpriteStackFollowCamera.forwardOf(guard.yaw),
+  ///   player.position,
+  ///   halfAngle: 0.7,
+  ///   maxDistance: 300,
+  /// );
+  /// ```
+  bool inFieldOfView(
+    SpriteStackPoint origin,
+    SpriteStackPoint direction,
+    SpriteStackPoint target, {
+    double halfAngle = math.pi / 4,
+    double maxDistance = double.infinity,
+  }) {
+    final delta = target - origin;
+    final distance = delta.length;
+    if (distance > maxDistance) return false;
+    if (distance < 1e-9) return true;
+    if (direction.length < 1e-9) return false;
+    if (halfAngle.isNaN || halfAngle < 0) return false;
+    final limit = halfAngle.clamp(0.0, math.pi).toDouble();
+    return delta.normalized.dot(direction.normalized) >= math.cos(limit);
+  }
+
   SpriteStackSceneProjection? _projectObject(
     SpriteStackSceneObject object,
     Size size,
@@ -936,19 +1064,27 @@ class SpriteStackScene {
   /// Resolves every blocking prop to a world-space body.
   ///
   /// [ignore] skips one object, normally the character being moved (pass the
-  /// same object to [move]). Bodies no taller than [stepHeight] are left out,
-  /// so a character can step over curbs and low props.
+  /// same object to [move]). [ignoreAll] skips several — a set of observers, or
+  /// the target of a line-of-sight query, whose own body would otherwise block
+  /// the line to its centre. Bodies no taller than [stepHeight] are left out, so
+  /// a character can step over curbs and low props.
   ///
   /// Objects without a [SpriteStackSceneObject.collider] are walk-through and
   /// cost nothing. Volume resolution is cached per object, so repeated calls
   /// only redo the projection maths.
   List<SpriteStackCollisionBody> collisionBodies({
     SpriteStackSceneObject? ignore,
+    Iterable<SpriteStackSceneObject> ignoreAll = const [],
     double stepHeight = 0,
   }) {
+    Set<SpriteStackSceneObject>? skipped;
+    if (ignoreAll.isNotEmpty) {
+      skipped = Set<SpriteStackSceneObject>.identity()..addAll(ignoreAll);
+    }
     final bodies = <SpriteStackCollisionBody>[];
     for (final object in objects) {
       if (identical(object, ignore)) continue;
+      if (skipped != null && skipped.contains(object)) continue;
       final body = collisionBodyOf(object);
       if (body == null) continue;
       if (body.height <= stepHeight) continue;

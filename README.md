@@ -38,6 +38,9 @@ slices (ground slice on the left)
 - **Pixel-art finish**: crisp 1 px ink outline and a projected ground shadow,
   matching the reference `viewer.html` look.
 - **Tiny API**: load a strip, call `render`.
+- **Gameplay queries included**: collision identity and contact events, picking,
+  tap-to-ground, 3D rays, line of sight and field of view — all against the same
+  proxy boxes.
 - **Flutter and any canvas-based engine**: `CustomPainter` for plain canvases;
   in Flame, Bonfire or a custom loop, call `render` from your own component.
 - **No 3D engine, no shaders, no platform channels** — it is just `Canvas`.
@@ -378,6 +381,38 @@ coin.pickPadding = 4;   // small prop, thumb-sized target
 
 final hit = scene.objectAt(tap.localPosition, size, padding: 6); // all props
 ```
+
+### Vision
+
+The same boxes answer "can I see it": `raycast` keeps the ray's height,
+`hasLineOfSight` wraps it for a point, and `inFieldOfView` is the cone.
+
+```dart
+final eye = guard.position + const SpriteStackPoint(0, 0, 40);
+final target = player.position + const SpriteStackPoint(0, 0, 20);
+
+final inCone = scene.inFieldOfView(
+  guard.position,
+  SpriteStackFollowCamera.forwardOf(guard.yaw),
+  player.position,
+  halfAngle: 0.7,   // 80-degree cone
+  maxDistance: 300,
+);
+final clear = scene.hasLineOfSight(
+  eye,
+  target,
+  ignore: guard,        // the observer
+  ignoreAll: [player],  // its own body would stop the line at its surface
+);
+
+final aggro = inCone && clear;
+```
+
+A body is a box from `z = 0` up to its height, so an eye above a low wall sees
+over it and a shot can clear a crate — no extra colliders. `raycast` returns the
+impact point with its real `z`; `hit.offset` drops it when you need the ground
+position. All three are pure queries: they allocate one body list per call and
+are meant for a throttled AI tick, not per prop per frame.
 
 ## Animation
 
@@ -863,6 +898,9 @@ collapses to nothing.
   rectangle and can block empty corners. There are no slopes, ramps, step-up
   onto props or vertical movement; `stepHeight` only ignores short bodies
   entirely. Props never push each other.
+- **Vision uses the same boxes.** `raycast`, `hasLineOfSight` and `inFieldOfView`
+  test the proxy box in 3D, with no per-voxel silhouette: a tall thin wall
+  blocks its whole rectangle and an L-shaped prop blocks its bounding footprint.
 - **Uniform slices only**: `sliceCount` must match the asset and divide its
   width exactly.
 - A very large `scale` plus many slices costs fill rate; cache or pre-bake if

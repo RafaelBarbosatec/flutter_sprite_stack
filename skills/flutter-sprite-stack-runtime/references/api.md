@@ -240,11 +240,14 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane (`z = 0`); `null` above the horizon or behind the eye |
 | `objectAt(screen, size, {padding, ignore})` | The prop under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
 | `raycastGround(from, direction, {maxDistance, ignore, stepHeight})` | `SpriteStackRayHit?` — first collider a ground ray enters |
+| `raycast(from, direction, {maxDistance, ignore, ignoreAll, stepHeight})` | The same in 3D: the ray keeps its height and may point up or down |
+| `hasLineOfSight(from, to, {ignore, ignoreAll, stepHeight})` | `bool` — nothing entered between two world points (pass the target in `ignoreAll`) |
+| `inFieldOfView(origin, direction, target, {halfAngle, maxDistance})` | `bool` — target inside a cone; pure geometry, compose with `hasLineOfSight` |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line; may be off-canvas |
 | `move(position, {delta, radius, ignore, stepHeight, maxSubsteps})` | Sweeps a ground circle and returns a `SpriteStackMoveResult` |
 | `blocks(position, {radius, ignore})` | `bool` — the same test `move` uses, for spawn checks |
 | `collisionsAt(position, {radius, ignore, stepHeight})` | The `SpriteStackCollisionBody` list overlapping that circle |
-| `collisionBodies({ignore, stepHeight})` | The resolved `SpriteStackCollisionBody` list |
+| `collisionBodies({ignore, ignoreAll, stepHeight})` | The resolved `SpriteStackCollisionBody` list |
 | `collisionBodyOf(object)` | `SpriteStackCollisionBody?` for one prop |
 | `applyDetail(SpriteStackSceneDetail)` | Applies a quality tier (culling, ink, shadow, slice LOD) |
 | `paintCollisionDebug(canvas, size, {...})` | Draws the collision proxies: the oriented box, corner posts, optional circle |
@@ -361,8 +364,11 @@ the camera and rotates with `object.yaw`.
 `SpriteStackCollisionBody({required center, required halfWidth, required
 halfDepth, yaw = 0, height = double.infinity, object})` — an oriented box on the
 ground plane. Exposes `overlaps`, `resolve`, `rayDistance(origin, direction,
-{maxDistance})` and a world-space `bounds` AABB. `object` is the
-`SpriteStackSceneObject` it came from, so a hit tells you which prop it was.
+{maxDistance})`, `rayDistance3D(point, direction, {maxDistance})` (the height
+becomes a third slab, so a ray can pass over a short body), `toLocal`,
+`toLocalDirection`, `toWorldDirection` and a world-space `bounds` AABB. `object`
+is the `SpriteStackSceneObject` it came from, so a hit tells you which prop it
+was.
 
 ### SpriteStackMoveResult
 
