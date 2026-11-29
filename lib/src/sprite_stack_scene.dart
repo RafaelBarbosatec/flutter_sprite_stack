@@ -5,6 +5,7 @@ import 'slice_cut.dart';
 import 'sprite_stack.dart';
 import 'sprite_stack_camera.dart';
 import 'sprite_stack_collision.dart';
+import 'sprite_stack_ground_clip.dart';
 import 'sprite_stack_motion.dart';
 import 'sprite_stack_point.dart';
 import 'sprite_stack_quality.dart';
@@ -1552,12 +1553,15 @@ class SpriteStackScene {
     var cellParityX = 0;
     var cellParityY = 0;
     if (ground.followCamera && cell > 0) {
-      final snapX = (basis.eye.x / cell).floorToDouble() * cell;
-      final snapY = (basis.eye.y / cell).floorToDouble() * cell;
-      cellOriginX += snapX;
-      cellOriginY += snapY;
-      cellParityX = (snapX / cell).round();
-      cellParityY = (snapY / cell).round();
+      // Snap the *origin* to the cell grid rather than offsetting the anchored
+      // origin by the eye: `extent` is not always a whole number of cells
+      // (2400 / 90 = 26.67), and then the checker would sit off the grid lines.
+      cellOriginX =
+          ((basis.eye.x - ground.extent) / cell).floorToDouble() * cell;
+      cellOriginY =
+          ((basis.eye.y - ground.extent) / cell).floorToDouble() * cell;
+      cellParityX = (cellOriginX / cell).round();
+      cellParityY = (cellOriginY / cell).round();
     }
 
     final step = ground.step;
@@ -1724,12 +1728,23 @@ class SpriteStackScene {
     final clipped = _clipGroundPolygon(corners, basis);
     if (clipped.length < 3) return;
 
-    final path = Path();
-    final first = _toScreen(clipped.first, size, basis);
-    path.moveTo(first.dx, first.dy);
-    for (var i = 1; i < clipped.length; i++) {
-      final point = _toScreen(clipped[i], size, basis);
-      path.lineTo(point.dx, point.dy);
+    // Bound the projected coordinates to the canvas *before* building the path.
+    // A corner just past the near plane projects millions of pixels away, and a
+    // fill at that magnitude overflows the rasteriser's fixed point — the stray
+    // wedges that flicker over the floor. Clipping in screen space is exact, so
+    // the visible pixels are unchanged.
+    final projected = <Offset>[
+      for (final point in clipped) _toScreen(point, size, basis),
+    ];
+    final visible = clipGroundPolygonToRect(
+      projected,
+      Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
+    );
+    if (visible.length < 3) return;
+
+    final path = Path()..moveTo(visible.first.dx, visible.first.dy);
+    for (var i = 1; i < visible.length; i++) {
+      path.lineTo(visible[i].dx, visible[i].dy);
     }
     path.close();
     canvas.drawPath(path, paint);
@@ -1780,11 +1795,20 @@ class SpriteStackScene {
       end = end + (start - end) * t;
     }
 
-    canvas.drawLine(
+    // A grid line that passes close to the eye is clipped at the near plane a
+    // few units in front of it, but still runs kilometres to the side, so it
+    // projects to coordinates in the millions of pixels. Stroke rasterisation
+    // at that magnitude is where the light streaks come from. Clip in screen
+    // space: the visible part of the line is preserved exactly.
+    final pad = paint.strokeWidth + 2;
+    final segment = clipGroundSegmentToRect(
       _toScreen(start, size, basis),
       _toScreen(end, size, basis),
-      paint,
+      Rect.fromLTRB(-pad, -pad, size.width + pad, size.height + pad),
     );
+    if (segment == null) return;
+
+    canvas.drawLine(segment.$1, segment.$2, paint);
   }
 
   Offset _toScreen(
