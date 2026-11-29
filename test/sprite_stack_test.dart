@@ -134,27 +134,43 @@ void main() {
         final stack = SpriteStack.fromImage(image, sliceCount: 8);
         const position = ui.Offset(150, 300);
 
-        for (final roll in [0.0, 0.4, math.pi / 2, 2.4]) {
-          final pixels = await _renderToPixels(
-            stack,
-            width: 300,
-            height: 400,
-            position: position,
-            pitch: 0.8,
-            scale: 2,
-            roll: roll,
-          );
-          final ink = _inkRect(pixels, 300, 400);
-          final bounds = stack
-              .boundsFor(pitch: 0.8, scale: 2, roll: roll)
-              .rectAt(position);
+        // Both anchors: the footprint anchor translates the drawing, so the
+        // bounds must translate with it. Checking only the default anchor left
+        // the rectangle offset by twice the anchor shift, which put the pick
+        // area above the art and made the base of a prop unclickable.
+        for (final anchor in SpriteStackAnchor.values) {
+          for (final roll in [0.0, 0.4, math.pi / 2, 2.4]) {
+            final pixels = await _renderToPixels(
+              stack,
+              width: 300,
+              height: 400,
+              position: position,
+              pitch: 0.8,
+              scale: 2,
+              roll: roll,
+              anchor: anchor,
+            );
+            final ink = _inkRect(pixels, 300, 400);
+            final bounds = stack
+                .boundsFor(
+                  pitch: 0.8,
+                  scale: 2,
+                  roll: roll,
+                  anchor: anchor,
+                )
+                .rectAt(position);
 
-          expect(ink, isNotNull, reason: 'roll $roll drew nothing');
-          // One pixel of slack for the rasterizer's rounding.
-          expect(ink!.left, greaterThanOrEqualTo(bounds.left - 1.5));
-          expect(ink.top, greaterThanOrEqualTo(bounds.top - 1.5));
-          expect(ink.right, lessThanOrEqualTo(bounds.right + 1.5));
-          expect(ink.bottom, lessThanOrEqualTo(bounds.bottom + 1.5));
+            expect(ink, isNotNull, reason: '$anchor roll $roll drew nothing');
+            // One pixel of slack for the rasterizer's rounding.
+            expect(ink!.left, greaterThanOrEqualTo(bounds.left - 1.5),
+                reason: '$anchor roll $roll left');
+            expect(ink.top, greaterThanOrEqualTo(bounds.top - 1.5),
+                reason: '$anchor roll $roll top');
+            expect(ink.right, lessThanOrEqualTo(bounds.right + 1.5),
+                reason: '$anchor roll $roll right');
+            expect(ink.bottom, lessThanOrEqualTo(bounds.bottom + 1.5),
+                reason: '$anchor roll $roll bottom');
+          }
         }
 
         stack.dispose();
