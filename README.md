@@ -284,6 +284,52 @@ spawn checks. Stacks built with `SpriteStack.fromImage` have no pixels to read,
 so give them an explicit `SpriteStackCollider(size: Size(w, d), height: h)`. No
 slopes, ramps or vertical movement: collision is the ground plane only.
 
+### Knowing what you hit
+
+Every body the scene resolves carries the prop it came from, so a hit is not
+just a box:
+
+```dart
+final move = scene.move(
+  player.position,
+  delta: step,
+  radius: 12,
+  ignore: player,
+);
+player.position = move.position;
+
+for (final body in move.hits) {
+  final prop = body.object;               // SpriteStackSceneObject?
+  final door = prop?.userData;            // whatever you attached
+  if (door is Door) door.open();
+}
+```
+
+`SpriteStackSceneObject.userData` is a free slot for your model, entity or id.
+`SpriteStackMoveResult.hitObjects` deduplicates the props and `firstHit` is the
+first contact.
+
+For standing overlap — "what am I inside of right now" — use
+`collisionsAt(position, radius: 12)` instead of `blocks()`: same test, but it
+returns the bodies (and their objects) instead of a `bool`.
+
+Enter/stay/exit events come from feeding those bodies to a tracker once per
+frame:
+
+```dart
+final contacts = SpriteStackCollisionTracker();
+
+// in update()
+final report = contacts.updateMove(move);   // or contacts.updateAt(scene, position)
+for (final prop in report.entered) { /* started touching */ }
+for (final prop in report.stayed)  { /* still touching */ }
+for (final prop in report.exited)  { /* stopped touching */ }
+```
+
+The tracker remembers only the set of props touched in the previous update, so
+it costs one set per character and no per-prop work. Bodies built by hand carry
+no `object` and are ignored.
+
 ## Animation
 
 Animation is a **frame atlas**: the same horizontal strips stacked vertically,
@@ -654,7 +700,7 @@ produces.
 | `SpriteStackMesh` / `SpriteStackQuad` | Quad/triangle counts, corners, normals |
 | `SpriteStackScene(...)` / `paint(canvas, size)` | Projects, depth-sorts and draws stacks with an orbit camera |
 | `SpriteStackCamera.orbit(...)` / `eye` / `basis` | 3D camera; `pitch` is clamped just short of top-down |
-| `SpriteStackSceneObject(...)` | Stack + world position, yaw, scale, frame, cut and motion |
+| `SpriteStackSceneObject(...)` | Stack + world position, yaw, scale, frame, cut, motion and `userData` |
 | `projectObject(object, size)` | Screen point, depth, scale, render yaw, render pitch and projected bounds |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line |
 | `SpriteStackFollowCamera(...)` / `update(camera, subject:, yaw:, velocity:, dt:)` | Third-person follow with exponential lag |
@@ -662,6 +708,8 @@ produces.
 | `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:)` | Collision proxy on `object.collider`; grows from the volume or an explicit size |
 | `scene.collisionBodyOf(object)` / `collisionBodies(ignore:, stepHeight:)` | Resolve one or every blocking prop to a world-space box |
 | `scene.blocks(position, radius:, ignore:, stepHeight:)` | Circle overlap test against the blocking props |
+| `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | Same test, returning the bodies (and their props) instead of a `bool` |
+| `SpriteStackCollisionTracker` / `SpriteStackCollisionReport` | Enter/stay/exit events from `updateMove`/`updateAt` |
 | `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:)` | Swept, sliding movement; returns `SpriteStackMoveResult` |
 | `scene.paintCollisionDebug(canvas, size, ...)` | Outlines every resolved collision box (and a character circle) over the frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen; `null` behind the camera |
