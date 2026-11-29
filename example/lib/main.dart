@@ -11,6 +11,7 @@ import 'flight_screen.dart';
 import 'helicopter_screen.dart';
 import 'orbit_scene_screen.dart';
 import 'stack_metrics.dart';
+import 'tap_screen.dart';
 
 enum _SpriteKind { car, spaceship, helicopter, house, tree, palm, robot }
 
@@ -224,6 +225,13 @@ class _DemoScreenState extends State<DemoScreen>
               MaterialPageRoute<void>(
                 builder: (_) => const CollisionScreen(),
               ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Tap to pick / tap to walk',
+            icon: const Icon(Icons.touch_app),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const TapScreen()),
             ),
           ),
           IconButton(
