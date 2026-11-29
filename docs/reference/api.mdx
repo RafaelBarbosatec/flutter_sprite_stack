@@ -78,7 +78,7 @@ collapses to nothing.
 | `scene.paintCollisionDebug(canvas, size, ...)` | Draws every resolved collision box (and optionally a character circle) over a painted frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen, or `null` behind the camera; useful for overlays and hit testing |
 | `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
-| `scene.objectAt(screen, size)` | The prop drawn under a canvas position, nearest to the camera; `null` for empty space |
+| `scene.objectAt(screen, size, padding:, ignore:)` | The prop drawn under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
 | `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
 | `SpriteStackFollowCamera.update(camera, subject:, yaw:, velocity:, dt:)` | Moves the camera target and yaw towards a subject |
 | `SpriteStackFollowCamera.forwardOf(yaw)` | World direction a prop faces (front is `+Y`) |

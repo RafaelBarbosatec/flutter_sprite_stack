@@ -39,6 +39,8 @@ class _TapScreenState extends State<TapScreen>
   SpriteStackSceneObject? _selected;
   SpriteStackSceneObject? _blocker;
   double _distance = 0;
+  double _pickPadding = 0; // art pixels, applied to every prop
+  bool _showAreas = false;
   String _status = 'tap a prop, or tap the grass to walk';
   Duration _lastElapsed = Duration.zero;
   bool _ready = false;
@@ -190,7 +192,7 @@ class _TapScreenState extends State<TapScreen>
   void _onTap(Offset local, Size size) {
     if (!_ready) return;
 
-    final prop = _scene.objectAt(local, size);
+    final prop = _scene.objectAt(local, size, padding: _pickPadding);
     // Tapping the robot itself is a "walk here", not a pick: it is in the
     // scene's object list but it is not something you can inspect.
     if (prop != null && !identical(prop, _player)) {
@@ -285,6 +287,8 @@ class _TapScreenState extends State<TapScreen>
                         target: _target,
                         selected: _selected,
                         blocker: _blocker,
+                        padding: _pickPadding,
+                        showAreas: _showAreas,
                       ),
                     ),
                   ),
@@ -336,28 +340,89 @@ class _TapScreenState extends State<TapScreen>
                   right: 12,
                   bottom: 12,
                   child: _Pill(
-                    child: Row(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Expanded(
-                          child: Text(
-                            'drag to orbit · tap a prop to pick · '
-                            'tap the grass to walk',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.white60,
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'drag to orbit · tap a prop to pick · '
+                                'tap the grass to walk',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.white60,
+                                ),
+                              ),
                             ),
-                          ),
+                            IconButton(
+                              tooltip: 'Stop walking',
+                              onPressed: () => setState(() {
+                                _target = null;
+                                _distance = 0;
+                                _status = 'stopped';
+                              }),
+                              icon: const Icon(Icons.pan_tool),
+                              color: Colors.white70,
+                              iconSize: 18,
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          tooltip: 'Stop walking',
-                          onPressed: () => setState(() {
-                            _target = null;
-                            _distance = 0;
-                            _status = 'stopped';
-                          }),
-                          icon: const Icon(Icons.pan_tool),
-                          color: Colors.white70,
-                          iconSize: 18,
+                        Row(
+                          children: [
+                            const Text(
+                              'hit area',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.white60,
+                              ),
+                            ),
+                            Expanded(
+                              child: SliderTheme(
+                                data: const SliderThemeData(
+                                  trackHeight: 2,
+                                  thumbShape: RoundSliderThumbShape(
+                                    enabledThumbRadius: 6,
+                                  ),
+                                  overlayShape: RoundSliderOverlayShape(
+                                    overlayRadius: 12,
+                                  ),
+                                ),
+                                child: Slider(
+                                  value: _pickPadding,
+                                  min: -6,
+                                  max: 12,
+                                  divisions: 36,
+                                  label:
+                                      '${_pickPadding.toStringAsFixed(1)} px',
+                                  onChanged: (value) =>
+                                      setState(() => _pickPadding = value),
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 34,
+                              child: Text(
+                                _pickPadding.toStringAsFixed(1),
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Show pick areas',
+                              onPressed: () => setState(
+                                () => _showAreas = !_showAreas,
+                              ),
+                              icon: const Icon(Icons.select_all),
+                              color: _showAreas
+                                  ? Colors.greenAccent
+                                  : Colors.white70,
+                              iconSize: 18,
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -387,6 +452,8 @@ class _TapPainter extends CustomPainter {
     this.target,
     this.selected,
     this.blocker,
+    this.padding = 0,
+    this.showAreas = false,
   }) : super(repaint: repaint);
 
   final SpriteStackScene scene;
@@ -394,6 +461,8 @@ class _TapPainter extends CustomPainter {
   final SpriteStackPoint? target;
   final SpriteStackSceneObject? selected;
   final SpriteStackSceneObject? blocker;
+  final double padding;
+  final bool showAreas;
 
   static final Paint _walkRing = Paint()
     ..style = PaintingStyle.stroke
@@ -419,6 +488,15 @@ class _TapPainter extends CustomPainter {
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1;
 
+  static final Paint _areaStroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1
+    ..color = const Color(0x556FE3C4);
+
+  static final Paint _areaFill = Paint()
+    ..style = PaintingStyle.fill
+    ..color = const Color(0x116FE3C4);
+
   @override
   void paint(Canvas canvas, Size size) {
     scene.paint(canvas, size);
@@ -426,6 +504,22 @@ class _TapPainter extends CustomPainter {
     final player = this.player;
     final playerScreen =
         player == null ? null : scene.projectPoint(player.position, size);
+
+    // Every pick rectangle, with the slider's padding applied, so the effect of
+    // the knob is visible instead of guessed.
+    if (showAreas) {
+      for (final object in scene.objects) {
+        if (identical(object, player)) continue;
+        final projection = scene.projectObject(object, size);
+        if (projection == null) continue;
+        final extra = (padding + object.pickPadding) * projection.scale;
+        final bounds =
+            extra == 0 ? projection.bounds : projection.bounds.inflate(extra);
+        if (bounds.isEmpty) continue;
+        canvas.drawRect(bounds, _areaFill);
+        canvas.drawRect(bounds, _areaStroke);
+      }
+    }
 
     // Where the robot is walking to: an ellipse squashed by the camera
     // elevation, so it reads as a ring lying on the ground.
@@ -475,7 +569,9 @@ class _TapPainter extends CustomPainter {
       oldDelegate.target != target ||
       oldDelegate.selected != selected ||
       oldDelegate.blocker != blocker ||
-      oldDelegate.player != player;
+      oldDelegate.player != player ||
+      oldDelegate.padding != padding ||
+      oldDelegate.showAreas != showAreas;
 }
 
 class _Pill extends StatelessWidget {

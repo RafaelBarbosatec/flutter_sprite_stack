@@ -118,6 +118,7 @@ class SpriteStackSceneObject {
     this.roll = 0,
     this.rollPivot = 0,
     this.collider,
+    this.pickPadding = 0,
     this.userData,
   });
 
@@ -173,6 +174,20 @@ class SpriteStackSceneObject {
   /// [SpriteStackScene.collisionBodies] every frame without re-scanning the
   /// atlas.
   SpriteStackCollider? collider;
+
+  /// Extra area around this prop's projected bounds when picking, in art
+  /// pixels, scaled by [scale]. Negative shrinks the rectangle.
+  ///
+  /// Only [SpriteStackScene.objectAt] reads it. Use it when transparent
+  /// margins make the rectangle a poor match for the art — a wide sprite with
+  /// thin wheels, say — or to give a small prop a comfortable tap target:
+  ///
+  /// ```dart
+  /// SpriteStackSceneObject(stack: lamp, pickPadding: 3, scale: 2);
+  /// ```
+  ///
+  /// The scene-wide `objectAt(..., padding:)` is added on top of this.
+  double pickPadding;
 
   /// Manual slice decimation for this prop, or `null` to let the scene derive
   /// one from the projected scale.
@@ -522,13 +537,33 @@ class SpriteStackScene {
   ///
   /// When props overlap on screen the nearest one to the camera wins, which is
   /// the one the user can actually see.
-  SpriteStackSceneObject? objectAt(Offset screen, Size size) {
+  ///
+  /// [padding] grows the rectangle on every prop, in art pixels, so `3` adds
+  /// three source pixels around the sprite on all sides. Negative values shrink
+  /// it, and a rectangle that collapses completely stops being pickable. It is
+  /// added to [SpriteStackSceneObject.pickPadding] (the per-prop knob) and both
+  /// scale with the prop's projected size, so a target keeps the same feel at
+  /// any zoom.
+  ///
+  /// [ignore] skips one object, normally the character itself.
+  SpriteStackSceneObject? objectAt(
+    Offset screen,
+    Size size, {
+    double padding = 0,
+    SpriteStackSceneObject? ignore,
+  }) {
     SpriteStackSceneObject? nearest;
     var nearestDepth = double.infinity;
     for (final object in objects) {
+      if (identical(object, ignore)) continue;
       final projection = _projectObject(object, size, camera.basis);
       if (projection == null) continue;
-      if (!projection.bounds.contains(screen)) continue;
+
+      final extra = (padding + object.pickPadding) * projection.scale;
+      final bounds =
+          extra == 0 ? projection.bounds : projection.bounds.inflate(extra);
+      if (bounds.isEmpty) continue; // Shrunk out of existence.
+      if (!bounds.contains(screen)) continue;
       if (projection.depth >= nearestDepth) continue;
       nearestDepth = projection.depth;
       nearest = object;

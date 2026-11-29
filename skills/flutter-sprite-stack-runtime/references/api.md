@@ -238,7 +238,7 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `projectObject(object, size)` | `SpriteStackSceneProjection?` — null when behind the camera |
 | `projectPoint(point, size)` | Raw world → screen projection; `null` behind the near plane |
 | `groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane (`z = 0`); `null` above the horizon or behind the eye |
-| `objectAt(screen, size)` | The prop under a canvas position, nearest to the camera; `null` for empty space |
+| `objectAt(screen, size, {padding, ignore})` | The prop under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
 | `raycastGround(from, direction, {maxDistance, ignore, stepHeight})` | `SpriteStackRayHit?` — first collider a ground ray enters |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line; may be off-canvas |
 | `move(position, {delta, radius, ignore, stepHeight, maxSubsteps})` | Sweeps a ground circle and returns a `SpriteStackMoveResult` |

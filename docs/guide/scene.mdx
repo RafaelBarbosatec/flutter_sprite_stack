@@ -346,6 +346,31 @@ transparent corners still count. That is what you want for "click the crate" and
 it costs one projection per prop, on the tap only. Use `raycastGround` when the
 shape has to be exact.
 
+### Tuning the hit rectangle
+
+The rectangle is the sprite's drawn box, so it is only as good as the art. A wide
+sprite with thin wheels gets a hit area that is mostly empty air, and a small prop
+on a phone is a hard tap. Both are adjustable, in **art pixels**, so the target
+keeps the same feel at any zoom:
+
+```dart
+// One prop: tighten the car, widen the coin.
+car.pickPadding = -2;
+coin.pickPadding = 4;
+
+// Or on the call, for every prop at once (e.g. a fat-finger pass on mobile).
+final hit = scene.objectAt(tap.localPosition, size, padding: 6);
+```
+
+The two add up. Negative values shrink the rectangle; if it collapses completely
+the prop stops being pickable, which is a valid way to make something
+click-through without removing it from the scene. `ignore:` skips one object,
+normally the character.
+
+```dart
+final hit = scene.objectAt(tap.localPosition, size, ignore: player);
+```
+
 ### Raycast along the ground
 
 `raycastGround(from, direction, maxDistance:)` returns the first collider the

@@ -210,6 +210,101 @@ void main() {
 
       expect(scene.objectAt(nearProjection.position, size), same(near));
     });
+
+    test('padding grows the pick rectangle', () {
+      const size = Size(900, 600);
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0.8, pitch: 0.6),
+        zoom: 2.4,
+      );
+      final prop = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(120, -60, 0),
+        scale: 8,
+      );
+      scene.objects.add(prop);
+
+      final projection = scene.projectObject(prop, size)!;
+      // A few pixels above the top edge: outside the bare rectangle, well
+      // inside one padded by a single art pixel (scale 8 makes that ~19 px).
+      final above = Offset(
+        projection.bounds.center.dx,
+        projection.bounds.top - 4,
+      );
+      expect(projection.bounds.contains(above), isFalse);
+      expect(scene.objectAt(above, size), isNull);
+      expect(scene.objectAt(above, size, padding: 1), same(prop));
+
+      // The per-prop knob composes with the scene-wide value.
+      prop.pickPadding = 1;
+      expect(scene.objectAt(above, size), same(prop));
+      prop.pickPadding = 0;
+    });
+
+    test('negative padding shrinks the pick rectangle', () {
+      const size = Size(900, 600);
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0.8, pitch: 0.6),
+        zoom: 2.4,
+      );
+      final prop = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(120, -60, 0),
+        scale: 8,
+      );
+      scene.objects.add(prop);
+
+      final projection = scene.projectObject(prop, size)!;
+      final inside = Offset(
+        projection.bounds.center.dx,
+        projection.bounds.top + 3,
+      );
+      expect(projection.bounds.contains(inside), isTrue);
+
+      expect(scene.objectAt(inside, size), same(prop));
+      expect(scene.objectAt(inside, size, padding: -1), isNull);
+    });
+
+    test('a rectangle shrunk to nothing is not pickable', () {
+      const size = Size(900, 600);
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0.8, pitch: 0.6),
+        zoom: 2.4,
+      );
+      final prop = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(120, -60, 0),
+        scale: 8,
+      );
+      scene.objects.add(prop);
+
+      final projection = scene.projectObject(prop, size)!;
+
+      expect(scene.objectAt(projection.position, size), same(prop));
+      expect(scene.objectAt(projection.position, size, padding: -1000), isNull);
+    });
+
+    test('ignore skips a prop', () {
+      const size = Size(900, 600);
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0.8, pitch: 0.6),
+        zoom: 2.4,
+      );
+      final prop = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(120, -60, 0),
+        scale: 8,
+      );
+      scene.objects.add(prop);
+
+      final projection = scene.projectObject(prop, size)!;
+
+      expect(scene.objectAt(projection.position, size), same(prop));
+      expect(
+        scene.objectAt(projection.position, size, ignore: prop),
+        isNull,
+      );
+    });
   });
 
   group('SpriteStackScene.raycastGround', () {

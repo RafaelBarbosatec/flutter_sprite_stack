@@ -7,11 +7,16 @@
   - `SpriteStackScene.groundPointAt(screen, size)` is the inverse of
     `projectPoint` on the ground plane: the world point at `z = 0` under a tap,
     or `null` above the horizon. This is what makes tap-to-walk possible.
-  - `SpriteStackScene.objectAt(screen, size)` returns the prop drawn under a
-    tap, picking the nearest one to the camera when bounds overlap.
+  - `SpriteStackScene.objectAt(screen, size, padding:, ignore:)` returns the
+    prop drawn under a tap, picking the nearest one to the camera when bounds
+    overlap. `padding` grows or shrinks the hit rectangle in art pixels.
   - `SpriteStackScene.raycastGround(from, direction, maxDistance:, ignore:,
     stepHeight:)` returns a `SpriteStackRayHit` for the first collider a ground
     ray enters — melee reach, interaction range, aggro radius or line of sight.
+- **Configurable pick area.** `SpriteStackSceneObject.pickPadding` tunes one
+  prop's hit rectangle in art pixels (negative shrinks it), and
+  `objectAt(padding:)` applies a scene-wide value on top. Both scale with the
+  prop, so a target feels the same at any zoom.
 - `SpriteStackCollisionBody.rayDistance(origin, direction, maxDistance:)` exposes
   the slab test for one oriented box. A ray that starts inside returns `0`.
 - **Collision identity.** `SpriteStackSceneObject.userData` is a free slot for
@@ -27,6 +32,17 @@
   `entered`, `stayed` and `exited` props. It stores one identity set per
   character, so it costs nothing per prop, and bodies built by hand (no
   `object`) are ignored.
+
+### Fixed
+
+- **Projected bounds were offset from the drawn sprite when the anchor was not
+  `bottomCentre`.** `SpriteStack.boundsFor` added the anchor translation to the
+  ground point instead of subtracting it, which moved the rectangle by twice the
+  shift in the opposite direction: for `SpriteStackAnchor.footprintCentre`, the
+  one the scene uses, the box sat above the art by roughly a slice depth. Culling
+  and, more visibly, `objectAt` picking inherited the error — clicking the base
+  of a prop (the wheels of a car) missed it while the empty air above it
+  registered. Both the plain and the `roll` paths are corrected.
 
 ## 0.5.0 — 2026-11-28
 

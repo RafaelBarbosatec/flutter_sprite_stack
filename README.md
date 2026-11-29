@@ -368,6 +368,17 @@ exact slab test against the oriented boxes. All three are O(props with a
 collider) and meant to run on input or a throttled AI tick, not per prop per
 frame.
 
+The pick rectangle is the sprite's drawn box, so it is only as good as the art.
+Tune it in art pixels, per prop or per call — negative shrinks, and both scale
+with the prop so the target feels the same at any zoom:
+
+```dart
+car.pickPadding = -2;   // wide sprite, thin wheels
+coin.pickPadding = 4;   // small prop, thumb-sized target
+
+final hit = scene.objectAt(tap.localPosition, size, padding: 6); // all props
+```
+
 ## Animation
 
 Animation is a **frame atlas**: the same horizontal strips stacked vertically,
