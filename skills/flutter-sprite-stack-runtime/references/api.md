@@ -316,8 +316,14 @@ painted before the ground and the props. Takes precedence over `background`.
 ### SpriteStackGround
 
 `SpriteStackGround({extent = 800, step = 100, color, axisColor, strokeWidth = 1,
-cellSize = 100, fill, checker = const [], colorAt, fadeColor, fadeDistance = 0})`
+cellSize = 100, fill, checker = const [], colorAt, fadeColor, fadeDistance = 0,
+followCamera = false})`
 — plane on `z = 0` plus grid lines, both clipped against the camera near plane.
+
+- `followCamera`: recentres the painted window on the camera's eye, in whole
+  cells, so the plane never shows an edge once a follow camera travels past
+  `extent`. Keep `fadeDistance <= extent`. Pattern stays locked to world
+  coordinates.
 
 - `fill`: base colour of every cell; `null` keeps the floor transparent.
 - `checker`: colours alternated by `(ix + iy) % checker.length` (overrides `fill`).

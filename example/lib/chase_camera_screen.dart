@@ -59,7 +59,10 @@ class _ChaseCameraScreenState extends State<ChaseCameraScreen>
         bottom: Color(0xFF16232F),
       ),
       ground: const SpriteStackGround(
-        extent: 900,
+        // Same as the flight demo: the camera trails ~770 units behind the car
+        // and leaves the origin-anchored square, which showed a wedge of
+        // backdrop at the frame edge. Follow the eye and fade by the boundary.
+        extent: 2400,
         step: 90,
         color: Color(0x332E4050),
         axisColor: Color(0x664E6A84),
@@ -67,6 +70,7 @@ class _ChaseCameraScreenState extends State<ChaseCameraScreen>
         checker: [Color(0xFF142430), Color(0xFF1D303D)],
         fadeColor: Color(0xFF16232F),
         fadeDistance: 2400,
+        followCamera: true,
       ),
     );
     _follow = SpriteStackFollowCamera(

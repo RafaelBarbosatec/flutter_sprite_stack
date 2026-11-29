@@ -2,6 +2,14 @@
 
 ### Added
 
+- **`SpriteStackGround.followCamera`.** Recentres the painted ground window on
+  the camera's eye, in whole cells, so a floor has no visible edge however far a
+  follow camera travels. Before this, an anchored plane (`-extent..extent` around
+  the origin) ended *inside* the frame once the camera passed it: the backdrop
+  showed through as a wedge that swept in and out as the subject moved, which
+  reads as flicker. The recentre snaps to whole cells, so the checker stays
+  locked to world coordinates and nothing slides. Keep `fadeDistance` at or below
+  `extent` so the boundary is fully faded when it comes into range.
 - **Picking and pointing.** Three queries that turn a canvas position into
   something gameplay can act on:
   - `SpriteStackScene.groundPointAt(screen, size)` is the inverse of

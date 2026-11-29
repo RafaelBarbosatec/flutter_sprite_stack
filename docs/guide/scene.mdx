@@ -152,6 +152,35 @@ The floor is drawn as projected cells clipped against the near plane:
 Cells are flat colors, not textures — a texture would need subdivision or a
 textured rasterizer to be perspective-correct.
 
+### A floor that follows the camera
+
+The plane spans `-extent..extent` around the **world origin**. With a fixed or
+nearby camera that is the whole screen and you never see the edge. With a follow
+camera it is a bug waiting to happen: the eye trails the subject by the camera
+distance, so it can travel past `extent`, and the floor then ends *inside* the
+frame. What you see is a wedge of backdrop where the ground stopped, sweeping in
+and out as the subject moves — it reads as flicker, not as an edge.
+
+```dart
+ground: const SpriteStackGround(
+  extent: 2600,
+  cellSize: 100,
+  checker: [...],
+  fadeColor: Color(0xFF16232F),
+  fadeDistance: 2600,   // == extent
+  followCamera: true,   // recentre the window on the eye
+)
+```
+
+`followCamera` recentres the painted window on the camera's eye, so the boundary
+stays `extent` away and never enters the frame however far the scene travels. It
+recentres in **whole cells**, so the checker stays locked to world coordinates
+and the cells do not slide. Keep `fadeDistance` at or below `extent`: then
+anything at the boundary is already fully faded when it comes into range.
+
+The cost is constant — the same `(2 * extent / cellSize)²` cells are visited
+either way, and only the visible ones are drawn.
+
 ## Sorting
 
 Sorting is per object (painter's algorithm) by the depth of the ground point, so
