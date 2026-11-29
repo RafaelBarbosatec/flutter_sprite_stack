@@ -195,8 +195,6 @@ class _VisionScreenState extends State<VisionScreen>
       appBar: AppBar(title: const Text('Vision · cone and line of sight')),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final size = constraints.biggest;
-
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onPanUpdate: (details) {
