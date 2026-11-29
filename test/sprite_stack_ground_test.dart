@@ -99,6 +99,57 @@ void main() {
 
     expect(pixelAt(first, firstScreen), pixelAt(second, secondScreen));
   });
+
+  test('a follow floor with grid lines has no holes under the camera',
+      () async {
+    // Grid lines are the geometry that projects farthest: a line passing next to
+    // the eye is clipped at the near plane but still runs kilometres sideways.
+    // Before the screen-space clip those coordinates overflowed the rasteriser.
+    final painted = await _render(
+      SpriteStackScene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0.4,
+          pitch: 0.5,
+          distance: 600,
+          target: const SpriteStackPoint(4000, 2500, 0),
+        ),
+        zoom: 1.5,
+        background: const ui.Color(0xFF00FF00),
+        ground: const SpriteStackGround(
+          extent: 2600,
+          step: 100,
+          cellSize: 100,
+          color: ui.Color(0x332E4050),
+          axisColor: ui.Color(0x664E6A84),
+          checker: [ui.Color(0xFF101B26), ui.Color(0xFF16232F)],
+          followCamera: true,
+        ),
+      ),
+      canvas,
+    );
+
+    // Every sample in the lower half is floor or a grid line, never backdrop.
+    for (var y = canvas.height * 0.55; y < canvas.height; y += 7) {
+      for (var x = 3.0; x < canvas.width; x += 11) {
+        expect(
+          pixelAt(painted, Offset(x, y)),
+          isNot(backdrop),
+          reason: 'backdrop showing through the floor at ($x, $y)',
+        );
+      }
+    }
+
+    // And the grid lines still reach the canvas: at least one sample differs
+    // from the two checker tones.
+    final tones = {0x101B26, 0x16232F};
+    var gridPixels = 0;
+    for (var y = canvas.height * 0.55; y < canvas.height; y += 1) {
+      for (var x = 0.0; x < canvas.width; x += 1) {
+        if (!tones.contains(pixelAt(painted, Offset(x, y)))) gridPixels++;
+      }
+    }
+    expect(gridPixels, greaterThan(0), reason: 'grid lines were all clipped');
+  });
 }
 
 Future<Uint8List> _render(SpriteStackScene scene, Size size) async {
