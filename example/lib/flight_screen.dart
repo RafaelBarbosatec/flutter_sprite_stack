@@ -66,7 +66,12 @@ class _FlightScreenState extends State<FlightScreen>
         bottom: Color(0xFF16232F),
       ),
       ground: const SpriteStackGround(
-        extent: 1000,
+        // The follow camera flies up to ~1200 units from the origin, so an
+        // anchored floor would end inside the frame and show a wedge of backdrop
+        // that sweeps in and out as the ship circles. `followCamera` recentres
+        // the window on the eye, and `extent == fadeDistance` means the boundary
+        // is already fully faded wherever it lands.
+        extent: 2600,
         step: 100,
         color: Color(0x2A2E4050),
         axisColor: Color(0x554E6A84),
@@ -74,6 +79,7 @@ class _FlightScreenState extends State<FlightScreen>
         checker: [Color(0xFF101B26), Color(0xFF16232F)],
         fadeColor: Color(0xFF16232F),
         fadeDistance: 2600,
+        followCamera: true,
       ),
     );
     _follow = SpriteStackFollowCamera(

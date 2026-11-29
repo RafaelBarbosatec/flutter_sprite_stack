@@ -35,6 +35,7 @@ class SpriteStackGround {
     this.colorAt,
     this.fadeColor,
     this.fadeDistance = 0,
+    this.followCamera = false,
   });
 
   /// Half the grid size, in world units.
@@ -76,6 +77,26 @@ class SpriteStackGround {
 
   /// Camera distance at which [fadeColor] is fully applied. `0` disables it.
   final double fadeDistance;
+
+  /// Whether the painted window recentres on the camera instead of staying
+  /// anchored at the world origin.
+  ///
+  /// A floor spans `-extent..extent` around its centre, so once a follow camera
+  /// travels further than that, the boundary enters the frame and a wedge of
+  /// backdrop shows where the floor ends — and sweeps in and out as the camera
+  /// moves. With this on, the window recentres on the camera's eye, so the
+  /// boundary is always [extent] away and never becomes visible, however far the
+  /// scene travels.
+  ///
+  /// The window snaps to whole [cellSize] steps, so the checker pattern stays
+  /// locked to world coordinates and the cells do not slide as the camera
+  /// moves. Keep [fadeDistance] at or below [extent] so anything at the
+  /// boundary is already fully faded; otherwise the edge is still a hard line,
+  /// just a distant one.
+  ///
+  /// Off by default: with a camera that stays near the origin, an anchored floor
+  /// is the same thing and never re-snaps.
+  final bool followCamera;
 
   /// Whether the floor paints any cell.
   bool get paintsFloor => fill != null || checker.isNotEmpty || colorAt != null;
@@ -1521,32 +1542,70 @@ class SpriteStackScene {
     final ground = this.ground;
     if (ground == null || ground.extent <= 0) return;
 
-    if (ground.paintsFloor) {
-      _paintGroundCells(canvas, size, basis, ground);
+    // The window of world cells and grid lines the floor covers. Anchored at the
+    // origin by default; with `followCamera` it recentres on the eye so the
+    // boundary never enters the frame. The recentre happens in whole cells, so
+    // the pattern stays locked to world coordinates and nothing slides.
+    final cell = ground.cellSize;
+    var cellOriginX = -ground.extent;
+    var cellOriginY = -ground.extent;
+    var cellParityX = 0;
+    var cellParityY = 0;
+    if (ground.followCamera && cell > 0) {
+      final snapX = (basis.eye.x / cell).floorToDouble() * cell;
+      final snapY = (basis.eye.y / cell).floorToDouble() * cell;
+      cellOriginX += snapX;
+      cellOriginY += snapY;
+      cellParityX = (snapX / cell).round();
+      cellParityY = (snapY / cell).round();
     }
-    if (ground.step <= 0) return;
+
+    final step = ground.step;
+    var lineOriginX = 0.0;
+    var lineOriginY = 0.0;
+    if (ground.followCamera && step > 0) {
+      lineOriginX = (basis.eye.x / step).floorToDouble() * step;
+      lineOriginY = (basis.eye.y / step).floorToDouble() * step;
+    }
+
+    if (ground.paintsFloor) {
+      _paintGroundCells(
+        canvas,
+        size,
+        basis,
+        ground,
+        cellOriginX,
+        cellOriginY,
+        cellParityX,
+        cellParityY,
+      );
+    }
+    if (step <= 0) return;
 
     final paint = Paint()
       ..strokeWidth = ground.strokeWidth
       ..style = PaintingStyle.stroke;
 
-    final steps = (ground.extent / ground.step).floor();
+    final steps = (ground.extent / step).floor();
     for (var i = -steps; i <= steps; i++) {
-      final offset = i * ground.step;
-      paint.color = i == 0 ? ground.axisColor : ground.color;
+      final offset = i * step;
+      final x = lineOriginX + offset;
+      final y = lineOriginY + offset;
+      paint.color = x.abs() < 1e-9 ? ground.axisColor : ground.color;
       _drawGroundSegment(
         canvas,
         paint,
-        SpriteStackPoint(offset, -ground.extent, 0),
-        SpriteStackPoint(offset, ground.extent, 0),
+        SpriteStackPoint(x, lineOriginY - ground.extent, 0),
+        SpriteStackPoint(x, lineOriginY + ground.extent, 0),
         size,
         basis,
       );
+      paint.color = y.abs() < 1e-9 ? ground.axisColor : ground.color;
       _drawGroundSegment(
         canvas,
         paint,
-        SpriteStackPoint(-ground.extent, offset, 0),
-        SpriteStackPoint(ground.extent, offset, 0),
+        SpriteStackPoint(lineOriginX - ground.extent, y, 0),
+        SpriteStackPoint(lineOriginX + ground.extent, y, 0),
         size,
         basis,
       );
@@ -1558,11 +1617,17 @@ class SpriteStackScene {
     Size size,
     SpriteStackCameraBasis basis,
     SpriteStackGround ground,
+    double originX,
+    double originY,
+    int cellX,
+    int cellY,
   ) {
     final cellSize = ground.cellSize;
     if (cellSize <= 0) return;
 
     final count = (ground.extent * 2 / cellSize).ceil();
+    final farX = originX + ground.extent * 2;
+    final farY = originY + ground.extent * 2;
     final paint = Paint()
       ..style = PaintingStyle.fill
       // Adjacent cells share edges; anti-aliasing them shows hairline seams.
@@ -1580,11 +1645,11 @@ class SpriteStackScene {
     final halfHeight = size.height / 2;
 
     for (var iy = 0; iy < count; iy++) {
-      final y0 = -ground.extent + iy * cellSize;
-      final y1 = math.min(y0 + cellSize, ground.extent);
+      final y0 = originY + iy * cellSize;
+      final y1 = math.min(y0 + cellSize, farY);
       for (var ix = 0; ix < count; ix++) {
-        final x0 = -ground.extent + ix * cellSize;
-        final x1 = math.min(x0 + cellSize, ground.extent);
+        final x0 = originX + ix * cellSize;
+        final x1 = math.min(x0 + cellSize, farX);
         final centerX = (x0 + x1) / 2;
         final centerY = (y0 + y1) / 2;
 
@@ -1613,7 +1678,9 @@ class SpriteStackScene {
 
         var color = ground.colorAt?.call(centerX, centerY);
         color ??= ground.checker.isNotEmpty
-            ? ground.checker[(ix + iy) % ground.checker.length]
+            // The parity comes from the world cell index, so the checker stays
+            // put in the world when the window re-snaps.
+            ? ground.checker[(ix + cellX + iy + cellY) % ground.checker.length]
             : ground.fill;
         if (color == null) continue;
 
