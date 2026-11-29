@@ -8,6 +8,7 @@ import 'sprite_stack_collision.dart';
 import 'sprite_stack_motion.dart';
 import 'sprite_stack_point.dart';
 import 'sprite_stack_quality.dart';
+import 'sprite_stack_raycast.dart';
 import 'sprite_stack_sky.dart';
 import 'sprite_stack_volume.dart';
 
@@ -117,6 +118,7 @@ class SpriteStackSceneObject {
     this.roll = 0,
     this.rollPivot = 0,
     this.collider,
+    this.pickPadding = 0,
     this.userData,
   });
 
@@ -172,6 +174,20 @@ class SpriteStackSceneObject {
   /// [SpriteStackScene.collisionBodies] every frame without re-scanning the
   /// atlas.
   SpriteStackCollider? collider;
+
+  /// Extra area around this prop's projected bounds when picking, in art
+  /// pixels, scaled by [scale]. Negative shrinks the rectangle.
+  ///
+  /// Only [SpriteStackScene.objectAt] reads it. Use it when transparent
+  /// margins make the rectangle a poor match for the art — a wide sprite with
+  /// thin wheels, say — or to give a small prop a comfortable tap target:
+  ///
+  /// ```dart
+  /// SpriteStackSceneObject(stack: lamp, pickPadding: 3, scale: 2);
+  /// ```
+  ///
+  /// The scene-wide `objectAt(..., padding:)` is added on top of this.
+  double pickPadding;
 
   /// Manual slice decimation for this prop, or `null` to let the scene derive
   /// one from the projected scale.
@@ -467,6 +483,154 @@ class SpriteStackScene {
       size.width / 2 + relative.dot(basis.right) * perspective,
       size.height / 2 - relative.dot(basis.up) * perspective,
     );
+  }
+
+  /// The inverse of [projectPoint] on the ground plane: the world point at
+  /// `z = 0` under the canvas position [screen].
+  ///
+  /// This is what turns a tap into a place to walk to. The canvas is assumed to
+  /// fill [size] at the origin, so subtract any parent offset before calling
+  /// it. Returns `null` when the ray through [screen] never meets the ground:
+  /// above the horizon (the ray climbs), behind the eye, or a camera exactly
+  /// level with the plane.
+  ///
+  /// ```dart
+  /// GestureDetector(
+  ///   onTapDown: (tap) {
+  ///     final target = scene.groundPointAt(tap.localPosition, size);
+  ///     if (target != null) walkTowards(target);
+  ///   },
+  /// )
+  /// ```
+  SpriteStackPoint? groundPointAt(Offset screen, Size size) {
+    if (size.isEmpty) return null;
+    final basis = camera.basis;
+    // Pixels per world unit at depth 1 — the `perspective` of [projectPoint].
+    final focal = zoom * camera.distance;
+    if (!focal.isFinite || focal <= 0) return null;
+
+    final alongRight = (screen.dx - size.width / 2) / focal;
+    final alongUp = (size.height / 2 - screen.dy) / focal;
+    final direction = SpriteStackPoint(
+      basis.forward.x + basis.right.x * alongRight + basis.up.x * alongUp,
+      basis.forward.y + basis.right.y * alongRight + basis.up.y * alongUp,
+      basis.forward.z + basis.right.z * alongRight + basis.up.z * alongUp,
+    );
+
+    if (direction.z.abs() < 1e-9) return null; // Ray runs along the ground.
+    final distance = -basis.eye.z / direction.z;
+    if (distance <= 0) return null; // The ground is behind the eye.
+    return SpriteStackPoint(
+      basis.eye.x + direction.x * distance,
+      basis.eye.y + direction.y * distance,
+      0,
+    );
+  }
+
+  /// The prop drawn under the canvas position [screen], or `null` for empty
+  /// space.
+  ///
+  /// Picking is by projected [SpriteStackSceneProjection.bounds], not by the
+  /// sprite's silhouette: the transparent corners of a stack still count as a
+  /// hit. That keeps the test cheap and is what you want for "click the crate";
+  /// use [raycastGround] with a collider when the shape has to be exact.
+  ///
+  /// When props overlap on screen the nearest one to the camera wins, which is
+  /// the one the user can actually see.
+  ///
+  /// [padding] grows the rectangle on every prop, in art pixels, so `3` adds
+  /// three source pixels around the sprite on all sides. Negative values shrink
+  /// it, and a rectangle that collapses completely stops being pickable. It is
+  /// added to [SpriteStackSceneObject.pickPadding] (the per-prop knob) and both
+  /// scale with the prop's projected size, so a target keeps the same feel at
+  /// any zoom.
+  ///
+  /// [ignore] skips one object, normally the character itself.
+  SpriteStackSceneObject? objectAt(
+    Offset screen,
+    Size size, {
+    double padding = 0,
+    SpriteStackSceneObject? ignore,
+  }) {
+    SpriteStackSceneObject? nearest;
+    var nearestDepth = double.infinity;
+    for (final object in objects) {
+      if (identical(object, ignore)) continue;
+      final projection = _projectObject(object, size, camera.basis);
+      if (projection == null) continue;
+
+      final extra = (padding + object.pickPadding) * projection.scale;
+      final bounds =
+          extra == 0 ? projection.bounds : projection.bounds.inflate(extra);
+      if (bounds.isEmpty) continue; // Shrunk out of existence.
+      if (!bounds.contains(screen)) continue;
+      if (projection.depth >= nearestDepth) continue;
+      nearestDepth = projection.depth;
+      nearest = object;
+    }
+    return nearest;
+  }
+
+  /// Casts a ray along the ground plane from [from] and returns the first
+  /// collider it enters, or `null` when nothing blocks it.
+  ///
+  /// * [direction] is the ground direction (`z` is ignored); it does not need
+  ///   to be normalised. A zero vector or a zero [maxDistance] is a miss.
+  /// * [maxDistance] caps the reach, in world units — pass the range of a melee
+  ///   attack, a spell or an aggro radius.
+  /// * [ignore] skips one object, normally the caster. Bodies built by hand are
+  ///   always included.
+  /// * [stepHeight] leaves out bodies no taller than it, matching [move], so a
+  ///   ray does not stop at a curb the character can walk over.
+  ///
+  /// [from] only contributes its `x`/`y`; the ray always lives on the ground
+  /// plane. Use the 3D `raycast` (see the visibility support) when the height
+  /// of the origin matters.
+  ///
+  /// ```dart
+  /// final hit = scene.raycastGround(
+  ///   player.position,
+  ///   direction,
+  ///   maxDistance: 64,
+  ///   ignore: player,
+  /// );
+  /// if (hit?.object case final Door door) door.open();
+  /// ```
+  SpriteStackRayHit? raycastGround(
+    SpriteStackPoint from,
+    Offset direction, {
+    double maxDistance = double.infinity,
+    SpriteStackSceneObject? ignore,
+    double stepHeight = 0,
+  }) {
+    final length = direction.distance;
+    if (length < 1e-9 || maxDistance <= 0 || maxDistance.isNaN) return null;
+    final unit = Offset(direction.dx / length, direction.dy / length);
+    final origin = Offset(from.x, from.y);
+
+    SpriteStackRayHit? nearest;
+    for (final body in collisionBodies(
+      ignore: ignore,
+      stepHeight: stepHeight,
+    )) {
+      final distance = body.rayDistance(
+        origin,
+        unit,
+        maxDistance: maxDistance,
+      );
+      if (distance == null) continue;
+      if (nearest != null && distance >= nearest.distance) continue;
+      nearest = SpriteStackRayHit(
+        body: body,
+        point: SpriteStackPoint(
+          origin.dx + unit.dx * distance,
+          origin.dy + unit.dy * distance,
+          0,
+        ),
+        distance: distance,
+      );
+    }
+    return nearest;
   }
 
   SpriteStackSceneProjection? _projectObject(

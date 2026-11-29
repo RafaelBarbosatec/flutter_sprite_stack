@@ -330,6 +330,55 @@ The tracker remembers only the set of props touched in the previous update, so
 it costs one set per character and no per-prop work. Bodies built by hand carry
 no `object` and are ignored.
 
+### Pointing and tapping
+
+Three queries turn a pointer into something the game can act on. They share the
+same camera and colliders as everything above, so what you can click is what the
+character can bump into.
+
+```dart
+GestureDetector(
+  onTapDown: (tap) {
+    // A prop under the finger — nearest to the camera wins.
+    final prop = scene.objectAt(tap.localPosition, size);
+    if (prop?.userData case final Npc npc) npc.talk();
+
+    // Or a spot on the ground to walk to (null above the horizon).
+    final target = scene.groundPointAt(tap.localPosition, size);
+    if (target != null) walkTowards(target);
+  },
+)
+```
+
+```dart
+// Melee reach, interaction range, aggro radius or line of sight.
+final hit = scene.raycastGround(
+  player.position,
+  SpriteStackFollowCamera.forwardOf(player.yaw), // +Y is the prop's front
+  maxDistance: 64,
+  ignore: player,          // otherwise you hit yourself at distance 0
+  stepHeight: 4,           // ignore curbs the character can step over
+);
+if (hit?.object case final Door door) door.open();
+```
+
+`groundPointAt` is the inverse of `projectPoint` on the ground plane; `objectAt`
+picks by projected bounds (cheap, rectangle-accurate); `raycastGround` does an
+exact slab test against the oriented boxes. All three are O(props with a
+collider) and meant to run on input or a throttled AI tick, not per prop per
+frame.
+
+The pick rectangle is the sprite's drawn box, so it is only as good as the art.
+Tune it in art pixels, per prop or per call — negative shrinks, and both scale
+with the prop so the target feels the same at any zoom:
+
+```dart
+car.pickPadding = -2;   // wide sprite, thin wheels
+coin.pickPadding = 4;   // small prop, thumb-sized target
+
+final hit = scene.objectAt(tap.localPosition, size, padding: 6); // all props
+```
+
 ## Animation
 
 Animation is a **frame atlas**: the same horizontal strips stacked vertically,

@@ -514,8 +514,12 @@ class SpriteStack {
     final boxH = (above + below) * scale;
     final gx = boxW / 2;
     final gy = above * scale;
-    // The same translation `render` applies for the anchor, so the rectangle
-    // keeps describing the pixels the caller actually gets.
+    // `render` translates the drawing **by** this offset so the anchor point
+    // lands on `position`. The bounds have to move with it: `rectAt` places the
+    // box at `position - ground`, so a drawing that moved down by `dy` needs
+    // `ground` reduced by `dy`, not increased. Adding it here shifted the box by
+    // twice the offset in the opposite direction, which put the pick rectangle
+    // above the art and made the base of a prop unclickable.
     final anchorShift = anchor == SpriteStackAnchor.bottomCentre
         ? Offset.zero
         : anchorOffset(
@@ -528,7 +532,7 @@ class SpriteStack {
     if (roll == 0) {
       return SpriteStackBounds(
         size: Size(boxW, boxH),
-        ground: Offset(gx, gy) + anchorShift,
+        ground: Offset(gx, gy) - anchorShift,
       );
     }
 
@@ -562,7 +566,7 @@ class SpriteStack {
     return SpriteStackBounds(
       size: Size(maxX - minX, maxY - minY),
       ground:
-          Offset(gx + anchorDx - minX, pivotY + anchorDy - minY) + anchorShift,
+          Offset(gx + anchorDx - minX, pivotY + anchorDy - minY) - anchorShift,
     );
   }
 
