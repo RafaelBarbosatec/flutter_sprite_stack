@@ -52,7 +52,7 @@ Or add it manually:
 
 ```yaml
 dependencies:
-  flutter_sprite_stack: ^0.5.0
+  flutter_sprite_stack: ^0.6.0
 ```
 
 Requires Flutter 3.22+ and Dart 3.5+. Works on every platform Flutter supports,
@@ -716,7 +716,7 @@ whether to keep your version or take the upstream one.
 #### Version note
 
 The skills travel with the package version, so `-p flutter_sprite_stack` needs a
-published `0.5.0` or newer. To track the repository's `main` instead, install
+published `0.6.0` or newer. To track the repository's `main` instead, install
 them straight from the repository:
 
 ```bash

@@ -1,20 +1,6 @@
-## Unreleased
+## 0.6.0 — 2026-11-29
 
-### Fixed
-
-- **Ground geometry no longer projects to coordinates that overflow the
-  rasteriser.** With `followCamera` on, cells and grid lines sit right next to
-  the eye. A corner clipped at the near plane still projects millions of pixels
-  away, and a path or stroke at that magnitude overflows the rasteriser's fixed
-  point — visible as pale wedges and streaks that flicker over the floor as the
-  camera moves. Both are now clipped in screen space first, which keeps every
-  coordinate on the canvas and is exact for the visible region.
-  A camera anchored at the origin never got past ~1.9k px, which is why this
-  only showed up with `followCamera`.
-- **The checker stays on the grid lines when `extent` is not a whole number of
-  cells.** The window origin is snapped to the cell grid instead of shifting the
-  anchored origin by the eye: `2400 / 90 = 26.67` used to leave every checker
-  square 30 units off the lines in the chase demo.
+No breaking changes: every change below is additive.
 
 ### Added
 
@@ -59,6 +45,19 @@
 
 ### Fixed
 
+- **Ground geometry no longer projects to coordinates that overflow the
+  rasteriser.** With `followCamera` on, cells and grid lines sit right next to
+  the eye. A corner clipped at the near plane still projects millions of pixels
+  away, and a path or stroke at that magnitude overflows the rasteriser's fixed
+  point — visible as pale wedges and streaks that flicker over the floor as the
+  camera moves. Both are now clipped in screen space first, which keeps every
+  coordinate on the canvas and is exact for the visible region.
+  A camera anchored at the origin never got past ~1.9k px, which is why this
+  only showed up with `followCamera`.
+- **The checker stays on the grid lines when `extent` is not a whole number of
+  cells.** The window origin is snapped to the cell grid instead of shifting the
+  anchored origin by the eye: `2400 / 90 = 26.67` used to leave every checker
+  square 30 units off the lines in the chase demo.
 - **Projected bounds were offset from the drawn sprite when the anchor was not
   `bottomCentre`.** `SpriteStack.boundsFor` added the anchor translation to the
   ground point instead of subtracting it, which moved the rectangle by twice the
