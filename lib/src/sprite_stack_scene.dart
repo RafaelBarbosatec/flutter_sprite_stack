@@ -117,11 +117,19 @@ class SpriteStackSceneObject {
     this.roll = 0,
     this.rollPivot = 0,
     this.collider,
+    this.userData,
   });
 
   final SpriteStack stack;
   SpriteStackPoint position;
   double yaw;
+
+  /// Anything you want to attach to this prop — a model, a game entity, an id.
+  ///
+  /// Carried through to collision results: every body built from this object
+  /// exposes it as [SpriteStackCollisionBody.object], so a hit tells you which
+  /// prop (and which of your objects) was touched.
+  Object? userData;
 
   /// When `true`, [yaw] is a fixed screen-space angle and the camera orbit does
   /// not rotate the prop. The default `false` keeps the prop aligned with the
@@ -735,6 +743,7 @@ class SpriteStackScene {
       halfDepth: boxHalfDepth,
       yaw: yaw,
       height: height * scale,
+      object: object,
     );
   }
 
@@ -760,6 +769,32 @@ class SpriteStackScene {
       bodies.add(body);
     }
     return bodies;
+  }
+
+  /// Every body a circle at [position] touches, and therefore every prop.
+  ///
+  /// This is [blocks] with the results kept instead of collapsed to a `bool`:
+  /// use it for "what am I standing on / inside" queries without moving, and
+  /// read [SpriteStackCollisionBody.object] to find the prop.
+  ///
+  /// * [radius] is the circle's radius in world units. `0` tests a point.
+  /// * [ignore] skips one object, normally the character itself.
+  /// * [stepHeight] leaves out bodies no taller than it, matching [move].
+  List<SpriteStackCollisionBody> collisionsAt(
+    SpriteStackPoint position, {
+    double radius = 0,
+    SpriteStackSceneObject? ignore,
+    double stepHeight = 0,
+  }) {
+    final point = Offset(position.x, position.y);
+    final hits = <SpriteStackCollisionBody>[];
+    for (final body in collisionBodies(
+      ignore: ignore,
+      stepHeight: stepHeight,
+    )) {
+      if (body.overlaps(point, radius)) hits.add(body);
+    }
+    return hits;
   }
 
   /// Draws the collision proxies over a painted frame, for debugging.

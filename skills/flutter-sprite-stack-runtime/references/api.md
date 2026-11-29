@@ -240,6 +240,7 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `horizonY(size)` | Screen y of the ground plane's vanishing line; may be off-canvas |
 | `move(position, {delta, radius, ignore, stepHeight, maxSubsteps})` | Sweeps a ground circle and returns a `SpriteStackMoveResult` |
 | `blocks(position, {radius, ignore})` | `bool` — the same test `move` uses, for spawn checks |
+| `collisionsAt(position, {radius, ignore, stepHeight})` | The `SpriteStackCollisionBody` list overlapping that circle |
 | `collisionBodies({ignore, stepHeight})` | The resolved `SpriteStackCollisionBody` list |
 | `collisionBodyOf(object)` | `SpriteStackCollisionBody?` for one prop |
 | `applyDetail(SpriteStackSceneDetail)` | Applies a quality tier (culling, ink, shadow, slice LOD) |
@@ -349,8 +350,10 @@ the camera and rotates with `object.yaw`.
 ### SpriteStackCollisionBody
 
 `SpriteStackCollisionBody({required center, required halfWidth, required
-halfDepth, yaw = 0, height = double.infinity})` — an oriented box on the ground
-plane. Exposes `overlaps`, `resolve` and a world-space `bounds` AABB.
+halfDepth, yaw = 0, height = double.infinity, object})` — an oriented box on the
+ground plane. Exposes `overlaps`, `resolve` and a world-space `bounds` AABB.
+`object` is the `SpriteStackSceneObject` it came from, so a hit tells you which
+prop it was.
 
 ### SpriteStackMoveResult
 
@@ -364,11 +367,21 @@ final result = scene.move(
 );
 player.position = result.position;
 // result.applied, result.hits, result.collided
+// result.hitObjects (distinct props), result.firstHit
 ```
 
 `move` sweeps the circle in substeps no longer than `radius`, pushes out along
 the contact normal and slides along the wall. A broad-phase AABB reject skips
 the whole loop in open space.
+
+For standing overlap use `collisionsAt(position, radius: 12)`: same test as
+`blocks`, returning the bodies. Enter/stay/exit events:
+
+```dart
+final contacts = SpriteStackCollisionTracker();
+final report = contacts.updateMove(result); // or updateAt(scene, position)
+// report.entered / report.stayed / report.exited
+```
 
 ### Collision debug overlay
 

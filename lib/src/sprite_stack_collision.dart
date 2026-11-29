@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'sprite_stack_point.dart';
+import 'sprite_stack_scene.dart';
 
 /// Collision proxy authored on a `SpriteStackSceneObject`.
 ///
@@ -90,6 +91,7 @@ class SpriteStackCollisionBody {
     required this.halfDepth,
     this.yaw = 0,
     this.height = double.infinity,
+    this.object,
   });
 
   /// Centre of the footprint on the ground plane, in world units.
@@ -109,6 +111,21 @@ class SpriteStackCollisionBody {
 
   /// Height above `z = 0`, in world units.
   final double height;
+
+  /// The prop this box belongs to, or `null` for a body built by hand.
+  ///
+  /// Bodies returned by [SpriteStackScene.collisionBodyOf],
+  /// [SpriteStackScene.collisionBodies], [SpriteStackScene.collisionsAt] and
+  /// [SpriteStackScene.move] carry it, so a hit tells you *which* prop it was:
+  ///
+  /// ```dart
+  /// final result = scene.move(position, delta: step, radius: 12, ignore: player);
+  /// for (final body in result.hits) {
+  ///   final prop = body.object;
+  ///   if (prop?.userData case final Door door) door.open();
+  /// }
+  /// ```
+  final SpriteStackSceneObject? object;
 
   /// Whether the box has no area and can never block anything.
   bool get isDegenerate => halfWidth <= 0 || halfDepth <= 0;
@@ -251,6 +268,26 @@ class SpriteStackMoveResult {
 
   /// Distinct bodies touched during the move, in first-contact order.
   final List<SpriteStackCollisionBody> hits;
+
+  /// The props behind [hits], without repeats, in first-contact order.
+  ///
+  /// Bodies built by hand — which have no [SpriteStackCollisionBody.object] —
+  /// are skipped.
+  List<SpriteStackSceneObject> get hitObjects {
+    final seen = Set<SpriteStackSceneObject>.identity();
+    final result = <SpriteStackSceneObject>[];
+    for (final body in hits) {
+      final object = body.object;
+      if (object != null && seen.add(object)) result.add(object);
+    }
+    return result;
+  }
+
+  /// The first prop this move touched, or `null` when it was free.
+  SpriteStackSceneObject? get firstHit {
+    final objects = hitObjects;
+    return objects.isEmpty ? null : objects.first;
+  }
 
   /// Whether anything blocked the movement.
   bool get collided => hits.isNotEmpty;

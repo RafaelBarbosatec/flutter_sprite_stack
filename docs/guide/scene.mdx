@@ -197,6 +197,39 @@ a wall **slide**: the normal component is removed and the tangent survives.
 `blocks(position, radius: 12)` is the same test without moving, useful for
 spawn checks and "can I interact from here?".
 
+### Which prop did I hit?
+
+Every body carries the prop it came from — `body.object` — so a collision is not
+just a box:
+
+```dart
+final result = scene.move(player.position, delta: step, radius: 12, ignore: player);
+player.position = result.position;
+
+if (result.firstHit?.userData case final Chest chest) chest.open();
+```
+
+`SpriteStackSceneObject.userData` holds whatever you need (a model, an entity,
+an id). `result.hitObjects` deduplicates the props; `result.hits` keeps every
+body in first-contact order.
+
+`collisionsAt(position, radius: 12)` is the standing version: it returns the
+bodies instead of a `bool`, for "what am I inside right now".
+
+Enter/stay/exit events come from a tracker fed once per frame:
+
+```dart
+final contacts = SpriteStackCollisionTracker();
+final report = contacts.updateMove(result); // or updateAt(scene, position)
+
+report.entered; // started touching
+report.stayed;  // still touching
+report.exited;  // stopped touching
+```
+
+The tracker stores one identity set per character — no per-prop work — and skips
+bodies with no `object`.
+
 ### Where the footprint comes from
 
 `SpriteStackCollider()` derives the footprint from `stack.toVolume()`: the tight

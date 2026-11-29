@@ -1,3 +1,21 @@
+## Unreleased
+
+### Added
+
+- **Collision identity.** `SpriteStackSceneObject.userData` is a free slot for
+  your model, entity or id, and every body resolved by the scene now carries the
+  prop it came from as `SpriteStackCollisionBody.object`. A hit tells you *which*
+  prop it was, not just where the box is. `SpriteStackMoveResult` gained
+  `hitObjects` (deduplicated) and `firstHit`.
+- **`SpriteStackScene.collisionsAt(position, radius:, ignore:, stepHeight:)`.**
+  The same overlap test as `blocks()`, but it returns the bodies and their props
+  instead of a `bool`, for "what am I standing inside right now" queries.
+- **`SpriteStackCollisionTracker` / `SpriteStackCollisionReport`.** Feed it the
+  bodies from `move()` or `collisionsAt()` once per frame and it reports
+  `entered`, `stayed` and `exited` props. It stores one identity set per
+  character, so it costs nothing per prop, and bodies built by hand (no
+  `object`) are ignored.
+
 ## 0.5.0 — 2026-11-28
 
 ### Migration from 0.4.x
