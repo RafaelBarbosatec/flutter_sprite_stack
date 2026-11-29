@@ -43,9 +43,9 @@ Polish that makes the environment read as a place (still no gameplay):
       (`minimumProjectedPixels`); occlusion culling still needs a depth buffer.
 - [ ] scene composition: groups/named objects and an easy way to place a
       "room", "island" or "street" as a reusable block.
-- [ ] camera helpers: pan the `target`, clamp zoom/distance, and a
-      `screenToGround(Offset, Size)` helper built on `SpriteStackCamera.basis`
-      for click-to-place.
+- [x] `screenToGround`-style helper: `scene.groundPointAt(screen, size)`, the
+      inverse of `projectPoint` on `z = 0`, plus `scene.objectAt` for picking.
+- [ ] camera helpers: pan the `target` and clamp zoom/distance.
 - [ ] a scene-level clock (`update(dt)`) so `StackMotion` and animated frames
       advance without every caller wiring its own ticker.
 
@@ -87,7 +87,10 @@ trees, and the camera keeps the character readable from any orbit angle.
       than only ignoring short bodies.
 - [ ] camera occlusion: pull the camera in when a prop sits between it and the
       avatar.
-- [ ] picking/placement: ray vs volume bounds.
+- [x] picking/placement: ray vs volume bounds (`objectAt`, `raycastGround`,
+      `raycast`).
+- [x] vision from the same boxes: `raycast` in 3D, `hasLineOfSight` and
+      `inFieldOfView` with a range cap, so aggro is a cone plus a clear line.
 - [ ] optional character/ground height sampling if the environment gets ramps.
 
 ## Later — beyond the ground plane

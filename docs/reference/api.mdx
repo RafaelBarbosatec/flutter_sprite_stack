@@ -71,7 +71,7 @@ collapses to nothing.
 | `scene.sliceLodPixels` | Maximum screen distance between drawn slices when `sliceLod` is on (default `1`) |
 | `SpriteStackSceneObject.sliceStep` | Manual slice decimation for one prop; `null` lets the scene choose |
 | `scene.collisionBodyOf(object)` | Resolves one prop's `collider` to a world-space body, or `null` |
-| `scene.collisionBodies(ignore:, stepHeight:)` | Every blocking body, skipping `ignore` and bodies no taller than `stepHeight` |
+| `scene.collisionBodies(ignore:, ignoreAll:, stepHeight:)` | Every blocking body, skipping `ignore`/`ignoreAll` and bodies no taller than `stepHeight` |
 | `scene.blocks(position, radius:, ignore:, stepHeight:)` | Whether a ground circle overlaps a blocking body |
 | `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | The bodies (and props) overlapping a ground circle |
 | `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:)` | Sweeps a ground circle, sliding along bodies; returns a `SpriteStackMoveResult` |
@@ -80,6 +80,9 @@ collapses to nothing.
 | `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
 | `scene.objectAt(screen, size, padding:, ignore:)` | The prop drawn under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
 | `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
+| `scene.raycast(from, direction, maxDistance:, ignore:, ignoreAll:, stepHeight:)` | The same, in 3D: the ray is used at its real height and may point up or down |
+| `scene.hasLineOfSight(from, to, ignore:, ignoreAll:, stepHeight:)` | Whether a straight line between two world points arrives without entering a body |
+| `scene.inFieldOfView(origin, direction, target, halfAngle:, maxDistance:)` | Whether a target sits inside a cone; pure geometry, composes with `hasLineOfSight` |
 | `SpriteStackFollowCamera.update(camera, subject:, yaw:, velocity:, dt:)` | Moves the camera target and yaw towards a subject |
 | `SpriteStackFollowCamera.forwardOf(yaw)` | World direction a prop faces (front is `+Y`) |
 | `SpriteStackFollowCamera.smoothing(rate, dt)` | `1 - exp(-rate * dt)`, the frame-rate independent factor |
@@ -101,7 +104,9 @@ collapses to nothing.
 | `body.resolve(point, radius)` | Closest position outside the box, or `null` |
 | `body.bounds` | World AABB of the rotated box, for debug drawing and broad phase |
 | `body.rayDistance(origin, direction, maxDistance:)` | Distance to the first face a ground ray enters, `0` when the origin is inside, `null` on a miss |
-| `SpriteStackRayHit.body` / `.object` / `.point` / `.distance` | The box a `raycastGround` ray entered, the prop behind it, the entry point on the ground and the distance along the ray |
+| `body.rayDistance3D(origin, direction, maxDistance:)` | The same slab test in 3D: height becomes a third slab, so a ray can pass over a short body |
+| `body.toLocal(point)` / `.toLocalDirection(direction)` / `.toWorldDirection(local)` | Frame conversions for the rotated box |
+| `SpriteStackRayHit.body` / `.object` / `.point` / `.distance` | The box a ray entered, the prop behind it, the entry point (with `z` for `raycast`) and the distance along the ray |
 | `SpriteStackMoveResult.position` / `.applied` / `.hits` / `.collided` | Where the move ended, what it applied, bodies touched and whether anything blocked |
 | `SpriteStackMoveResult.hitObjects` / `.firstHit` | The distinct props behind `hits`, in first-contact order |
 | `SpriteStackSceneObject.userData` | Free slot for your model/entity/id; copied through to collision bodies |

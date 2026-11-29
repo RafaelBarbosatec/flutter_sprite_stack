@@ -161,6 +161,10 @@ class SpriteStackCollisionBody {
   /// clipped to `0..maxDistance`, so a body beyond the reach of the ray is a
   /// miss. A ray whose origin is already inside the box returns `0`: for line
   /// of sight that reads as "blocked at the caster", which is what you want.
+  ///
+  /// Height is ignored here — this is the movement/melee query. Use
+  /// [rayDistance3D] when the height of the ray matters, so a shot can clear a
+  /// low wall or a sentry can see over a crate.
   double? rayDistance(
     Offset origin,
     Offset direction, {
@@ -171,36 +175,112 @@ class SpriteStackCollisionBody {
     // Work in the body's local frame, where the box is axis-aligned and the
     // test is the standard slab intersection.
     final localOrigin = toLocal(origin);
-    final localDirection = Offset(
-      direction.dx * math.cos(yaw) + direction.dy * math.sin(yaw),
-      -direction.dx * math.sin(yaw) + direction.dy * math.cos(yaw),
-    );
+    final localDirection = toLocalDirection(direction);
     if (localDirection.distance < 1e-12) return null;
 
-    var enter = 0.0;
-    var exit = maxDistance;
+    var span = (0.0, maxDistance);
     for (final axis in const [0, 1]) {
       final origin1d = axis == 0 ? localOrigin.dx : localOrigin.dy;
       final direction1d = axis == 0 ? localDirection.dx : localDirection.dy;
       final half = axis == 0 ? halfWidth : halfDepth;
-
-      if (direction1d.abs() < 1e-12) {
-        // Parallel to this slab: either always inside it, or never.
-        if (origin1d.abs() > half) return null;
-        continue;
-      }
-      var first = (-half - origin1d) / direction1d;
-      var second = (half - origin1d) / direction1d;
-      if (first > second) {
-        final swap = first;
-        first = second;
-        second = swap;
-      }
-      if (first > enter) enter = first;
-      if (second < exit) exit = second;
-      if (enter > exit) return null;
+      final clipped = _clipSlab(origin1d, direction1d, -half, half, span);
+      if (clipped == null) return null;
+      span = clipped;
     }
-    return enter;
+    return span.$1;
+  }
+
+  /// Distance from [origin] to the first face a 3D ray enters, or `null` when
+  /// it misses.
+  ///
+  /// The box spans `z = 0 .. height`, so a ray can pass **over** a short prop
+  /// and a body with an unlimited [height] blocks everything above it.
+  /// [direction] is a unit vector in world space; [origin] is a world point, so
+  /// pass the eye at its real height rather than its ground projection.
+  ///
+  /// Like [rayDistance], a ray that starts inside returns `0` and the result is
+  /// clamped to `0..maxDistance`.
+  double? rayDistance3D(
+    SpriteStackPoint origin,
+    SpriteStackPoint direction, {
+    double maxDistance = double.infinity,
+  }) {
+    if (isDegenerate || maxDistance <= 0) return null;
+    if (!origin.x.isFinite ||
+        !origin.y.isFinite ||
+        !origin.z.isFinite ||
+        !direction.x.isFinite ||
+        !direction.y.isFinite ||
+        !direction.z.isFinite) {
+      return null;
+    }
+    if (direction.length < 1e-12) return null;
+
+    final localOrigin = toLocal(Offset(origin.x, origin.y));
+    final localDirection = toLocalDirection(Offset(direction.x, direction.y));
+
+    var span = (0.0, maxDistance);
+    for (var axis = 0; axis < 3; axis++) {
+      final origin1d = switch (axis) {
+        0 => localOrigin.dx,
+        1 => localOrigin.dy,
+        _ => origin.z,
+      };
+      final direction1d = switch (axis) {
+        0 => localDirection.dx,
+        1 => localDirection.dy,
+        _ => direction.z,
+      };
+      // The box stands on the ground: z runs from 0 up to the prop's height.
+      final low = switch (axis) {
+        0 => -halfWidth,
+        1 => -halfDepth,
+        _ => 0.0,
+      };
+      final high = switch (axis) {
+        0 => halfWidth,
+        1 => halfDepth,
+        _ => height,
+      };
+      final clipped = _clipSlab(origin1d, direction1d, low, high, span);
+      if (clipped == null) return null;
+      span = clipped;
+    }
+    return span.$1;
+  }
+
+  /// One axis of the slab test: narrows the `(enter, exit)` span to the part
+  /// inside `low..high`, or returns `null` when the ray misses the slab.
+  static (double, double)? _clipSlab(
+    double origin,
+    double direction,
+    double low,
+    double high,
+    (double, double) span,
+  ) {
+    if (direction.abs() < 1e-12) {
+      // Parallel to this slab: either always inside it, or never.
+      if (origin < low || origin > high) return null;
+      return span;
+    }
+    var first = (low - origin) / direction;
+    var second = (high - origin) / direction;
+    if (first > second) {
+      final swap = first;
+      first = second;
+      second = swap;
+    }
+    final enter = first > span.$1 ? first : span.$1;
+    final exit = second < span.$2 ? second : span.$2;
+    if (enter > exit) return null;
+    return (enter, exit);
+  }
+
+  /// A world direction expressed in the body's local frame.
+  Offset toLocalDirection(Offset world) {
+    final c = math.cos(yaw);
+    final s = math.sin(yaw);
+    return Offset(world.dx * c + world.dy * s, -world.dx * s + world.dy * c);
   }
 
   /// A local direction expressed in world space.

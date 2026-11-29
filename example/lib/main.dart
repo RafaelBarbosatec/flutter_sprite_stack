@@ -12,6 +12,7 @@ import 'helicopter_screen.dart';
 import 'orbit_scene_screen.dart';
 import 'stack_metrics.dart';
 import 'tap_screen.dart';
+import 'vision_screen.dart';
 
 enum _SpriteKind { car, spaceship, helicopter, house, tree, palm, robot }
 
@@ -232,6 +233,13 @@ class _DemoScreenState extends State<DemoScreen>
             icon: const Icon(Icons.touch_app),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const TapScreen()),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Vision (cone + line of sight)',
+            icon: const Icon(Icons.visibility),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const VisionScreen()),
             ),
           ),
           IconButton(

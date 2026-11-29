@@ -1,3 +1,26 @@
+## Unreleased
+
+### Added
+
+- **Vision in 3D.** Three queries answer "can it see me" against the same proxy
+  boxes collision already uses, so a prop never needs a second collider set:
+  - `SpriteStackScene.raycast(from, direction, maxDistance:, ignore:, ignoreAll:,
+    stepHeight:)` is `raycastGround` without the plane constraint. `from` is used
+    at its real height and the ray may point up or down, so a shot clears a low
+    wall and a sentry looks over a crate. The hit keeps the `z` where it crossed
+    the face.
+  - `SpriteStackScene.hasLineOfSight(from, to, ignore:, ignoreAll:, stepHeight:)`
+    is that ray wrapped to a point. The target's own body is solid, so pass it in
+    `ignoreAll`; `stepHeight` keeps a walkable curb from breaking sight.
+  - `SpriteStackScene.inFieldOfView(origin, direction, target, halfAngle:,
+    maxDistance:)` is the cone, and pure geometry — compose it with line of sight
+    for aggro.
+- `SpriteStackCollisionBody.rayDistance3D(origin, direction, maxDistance:)`: the
+  slab test with height as a third axis (`0 .. height`), returning `0` when the
+  origin is inside and `null` on a miss.
+- `SpriteStackScene.collisionBodies` and `raycast`/`hasLineOfSight` gained
+  `ignoreAll`, which skips several props at once by identity.
+
 ## 0.6.0 — 2026-11-29
 
 No breaking changes: every change below is additive.

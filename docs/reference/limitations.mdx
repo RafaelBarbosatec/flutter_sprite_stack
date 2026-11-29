@@ -36,6 +36,11 @@ description: What flutter_sprite_stack does not do.
   rectangle and can block empty corners. Add a smaller explicit `size` for a
   better fit. There are no slopes, ramps, step-up onto props or vertical
   movement — `stepHeight` only ignores short bodies entirely.
+- **Vision is box-shaped too.** `raycast`, `hasLineOfSight` and `inFieldOfView`
+  test the same proxy boxes in 3D, so a tall thin wall blocks its whole
+  rectangle and a tree blocks its bounding footprint: there is no per-voxel
+  silhouette test. A window, a gap in a fence or L-shaped cover needs several
+  smaller bodies.
 - **Slice LOD drops thin features along with the slices.** It only skips
   cross-sections that land under a device pixel, so a silhouette (the union of
   overlapping slices) barely moves — but a one-pixel detail that exists on a

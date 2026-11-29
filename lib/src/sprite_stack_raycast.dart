@@ -18,7 +18,10 @@ class SpriteStackRayHit {
   /// The box the ray entered.
   final SpriteStackCollisionBody body;
 
-  /// World point where the ray entered the box, on the ground plane (`z = 0`).
+  /// World point where the ray entered the box.
+  ///
+  /// `raycastGround` leaves it on the ground plane (`z = 0`); the 3D `raycast`
+  /// keeps the height at which the ray crossed the face.
   final SpriteStackPoint point;
 
   /// Distance from the ray origin to [point], in world units.
@@ -27,7 +30,7 @@ class SpriteStackRayHit {
   /// The prop behind [body], or `null` when the body was built by hand.
   SpriteStackSceneObject? get object => body.object;
 
-  /// [point] as a ground-plane offset, ready for collision and distance maths.
+  /// [point] as a ground-plane offset, dropping `z`.
   Offset get offset => Offset(point.x, point.y);
 
   @override
