@@ -297,6 +297,88 @@ with each other — only the circle you pass to `move` is tested. Two props with
 overlapping footprints simply overlap; `maxSubsteps` and the resolution passes
 settle a character between them without pushing the props apart.
 
+## Picking and pointing
+
+Three queries turn a pointer into something the game can act on. All of them
+work off the same camera and the same colliders, so what you can click always
+matches what the character can bump into.
+
+### Tap the ground
+
+`groundPointAt(screen, size)` is the inverse of `projectPoint`: it takes a
+canvas position and returns the world point at `z = 0` under it.
+
+```dart
+GestureDetector(
+  onTapDown: (tap) {
+    final target = scene.groundPointAt(tap.localPosition, size);
+    if (target != null) _walkTowards(target);
+  },
+)
+```
+
+It returns `null` when the tap does not meet the ground — above the horizon
+(the ray climbs), behind the eye, or a camera exactly level with the plane.
+Check for `null`: a tap on the sky has no world position.
+
+Walking there is your loop's job. Feeding the target to `move()` each frame is
+enough for open ground; `move()` slides along walls, so a target behind a house
+gets you as close as the straight line allows. Only reach for a nav grid when
+the character has to walk *around* the obstacle.
+
+### Click a prop
+
+`objectAt(screen, size)` returns the prop drawn under the pointer, or `null` for
+empty space. When props overlap on screen it picks the nearest one to the camera
+— the one the user can actually see.
+
+```dart
+GestureDetector(
+  onTapDown: (tap) {
+    final hit = scene.objectAt(tap.localPosition, size);
+    if (hit?.userData case final Npc npc) _talkTo(npc);
+  },
+)
+```
+
+Picking uses the projected `bounds` of the stack, not its silhouette: the
+transparent corners still count. That is what you want for "click the crate" and
+it costs one projection per prop, on the tap only. Use `raycastGround` when the
+shape has to be exact.
+
+### Raycast along the ground
+
+`raycastGround(from, direction, maxDistance:)` returns the first collider the
+ray enters, or `null`. Use it for melee reach, interaction range, aggro radius
+or "is there a wall between us".
+
+```dart
+final hit = scene.raycastGround(
+  player.position,
+  SpriteStackFollowCamera.forwardOf(player.yaw), // +Y is the prop's front
+  maxDistance: 64,
+  ignore: player, // otherwise you hit yourself at distance 0
+);
+
+if (hit?.object case final Door door) door.open();
+```
+
+- `direction` is a ground direction; it does not need to be normalised.
+- `ignore` skips the caster. A ray that starts inside a box returns distance
+  `0`, which is correct for line of sight but not what you want for an attack.
+- `stepHeight` skips bodies no taller than it, matching `move()`, so a ray does
+  not stop at a curb the character can walk over.
+- `hit.point` is the entry point on the ground plane; `hit.distance` is the
+  distance along the ray; `hit.object` is the prop behind the body.
+
+The ray lives on the ground plane — `from.z` is ignored. For a ray that keeps
+its height (line of sight between a guard's eyes and a target), use the 3D
+`raycast` when visibility support lands; until then a ground ray plus a height
+check covers most rules.
+
+`SpriteStackCollisionBody.rayDistance(origin, direction, maxDistance:)` is the
+same slab test for a single box, if you keep your own list of bodies.
+
 ## Following a moving prop
 
 `SpriteStackFollowCamera` aims at a point `lookAhead` units in front of a

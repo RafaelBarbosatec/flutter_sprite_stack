@@ -77,6 +77,9 @@ collapses to nothing.
 | `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:)` | Sweeps a ground circle, sliding along bodies; returns a `SpriteStackMoveResult` |
 | `scene.paintCollisionDebug(canvas, size, ...)` | Draws every resolved collision box (and optionally a character circle) over a painted frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen, or `null` behind the camera; useful for overlays and hit testing |
+| `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
+| `scene.objectAt(screen, size)` | The prop drawn under a canvas position, nearest to the camera; `null` for empty space |
+| `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
 | `SpriteStackFollowCamera.update(camera, subject:, yaw:, velocity:, dt:)` | Moves the camera target and yaw towards a subject |
 | `SpriteStackFollowCamera.forwardOf(yaw)` | World direction a prop faces (front is `+Y`) |
 | `SpriteStackFollowCamera.smoothing(rate, dt)` | `1 - exp(-rate * dt)`, the frame-rate independent factor |
@@ -97,6 +100,8 @@ collapses to nothing.
 | `body.overlaps(point, radius)` | Circle vs rotated box test |
 | `body.resolve(point, radius)` | Closest position outside the box, or `null` |
 | `body.bounds` | World AABB of the rotated box, for debug drawing and broad phase |
+| `body.rayDistance(origin, direction, maxDistance:)` | Distance to the first face a ground ray enters, `0` when the origin is inside, `null` on a miss |
+| `SpriteStackRayHit.body` / `.object` / `.point` / `.distance` | The box a `raycastGround` ray entered, the prop behind it, the entry point on the ground and the distance along the ray |
 | `SpriteStackMoveResult.position` / `.applied` / `.hits` / `.collided` | Where the move ended, what it applied, bodies touched and whether anything blocked |
 | `SpriteStackMoveResult.hitObjects` / `.firstHit` | The distinct props behind `hits`, in first-contact order |
 | `SpriteStackSceneObject.userData` | Free slot for your model/entity/id; copied through to collision bodies |

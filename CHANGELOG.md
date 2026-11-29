@@ -2,6 +2,18 @@
 
 ### Added
 
+- **Picking and pointing.** Three queries that turn a canvas position into
+  something gameplay can act on:
+  - `SpriteStackScene.groundPointAt(screen, size)` is the inverse of
+    `projectPoint` on the ground plane: the world point at `z = 0` under a tap,
+    or `null` above the horizon. This is what makes tap-to-walk possible.
+  - `SpriteStackScene.objectAt(screen, size)` returns the prop drawn under a
+    tap, picking the nearest one to the camera when bounds overlap.
+  - `SpriteStackScene.raycastGround(from, direction, maxDistance:, ignore:,
+    stepHeight:)` returns a `SpriteStackRayHit` for the first collider a ground
+    ray enters — melee reach, interaction range, aggro radius or line of sight.
+- `SpriteStackCollisionBody.rayDistance(origin, direction, maxDistance:)` exposes
+  the slab test for one oriented box. A ray that starts inside returns `0`.
 - **Collision identity.** `SpriteStackSceneObject.userData` is a free slot for
   your model, entity or id, and every body resolved by the scene now carries the
   prop it came from as `SpriteStackCollisionBody.object`. A hit tells you *which*

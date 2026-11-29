@@ -154,6 +154,55 @@ class SpriteStackCollisionBody {
     return Offset(dx * c + dy * s, -dx * s + dy * c);
   }
 
+  /// Distance from [origin] to the first face a ground ray enters, or `null`
+  /// when it misses.
+  ///
+  /// [direction] is a **unit** vector on the ground plane (`z = 0`). The ray is
+  /// clipped to `0..maxDistance`, so a body beyond the reach of the ray is a
+  /// miss. A ray whose origin is already inside the box returns `0`: for line
+  /// of sight that reads as "blocked at the caster", which is what you want.
+  double? rayDistance(
+    Offset origin,
+    Offset direction, {
+    double maxDistance = double.infinity,
+  }) {
+    if (isDegenerate || maxDistance <= 0) return null;
+
+    // Work in the body's local frame, where the box is axis-aligned and the
+    // test is the standard slab intersection.
+    final localOrigin = toLocal(origin);
+    final localDirection = Offset(
+      direction.dx * math.cos(yaw) + direction.dy * math.sin(yaw),
+      -direction.dx * math.sin(yaw) + direction.dy * math.cos(yaw),
+    );
+    if (localDirection.distance < 1e-12) return null;
+
+    var enter = 0.0;
+    var exit = maxDistance;
+    for (final axis in const [0, 1]) {
+      final origin1d = axis == 0 ? localOrigin.dx : localOrigin.dy;
+      final direction1d = axis == 0 ? localDirection.dx : localDirection.dy;
+      final half = axis == 0 ? halfWidth : halfDepth;
+
+      if (direction1d.abs() < 1e-12) {
+        // Parallel to this slab: either always inside it, or never.
+        if (origin1d.abs() > half) return null;
+        continue;
+      }
+      var first = (-half - origin1d) / direction1d;
+      var second = (half - origin1d) / direction1d;
+      if (first > second) {
+        final swap = first;
+        first = second;
+        second = swap;
+      }
+      if (first > enter) enter = first;
+      if (second < exit) exit = second;
+      if (enter > exit) return null;
+    }
+    return enter;
+  }
+
   /// A local direction expressed in world space.
   Offset toWorldDirection(Offset local) {
     final c = math.cos(yaw);
