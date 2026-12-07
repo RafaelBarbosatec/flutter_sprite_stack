@@ -33,8 +33,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
   /// One texel per metre. The map covers -1000..1000 on both axes.
   static const _mapPixels = 2000;
 
-  /// Track width in metres (Interlagos is 12–15 m; slightly wide reads better).
-  static const _trackWidth = 16.0;
+  /// Track width in metres (Interlagos is 12–15 m; wider reads better at this
+  /// camera distance and keeps the floor texture around 2 px per texel).
+  static const _trackWidth = 34.0;
 
   static const _bounds = SpriteStackWorldBounds.rect(
     Rect.fromLTRB(-920, -920, 920, 920),
@@ -59,17 +60,20 @@ class _InterlagosScreenState extends State<InterlagosScreen>
   bool _mapView = false;
   String? _error;
 
+  /// Canvas size, read by the map-view fit so the whole lap always fits.
+  Size _viewport = const Size(800, 600);
+
   @override
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
       camera: SpriteStackCamera.orbit(
         yaw: 0,
-        pitch: 1.05,
-        distance: 45,
-        target: const SpriteStackPoint(0, 0, 4),
+        pitch: 1.12,
+        distance: 200,
+        target: const SpriteStackPoint(0, 0, 10),
       ),
-      zoom: 9,
+      zoom: 2.2,
       sky: const SpriteStackSky(
         top: Color(0xFF0A1622),
         horizon: Color(0xFF3C6376),
@@ -82,10 +86,10 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       ),
     );
     _follow = SpriteStackFollowCamera(
-      lookAhead: 12,
+      lookAhead: 40,
       positionRate: 6,
       yawRate: 3,
-      height: 4,
+      height: 10,
     );
     _ticker = createTicker(_tick)..start();
     _load();
@@ -103,6 +107,8 @@ class _InterlagosScreenState extends State<InterlagosScreen>
         tileSize: _worldExtent * 2,
         offset: const Offset(-_worldExtent, -_worldExtent),
         repeat: false,
+        // Mipmaps: at 2.2 px/texel the near floor is sharp (level 0) and the
+        // distance stops shimmering. Without them the horizon turns to noise.
         filterQuality: ui.FilterQuality.medium,
       );
 
@@ -115,7 +121,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
         stack: car,
         position: SpriteStackPoint(start.dx, start.dy, 0),
         yaw: _heading - math.pi / 2,
-        scale: 0.16,
+        scale: 0.5,
       );
 
       _scene.objects.addAll([
@@ -225,13 +231,13 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     final b = route[6];
     final direction = (b - a) / (b - a).distance;
     final inward = Offset(-direction.dy, direction.dx);
-    final laneA = a + inward * 18;
-    final laneB = b + inward * 18;
-    canvas.drawLine(laneA, laneB, stroke(12, const Color(0xFF8E8A82)));
+    final laneA = a + inward * 30;
+    final laneB = b + inward * 30;
+    canvas.drawLine(laneA, laneB, stroke(14, const Color(0xFF8E8A82)));
     canvas.drawLine(
-      a + inward * 27,
-      b + inward * 27,
-      stroke(3, const Color(0xFFE8E4DA)),
+      a + inward * 41,
+      b + inward * 41,
+      stroke(4, const Color(0xFFE8E4DA)),
     );
 
     // Pit building: a long white block parallel to the straight.
@@ -241,14 +247,14 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     canvas.translate(middle.dx, middle.dy);
     canvas.rotate(angle);
     // In the rotated frame, +y is the inward normal of the straight.
-    canvas.translate(0, 38);
+    canvas.translate(0, 56);
     canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: 240, height: 20),
+      Rect.fromCenter(center: Offset.zero, width: 260, height: 26),
       Paint()..color = const Color(0xFFE2DED4),
     );
     canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: 240, height: 20),
-      stroke(2, const Color(0xFFB8B3A8)),
+      Rect.fromCenter(center: Offset.zero, width: 260, height: 26),
+      stroke(3, const Color(0xFFB8B3A8)),
     );
     canvas.restore();
 
@@ -456,17 +462,25 @@ class _InterlagosScreenState extends State<InterlagosScreen>
 
     _drive(dt);
     if (_mapView) {
+      // Fit the whole circuit (867 x 1024 m, centred near (-22, -34)) into the
+      // canvas with a 10% margin. Doing this from the viewport is what keeps the
+      // map from being cropped on a small window.
+      final fit = math.min(
+            _viewport.width / 1000,
+            _viewport.height / 1150,
+          ) *
+          0.9;
+      _scene.zoom = fit;
       _scene.camera
         ..yaw = 0
         ..pitch = 1.52
         ..distance = 1500
-        ..target = const SpriteStackPoint(0, 0, 0);
-      _scene.zoom = 0.42;
+        ..target = const SpriteStackPoint(-22, -34, 0);
     } else {
       _scene.camera
-        ..pitch = 1.05
-        ..distance = 45;
-      _scene.zoom = 9;
+        ..pitch = 1.12
+        ..distance = 200;
+      _scene.zoom = 2.2;
       _follow.update(
         _scene.camera,
         subject: _car.position,
@@ -512,43 +526,49 @@ class _InterlagosScreenState extends State<InterlagosScreen>
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _focus.requestFocus,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: RepaintBoundary(
-                  child: CustomPaint(painter: _ScenePainter(_scene, _frame)),
-                ),
-              ),
-              if (_loading)
-                const Center(child: CircularProgressIndicator())
-              else if (_error != null)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      _error!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.redAccent),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              _viewport = Size(constraints.maxWidth, constraints.maxHeight);
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: RepaintBoundary(
+                      child:
+                          CustomPaint(painter: _ScenePainter(_scene, _frame)),
                     ),
                   ),
-                ),
-              Positioned(
-                left: 12,
-                top: 12,
-                child: ValueListenableBuilder<int>(
-                  valueListenable: _frame,
-                  builder: (context, _, __) => _hud(),
-                ),
-              ),
-              const Positioned(
-                left: 12,
-                bottom: 12,
-                child: Text(
-                  'WASD / arrows · R to reset · map button for the whole lap',
-                  style: TextStyle(fontSize: 11, color: Colors.white54),
-                ),
-              ),
-            ],
+                  if (_loading)
+                    const Center(child: CircularProgressIndicator())
+                  else if (_error != null)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.redAccent),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 12,
+                    top: 12,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _frame,
+                      builder: (context, _, __) => _hud(),
+                    ),
+                  ),
+                  const Positioned(
+                    left: 12,
+                    bottom: 12,
+                    child: Text(
+                      'WASD / arrows · R to reset · map button for the whole lap',
+                      style: TextStyle(fontSize: 11, color: Colors.white54),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
