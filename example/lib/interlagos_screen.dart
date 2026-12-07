@@ -108,8 +108,8 @@ class _InterlagosScreenState extends State<InterlagosScreen>
 
       // Start on the pit straight, pointing up it (towards the Senna S).
       final route = _interlagosRoute();
-      final start = route[2];
-      final next = route[3];
+      final start = route[5];
+      final next = route[6];
       _heading = math.atan2(next.dy - start.dy, next.dx - start.dx);
       _car = SpriteStackSceneObject(
         stack: car,
@@ -218,17 +218,19 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     canvas.drawPath(track, stroke(_trackWidth + 6, const Color(0xFFC8453F)));
     canvas.drawPath(track, stroke(_trackWidth, const Color(0xFF3B3B40)));
 
-    // Pit lane and pit wall, on the outside of the main straight.
-    final a = _toWorld(const Offset(472, 838));
-    final b = _toWorld(const Offset(206, 352));
+    // Pit lane and pit wall, on the inside of the main straight. The straight
+    // is the long segment between route[4] and route[6].
+    final route = _interlagosRoute();
+    final a = route[4];
+    final b = route[6];
     final direction = (b - a) / (b - a).distance;
-    final outward = Offset(direction.dy, -direction.dx);
-    final laneA = a + outward * 30;
-    final laneB = b + outward * 30;
-    canvas.drawLine(laneA, laneB, stroke(11, const Color(0xFF8E8A82)));
+    final inward = Offset(-direction.dy, direction.dx);
+    final laneA = a + inward * 18;
+    final laneB = b + inward * 18;
+    canvas.drawLine(laneA, laneB, stroke(12, const Color(0xFF8E8A82)));
     canvas.drawLine(
-      a + outward * 46,
-      b + outward * 46,
+      a + inward * 27,
+      b + inward * 27,
       stroke(3, const Color(0xFFE8E4DA)),
     );
 
@@ -238,13 +240,14 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     canvas.save();
     canvas.translate(middle.dx, middle.dy);
     canvas.rotate(angle);
-    canvas.translate(0, 34);
+    // In the rotated frame, +y is the inward normal of the straight.
+    canvas.translate(0, 38);
     canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: 300, height: 26),
+      Rect.fromCenter(center: Offset.zero, width: 240, height: 20),
       Paint()..color = const Color(0xFFE2DED4),
     );
     canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: 300, height: 26),
+      Rect.fromCenter(center: Offset.zero, width: 240, height: 20),
       stroke(2, const Color(0xFFB8B3A8)),
     );
     canvas.restore();
@@ -255,72 +258,88 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     return image;
   }
 
-  /// The circuit centreline, clockwise, traced from the aerial photo.
+  /// The circuit centreline, clockwise from the Junção.
   ///
-  /// Coordinates are image pixels (980×980) and get converted to world metres,
-  /// with +y down the image and +y down the texture — the same convention the
-  /// ground texture uses.
+  /// Traced from the aerial photo: the black stroke is thresholded, the largest
+  /// connected component is skeletonised, the skeleton walk is turned into a
+  /// polyline and simplified (Ramer–Douglas–Peucker, ~2 px). Coordinates are
+  /// image pixels (980×980) converted to world metres, with +y down in both the
+  /// image and the texture — the convention the ground texture uses.
   static List<Offset> _interlagosRoute() {
     const raw = <Offset>[
-      Offset(472, 838), // Junção, start of the pit straight
-      Offset(446, 790),
-      Offset(410, 720),
-      Offset(370, 645),
-      Offset(330, 570),
-      Offset(290, 495),
-      Offset(255, 425),
-      Offset(225, 370),
-      Offset(208, 322), // end of the straight, turn 1
-      Offset(214, 290),
-      Offset(232, 264),
-      Offset(258, 249),
-      Offset(286, 249),
-      Offset(308, 265),
-      Offset(316, 291),
-      Offset(309, 318),
-      Offset(293, 340),
-      Offset(281, 363),
-      Offset(282, 386),
-      Offset(297, 404),
-      Offset(320, 416),
-      Offset(346, 419),
-      Offset(368, 411),
-      Offset(386, 392),
-      Offset(401, 366),
-      Offset(416, 334),
-      Offset(434, 296),
-      Offset(454, 254),
-      Offset(476, 214),
-      Offset(502, 180),
-      Offset(534, 152),
-      Offset(570, 132),
-      Offset(607, 119),
-      Offset(641, 115),
-      Offset(668, 121),
-      Offset(688, 135),
-      Offset(701, 155),
-      Offset(707, 180),
-      Offset(713, 214),
-      Offset(721, 256),
-      Offset(731, 306),
-      Offset(741, 364),
-      Offset(749, 424),
-      Offset(755, 484),
-      Offset(757, 544),
-      Offset(755, 602),
-      Offset(749, 655),
-      Offset(737, 704),
-      Offset(719, 744),
-      Offset(691, 774),
-      Offset(656, 791),
-      Offset(619, 799),
-      Offset(586, 797),
-      Offset(561, 787),
-      Offset(541, 774),
-      Offset(523, 773),
-      Offset(509, 788),
-      Offset(497, 810),
-      Offset(483, 828),
+      Offset(8.6, 478.6),
+      Offset(-20.0, 477.1),
+      Offset(-47.1, 465.7),
+      Offset(-81.4, 438.6),
+      Offset(-101.4, 415.7),
+      // Mid-straight: where the car starts.
+      Offset(-258.0, 186.0),
+      Offset(-414.3, -42.9),
+      Offset(-440.0, -90.0),
+      Offset(-455.7, -145.7),
+      Offset(-435.7, -360.0),
+      Offset(-432.9, -374.3),
+      Offset(-415.7, -400.0),
+      Offset(-368.6, -440.0),
+      Offset(-205.7, -524.3),
+      Offset(-164.3, -540.0),
+      Offset(-127.1, -545.7),
+      Offset(-92.9, -542.9),
+      Offset(-65.7, -532.9),
+      Offset(-47.1, -508.6),
+      Offset(-50.0, -484.3),
+      Offset(-87.1, -395.7),
+      Offset(-111.4, -362.9),
+      Offset(-144.3, -345.7),
+      Offset(-185.7, -335.7),
+      Offset(-240.0, -337.1),
+      Offset(-348.6, -377.1),
+      Offset(-368.6, -375.7),
+      Offset(-384.3, -362.9),
+      Offset(-381.4, -348.6),
+      Offset(-342.9, -302.9),
+      Offset(-304.3, -284.3),
+      Offset(-245.7, -265.7),
+      Offset(-231.4, -258.6),
+      Offset(-217.1, -240.0),
+      Offset(-220.0, -218.6),
+      Offset(-234.3, -204.3),
+      Offset(-250.0, -197.1),
+      Offset(-278.6, -194.3),
+      Offset(-321.4, -204.3),
+      Offset(-347.1, -204.3),
+      Offset(-377.1, -188.6),
+      Offset(-381.4, -171.4),
+      Offset(-375.7, -151.4),
+      Offset(-332.9, -77.1),
+      Offset(-308.6, -52.9),
+      Offset(-264.3, -40.0),
+      Offset(-202.9, -41.4),
+      Offset(-145.7, -58.6),
+      Offset(-114.3, -90.0),
+      Offset(5.7, -338.6),
+      Offset(30.0, -368.6),
+      Offset(54.3, -384.3),
+      Offset(95.7, -397.1),
+      Offset(192.9, -407.1),
+      Offset(231.4, -404.3),
+      Offset(245.7, -397.1),
+      Offset(261.4, -374.3),
+      Offset(378.6, 55.7),
+      Offset(411.4, 201.4),
+      Offset(410.0, 241.4),
+      Offset(394.3, 287.1),
+      Offset(371.4, 320.0),
+      Offset(338.6, 347.1),
+      Offset(281.4, 372.9),
+      Offset(230.0, 382.9),
+      Offset(195.7, 382.9),
+      Offset(131.4, 368.6),
+      Offset(100.0, 368.6),
+      Offset(75.7, 385.7),
+      Offset(40.0, 458.6),
+      Offset(27.1, 471.4),
+      Offset(10.0, 478.6),
     ];
     const scale = 1400 / 980;
     return <Offset>[
@@ -368,10 +387,10 @@ class _InterlagosScreenState extends State<InterlagosScreen>
   void _reset() {
     if (_loading) return;
     final route = _interlagosRoute();
-    final start = route[2];
+    final start = route[5];
     _heading = math.atan2(
-      route[3].dy - start.dy,
-      route[3].dx - start.dx,
+      route[6].dy - start.dy,
+      route[6].dx - start.dx,
     );
     _speed = 0;
     _car
