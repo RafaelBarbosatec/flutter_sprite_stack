@@ -188,7 +188,7 @@ class _BoundsScreenState extends State<BoundsScreen>
   /// tile. [px] and [py] are texel coordinates: the grain has to be generated
   /// at the resolution of the image, otherwise the bake undersamples it and the
   /// road comes out as white noise.
-  static int _asphaltAt(double px, double py) {
+  static int _asphaltAt(int px, int py) {
     final noise = math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
     final tone = 54 + (noise - noise.floorToDouble()) * 34;
     final v = tone.floor();
