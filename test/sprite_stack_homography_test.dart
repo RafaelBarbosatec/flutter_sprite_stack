@@ -75,15 +75,19 @@ void main() {
         8,
         9,
       );
-
-      // Column-major: the perspective row (7, 8, 9) shows up in the fourth
-      // element of each column, which is where a 4×4 carries `w`.
-      expect(h.toMatrix4(), <double>[
-        1, 4, 0, 7, //
-        2, 5, 0, 8, //
+      final storage = h.toMatrix4();
+      // Column-major, normalised so the largest term is 1 (the raw matrix's
+      // largest was 9), with the perspective row in `w` and z left as identity.
+      const s = 1 / 9;
+      final expected = <double>[
+        1 * s, 4 * s, 0, 7 * s, //
+        2 * s, 5 * s, 0, 8 * s, //
         0, 0, 1, 0, //
-        3, 6, 0, 9, //
-      ]);
+        3 * s, 6 * s, 0, 9 * s, //
+      ];
+      for (var i = 0; i < 16; i++) {
+        expect(storage[i], closeTo(expected[i], 1e-12), reason: 'index $i');
+      }
     });
 
     test('a texture-space mapping lands inside the texel it points at', () {

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
@@ -101,12 +102,28 @@ class SpriteStackHomography {
   /// The shader expects a transform from the local canvas space into the
   /// image's pixel space, and it divides by `w` per pixel — that division is
   /// precisely what makes this perspective-correct.
-  Float64List toMatrix4() => Float64List.fromList(<double>[
-        m00, m10, 0, m20, //
-        m01, m11, 0, m21, //
-        0, 0, 1, 0, //
-        m02, m12, 0, m22, //
-      ]);
+  ///
+  /// The result is **normalised to a largest term of 1**. A homography is only
+  /// defined up to scale, and the terms of a screen → texel map are tiny
+  /// (`1e-6`-ish) because they divide by a large depth constant. The shader
+  /// inverts this matrix in 32-bit floats, and at that scale the determinant
+  /// disappears into cancellation — the shader then has no usable matrix and
+  /// paints nothing. Scaling keeps the mapping identical (one scalar factor
+  /// cancels in `X/W`) and puts the inverse back in range.
+  Float64List toMatrix4() {
+    final largest = <double>[
+      m00, m01, m02, //
+      m10, m11, m12, //
+      m20, m21, m22, //
+    ].map((value) => value.abs()).reduce(math.max);
+    final scale = largest > 1e-12 ? 1 / largest : 1.0;
+    return Float64List.fromList(<double>[
+      m00 * scale, m10 * scale, 0, m20 * scale, //
+      m01 * scale, m11 * scale, 0, m21 * scale, //
+      0, 0, 1, 0, //
+      m02 * scale, m12 * scale, 0, m22 * scale, //
+    ]);
+  }
 
   @override
   String toString() => 'SpriteStackHomography([$m00, $m01, $m02] '
