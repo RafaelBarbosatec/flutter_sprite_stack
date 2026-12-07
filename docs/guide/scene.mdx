@@ -180,6 +180,23 @@ For a *smooth*, perspective-correct texture, a single quad with an
 `ImageShader` driven by the plane's homography is the exact approach — it is on
 the roadmap, and it carries an Impeller risk the mosaic does not.
 
+### Fade and steep cameras
+
+`fadeDistance` is measured in **camera-space depth**, which is what makes it fog
+the horizon nicely on a shallow chase camera. On a steep, almost top-down camera
+the depth range across the whole floor collapses: with `pitch` around `1.1` and
+`distance` 480, the visible ground spans roughly 480 to 630 of depth. Two
+consequences:
+
+- a `fadeDistance` near the camera distance fogs *everything* uniformly,
+- picking a `fadeDistance` inside that narrow band leaves the slightly closer
+  cells unfogged, which reads as a patchwork of squares sliding under the
+  subject.
+
+For a top-down camera, grow `extent` until the window edge is outside the frame
+and skip the fade instead. Keep `fadeDistance` well above the camera distance
+when you do want fog.
+
 ### A floor that follows the camera
 
 The plane spans `-extent..extent` around the **world origin**. With a fixed or
