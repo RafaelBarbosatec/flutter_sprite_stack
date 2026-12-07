@@ -29,7 +29,8 @@ void main() {
 
     test('the tile repeats past its edge', () {
       expect(texture.colorAt(125, 25), const Color(0xFFFF0000));
-      expect(texture.colorAt(25, 275), const Color(0xFFFF0000));
+      // 275 = row 1 of the second tile: the y axis repeats too.
+      expect(texture.colorAt(25, 275), const Color(0xFF0000FF));
     });
 
     test('negative coordinates wrap too', () {
@@ -38,17 +39,18 @@ void main() {
     });
 
     test('the offset moves the tile', () {
+      // Shifted by half a tile: x = 75 is texel 0 instead of texel 1.
       final shifted = _texture(
         const [
           [0xFFFF0000, 0xFF00FF00],
           [0xFF0000FF, 0xFFFFFFFF],
         ],
         tileSize: 100,
-        offset: const Offset(100, 0),
+        offset: const Offset(50, 0),
       );
 
-      expect(shifted.colorAt(125, 25), const Color(0xFFFF0000));
-      expect(shifted.colorAt(25, 25), const Color(0xFF00FF00));
+      expect(texture.colorAt(75, 25), const Color(0xFF00FF00));
+      expect(shifted.colorAt(75, 25), const Color(0xFFFF0000));
     });
 
     test('a transparent texel returns null so the floor can show through', () {

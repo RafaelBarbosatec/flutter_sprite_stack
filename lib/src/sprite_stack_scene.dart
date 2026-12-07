@@ -1377,10 +1377,12 @@ class SpriteStackScene {
     final bodies = collisionBodies(ignore: ignore, stepHeight: stepHeight);
 
     SpriteStackWorldBoundsResult? boundsResult;
+    var boundsStopped = false;
     Offset settleInBounds(Offset point) {
       if (bounds == null) return point;
       final result = bounds.constrain(point, radius: radius);
       boundsResult = result;
+      if (result.clamped) boundsStopped = true;
       return result.position;
     }
 
@@ -1390,6 +1392,7 @@ class SpriteStackScene {
         position: SpriteStackPoint(settled.dx, settled.dy, position.z),
         applied: settled - start,
         bounds: boundsResult,
+        clampedToBounds: boundsStopped,
       );
     }
 
@@ -1415,6 +1418,7 @@ class SpriteStackScene {
         position: SpriteStackPoint(settled.dx, settled.dy, position.z),
         applied: settled - start,
         bounds: boundsResult,
+        clampedToBounds: boundsStopped,
       );
     }
 
@@ -1464,6 +1468,7 @@ class SpriteStackScene {
       applied: current - start,
       hits: hits,
       bounds: boundsResult,
+      clampedToBounds: boundsStopped,
     );
   }
 

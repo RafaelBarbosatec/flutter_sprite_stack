@@ -22,6 +22,9 @@
     move.
   - `SpriteStackMoveResult` gained `bounds`, `leftBounds` and `clampedToBounds`.
     Without `bounds` the move behaves exactly as before and `bounds` is `null`.
+    `clampedToBounds` is about the move, not the final position: a move stopped
+    by the edge ends *on* it, where `bounds.clamped` is `false` because the
+    clamp already ran.
   - The region constrains the circle, not its centre, so the effective edge is
     pulled in by `radius`. It is applied at every substep and again after the
     props resolve, so the region always has the last word: a prop that straddles

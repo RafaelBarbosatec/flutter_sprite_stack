@@ -421,6 +421,7 @@ class SpriteStackMoveResult {
     required this.applied,
     this.hits = const <SpriteStackCollisionBody>[],
     this.bounds,
+    this.clampedToBounds = false,
   });
 
   /// Final position. `z` is carried over from the requested position.
@@ -446,8 +447,12 @@ class SpriteStackMoveResult {
   /// Whether the move ended outside the world bounds, soft band included.
   bool get leftBounds => bounds?.outside ?? false;
 
-  /// Whether the move was stopped by the hard edge of the world bounds.
-  bool get clampedToBounds => bounds?.clamped ?? false;
+  /// Whether the world bounds cut the move short at the hard edge.
+  ///
+  /// This is about the move, not the final position: a move that ran into the
+  /// edge ends *on* it, where [SpriteStackWorldBoundsResult.clamped] is
+  /// `false` — the clamp already did its job. Read this one to kill momentum.
+  final bool clampedToBounds;
 
   /// The props behind [hits], without repeats, in first-contact order.
   ///

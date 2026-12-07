@@ -276,8 +276,8 @@ car.position = moved.position;
 if (moved.bounds case final contact?) {
   // Still drivable, but past the line: the hook for grass, damage, a timer.
   if (contact.outside) speed *= 1 - 0.06 * (contact.band / bounds.softMargin);
-  // The hard edge already stopped the move.
-  if (contact.clamped) speed = 0;
+  // The hard edge stopped the move (the position itself ends *on* it).
+  if (moved.clampedToBounds) speed = 0;
 }
 ```
 
@@ -287,8 +287,12 @@ if (moved.bounds case final contact?) {
 | `penetration` | Distance outside the region, in world units (`0` when inside) |
 | `pushDirection` | Unit vector towards the inside — steer torque, or a visual arrow |
 | `outside` | Any penetration, soft band included |
-| `clamped` | Past the soft margin, so the move was cut |
+| `clamped` | Past the soft margin, so `position` was pulled back to the soft edge |
 | `band` | How far into the soft margin, `0 .. softMargin` |
+
+`SpriteStackMoveResult.clampedToBounds` answers a different question: whether
+the bounds **cut the move short**, since a move that hit the edge ends *on* it,
+where `clamped` is `false` — the clamp already did its job.
 
 The region constrains the **body**: a circle of `radius` must fit inside, so the
 effective edge is pulled in by that radius — the same convention as every other
