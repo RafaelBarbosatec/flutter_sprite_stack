@@ -259,6 +259,42 @@ report.exited;  // stopped touching
 The tracker stores one identity set per character — no per-prop work — and skips
 bodies with no `object`.
 
+### Trigger volumes
+
+A collider blocks. A collider with `trigger: true` only **reports**:
+
+```dart
+final pad = SpriteStackSceneObject(
+  stack: boostPad,
+  position: SpriteStackPoint(0, 0, 0),
+  collider: const SpriteStackCollider(
+    size: Size(64, 64),
+    trigger: true,
+  ),
+  userData: 'boost',
+);
+```
+
+`move` and `blocks` drive straight through it, and so do `raycast`,
+`raycastGround` and `hasLineOfSight` — a checkpoint is not a wall. What does see
+it is `collisionsAt`, which returns walls **and** triggers, and the tracker fed
+with `updateAt`:
+
+```dart
+// per frame, after moving the car
+final report = contacts.updateAt(scene, car.position, radius: 12);
+for (final prop in report.entered) {
+  if (prop.collider?.trigger ?? false) boost();
+}
+```
+
+Two details worth knowing:
+
+- `collisionsAt` reports both kinds, so read `body.trigger` (or the collider's
+  flag) when the handling differs.
+- Triggers ignore `stepHeight`: a low pad is still reported to a character that
+  walks over it, which is the point. Walls keep the `stepHeight` behaviour.
+
 ### Where the footprint comes from
 
 `SpriteStackCollider()` derives the footprint from `stack.toVolume()`: the tight
@@ -540,6 +576,28 @@ Two statics help you animate a subject yourself:
 `SpriteStackFollowCamera.forwardOf(yaw)` returns the world direction a prop
 faces (front is `+Y`, so `yaw = atan2(vy, vx) - pi / 2` for a velocity), and
 `approachAngle(from, to, factor)` turns by the shortest arc.
+
+## The scene clock
+
+`scene.update(dt)` does the per-frame upkeep, so a screen does not need its own
+ticker just to keep things moving:
+
+- accumulates `scene.time`;
+- adds `dt` to every prop's `time`, which drives `StackMotion` sway;
+- steps each prop's `animation` (`SpriteStackAnimation`) and copies its current
+  frame into `object.frame`.
+
+```dart
+void tick(Duration elapsed) {
+  scene.update(dt);        // sway + frame animation
+  player.position = ...;   // your own movement
+  repaint.notify();
+}
+```
+
+It never moves a prop: position, yaw, colliders and the camera stay yours. A prop
+without an animation keeps whatever `frame` you set, and if you drive
+`object.time` by hand, do not call `update` — the clock would advance twice.
 
 ## Culling and stats
 

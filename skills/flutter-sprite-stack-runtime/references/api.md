@@ -246,8 +246,9 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `horizonY(size)` | Screen y of the ground plane's vanishing line; may be off-canvas |
 | `move(position, {delta, radius, ignore, stepHeight, maxSubsteps})` | Sweeps a ground circle and returns a `SpriteStackMoveResult` |
 | `blocks(position, {radius, ignore})` | `bool` — the same test `move` uses, for spawn checks |
-| `collisionsAt(position, {radius, ignore, stepHeight})` | The `SpriteStackCollisionBody` list overlapping that circle |
-| `collisionBodies({ignore, ignoreAll, stepHeight})` | The resolved `SpriteStackCollisionBody` list |
+| `collisionBodies({ignore, ignoreAll, stepHeight, includeTriggers})` | The resolved `SpriteStackCollisionBody` list (triggers only with `includeTriggers`) |
+| `collisionsAt(position, {radius, ignore, stepHeight})` | Bodies overlapping that circle, **triggers included** |
+| `update(dt)` / `time` | Scene clock: prop `time` (sway) and each prop's `animation` frame |
 | `collisionBodyOf(object)` | `SpriteStackCollisionBody?` for one prop |
 | `applyDetail(SpriteStackSceneDetail)` | Applies a quality tier (culling, ink, shadow, slice LOD) |
 | `paintCollisionDebug(canvas, size, {...})` | Draws the collision proxies: the oriented box, corner posts, optional circle |
