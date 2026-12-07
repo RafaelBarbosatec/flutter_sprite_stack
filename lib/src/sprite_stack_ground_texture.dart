@@ -1,63 +1,83 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-/// A raster image sampled **once per ground cell**, producing a mosaic floor.
+/// A texture for a painted ground plane, in one of two flavours.
 ///
-/// Projected ground cells are filled with a flat colour: the rasteriser
-/// interpolates a quad affinely, so a texture stretched over one cell would
-/// swim with the perspective. Sampling the image at the cell centre sidesteps
-/// that entirely — each cell is still a single colour, so it is exact by
-/// construction and costs one lookup per visible cell, no shader and no
-/// subdivision.
+/// The same object feeds both modes of `SpriteStackGround.textureMode`:
 ///
-/// The result is deliberately blocky: at [tileSize] 100 with `cellSize` 20 you
-/// get five texture pixels across each tile, which reads as pixel art in the
-/// same language as the sprite stacks. For smooth, perspective-correct texture,
-/// see the roadmap entry on a textured ground pass.
+/// * **Mosaic** ([ui.Image] not required) — the colour is sampled once per
+///   ground cell from [colorAt]. Exact by construction, blocky by design, and
+///   it costs one lookup per visible cell.
+/// * **Perspective** (needs [image]) — the whole plane is a single quad whose
+///   `ImageShader` carries a perspective matrix, so the GPU divides by depth per
+///   pixel. Detail is limited by the image, not by the cell grid, and it is one
+///   draw call instead of thousands.
+///
+/// Build it from a decoded image with [SpriteStackGroundTexture.decode], which
+/// keeps the [image] *and* copies the pixels once so both modes work. The raw
+/// constructor takes straight-alpha RGBA and serves the mosaic only.
 ///
 /// ```dart
-/// final texture = await SpriteStackGroundTexture.decode(
+/// final asphalt = await SpriteStackGroundTexture.decode(
 ///   asphaltImage,
-///   tileSize: 200, // one image tile covers 200 x 200 world units
+///   tileSize: 384, // one tile covers 384 x 384 world units
 /// );
-///
-/// SpriteStackGround(
-///   extent: 2400,
-///   cellSize: 20,
-///   texture: texture,
-///   fill: const Color(0xFF1B1F26), // shows through transparent texels
-/// )
 /// ```
 class SpriteStackGroundTexture {
   /// Builds a texture from raw straight-alpha RGBA bytes.
   ///
   /// [rgba] holds `width * height * 4` bytes, row-major, starting at the
-  /// top-left pixel. Use [decode] to build one from a [ui.Image].
+  /// top-left pixel. Pass an empty buffer when you only need [image]: [colorAt]
+  /// then returns `null`, so the mosaic mode cannot use it.
   SpriteStackGroundTexture({
     required this.width,
     required this.height,
     required Uint8List rgba,
+    this.image,
     this.tileSize = 100,
     this.offset = ui.Offset.zero,
     this.repeat = true,
+    this.filterQuality = ui.FilterQuality.low,
   })  : assert(width > 0, 'width must be greater than 0'),
         assert(height > 0, 'height must be greater than 0'),
         assert(
-          rgba.length >= width * height * 4,
+          rgba.isEmpty || rgba.length >= width * height * 4,
           'rgba needs width * height * 4 bytes',
         ),
         _rgba = rgba;
 
-  /// Reads [image] into a texture.
+  /// Builds a texture from a decoded [ui.Image], for the perspective mode.
   ///
-  /// The pixels are copied once, at load time, so painting stays synchronous.
-  /// Straight alpha is requested when the engine supports it, so partially
-  /// transparent texels keep their colour.
+  /// For both modes at once, prefer [decode]: it also copies the pixels.
+  SpriteStackGroundTexture.image(
+    ui.Image image, {
+    double tileSize = 100,
+    ui.Offset offset = ui.Offset.zero,
+    bool repeat = true,
+    ui.FilterQuality filterQuality = ui.FilterQuality.low,
+  }) : this(
+          width: image.width,
+          height: image.height,
+          rgba: Uint8List(0),
+          image: image,
+          tileSize: tileSize,
+          offset: offset,
+          repeat: repeat,
+          filterQuality: filterQuality,
+        );
+
+  /// Reads [image] into a texture, for both modes.
+  ///
+  /// The pixels are copied once, at load time, so mosaic painting stays
+  /// synchronous; [image] is kept for the perspective mode. Straight alpha is
+  /// requested when the engine supports it, so partially transparent texels
+  /// keep their colour.
   static Future<SpriteStackGroundTexture> decode(
     ui.Image image, {
     double tileSize = 100,
     ui.Offset offset = ui.Offset.zero,
     bool repeat = true,
+    ui.FilterQuality filterQuality = ui.FilterQuality.low,
   }) async {
     ByteData? data;
     try {
@@ -73,9 +93,11 @@ class SpriteStackGroundTexture {
       width: image.width,
       height: image.height,
       rgba: data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      image: image,
       tileSize: tileSize,
       offset: offset,
       repeat: repeat,
+      filterQuality: filterQuality,
     );
   }
 
@@ -94,19 +116,33 @@ class SpriteStackGroundTexture {
   /// `+x` in the world maps to the image's columns and `+y` to its rows.
   final ui.Offset offset;
 
-  /// Whether the image tiles past its edges. When `false`, [colorAt] returns
-  /// `null` outside the image, so the floor's own colour shows there.
+  /// Whether the image tiles past its edges.
+  ///
+  /// In the mosaic mode, `false` makes [colorAt] return `null` outside the
+  /// image; in the perspective mode it switches the shader to `decal`, so the
+  /// floor's own colour shows through.
   final bool repeat;
+
+  /// Sampling used by the perspective mode.
+  ///
+  /// [ui.FilterQuality.none] keeps hard pixel edges (the pixel-art look);
+  /// [ui.FilterQuality.low] smooths and uses mipmaps, which is what a floor
+  /// seen at a grazing angle needs.
+  final ui.FilterQuality filterQuality;
+
+  /// The decoded image, when this texture can drive the perspective mode.
+  final ui.Image? image;
 
   final Uint8List _rgba;
 
   /// Colour of the texel under the world position ([x], [y]), or `null` when
-  /// the texel is fully transparent or outside a non-repeating texture.
+  /// the texel is fully transparent, outside a non-repeating texture, or when
+  /// this texture has no pixel buffer (built from an image only).
   ///
   /// A `null` lets the caller fall through to the checker or the base fill,
   /// which makes it possible to punch holes in a texture.
   ui.Color? colorAt(double x, double y) {
-    if (tileSize <= 0) return null;
+    if (tileSize <= 0 || _rgba.isEmpty) return null;
     var px = ((x - offset.dx) / tileSize * width).floor();
     var py = ((y - offset.dy) / tileSize * height).floor();
     if (repeat) {
@@ -130,5 +166,6 @@ class SpriteStackGroundTexture {
 
   @override
   String toString() => 'SpriteStackGroundTexture(${width}x$height, '
-      'tileSize: $tileSize, repeat: $repeat)';
+      'tileSize: $tileSize, repeat: $repeat, '
+      '${image == null ? 'mosaic only' : 'mosaic + perspective'})';
 }

@@ -341,6 +341,14 @@ followCamera = false, texture})`
   RGBA bytes so it is testable without an image. `tileSize` is how many world
   units one tile covers, and a transparent texel returns `null`, so the base
   colour shows through.
+- `textureMode: SpriteStackGroundTextureMode.perspective` turns the same texture
+  into **one quad** with the plane's homography in the shader: per-pixel
+  perspective, detail independent of `cellSize`, one draw call. Needs
+  `texture.image` (from `.image(...)` or `decode(...)`), ignores `colorAt` and
+  the fade, and needs an Impeller check before shipping to mobile. Use one texel
+  per world unit to match the sprite pixel grid.
+- `scene.groundHomography(size)` exposes that mapping as a
+  `SpriteStackHomography` for decals and overlays.
 - `fadeColor` + `fadeDistance`: mix distant cells towards `fadeColor`; `0`
   disables the fade.
 - `step: 0` hides the grid lines; `cellSize: 0` disables cell painting.

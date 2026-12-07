@@ -8,6 +8,7 @@ import 'sprite_stack_camera.dart';
 import 'sprite_stack_collision.dart';
 import 'sprite_stack_ground_clip.dart';
 import 'sprite_stack_ground_texture.dart';
+import 'sprite_stack_homography.dart';
 import 'sprite_stack_motion.dart';
 import 'sprite_stack_point.dart';
 import 'sprite_stack_quality.dart';
@@ -15,6 +16,27 @@ import 'sprite_stack_raycast.dart';
 import 'sprite_stack_sky.dart';
 import 'sprite_stack_volume.dart';
 import 'sprite_stack_world_bounds.dart';
+
+/// How [SpriteStackGround.texture] is applied to the floor.
+enum SpriteStackGroundTextureMode {
+  /// One colour per ground cell, sampled from the texel at the cell centre.
+  ///
+  /// Exact by construction — a flat-coloured quad cannot warp — and blocky by
+  /// design. Detail is capped by [SpriteStackGround.cellSize], and the cost
+  /// grows with the number of cells in the window.
+  mosaic,
+
+  /// The whole plane as **one quad** with a perspective `ImageShader`.
+  ///
+  /// The shader carries the plane's homography, so the GPU divides by depth per
+  /// pixel: detail comes from the image instead of the cell grid, and it costs
+  /// one draw call no matter how fine the texture is.
+  ///
+  /// Requires [SpriteStackGroundTexture.image]; a texture built from raw bytes
+  /// only falls back to [mosaic]. `fadeColor`/`fadeDistance` are per-cell and do
+  /// not apply — add your own fog pass if you need distance fade here.
+  perspective,
+}
 
 /// Optional ground plane painted under the objects of a `SpriteStackScene`.
 ///
@@ -38,6 +60,7 @@ class SpriteStackGround {
     this.checker = const <Color>[],
     this.colorAt,
     this.texture,
+    this.textureMode = SpriteStackGroundTextureMode.mosaic,
     this.fadeColor,
     this.fadeDistance = 0,
     this.followCamera = false,
@@ -89,6 +112,13 @@ class SpriteStackGround {
   /// subdividing anything. Keep [cellSize] small relative to [texture]'s
   /// `tileSize` to control how much detail survives.
   final SpriteStackGroundTexture? texture;
+
+  /// How [texture] is applied: per cell ([SpriteStackGroundTextureMode.mosaic])
+  /// or as a single perspective quad
+  /// ([SpriteStackGroundTextureMode.perspective]).
+  ///
+  /// Defaults to the mosaic, so nothing changes for existing scenes.
+  final SpriteStackGroundTextureMode textureMode;
 
   /// Color distant cells are mixed towards. `null` disables the fade.
   final Color? fadeColor;
@@ -518,6 +548,50 @@ class SpriteStackScene {
     Size size,
   ) =>
       _projectObject(object, size, camera.basis);
+
+  /// The homography that maps a ground point `(x, y)` to canvas coordinates.
+  ///
+  /// [projectPoint] gives the same answer for one point; this gives the whole
+  /// plane as a matrix — which is what a perspective ground texture feeds to its
+  /// `ImageShader`. Useful on its own for decals, shadows and anything that has
+  /// to land on the floor with the right skew.
+  ///
+  /// ```dart
+  /// final h = scene.groundHomography(size);
+  /// final canvasPoint = h.apply(worldX, worldY);
+  /// ```
+  ///
+  /// The mapping is only meaningful in front of the camera: `W` is the point's
+  /// depth, so `apply` returns infinity on the horizon and beyond.
+  SpriteStackHomography groundHomography(Size size) {
+    final basis = camera.basis;
+    final forward = basis.forward;
+    final right = basis.right;
+    final up = basis.up;
+    final eye = basis.eye;
+    final focal = zoom * camera.distance;
+    final halfWidth = size.width / 2;
+    final halfHeight = size.height / 2;
+
+    // `depth = forward·(P - eye)` and friends, with `z = 0` folded into the
+    // constant term: the result is the projective map of the plane.
+    final forwardEye =
+        forward.x * eye.x + forward.y * eye.y + forward.z * eye.z;
+    final rightEye = right.x * eye.x + right.y * eye.y + right.z * eye.z;
+    final upEye = up.x * eye.x + up.y * eye.y + up.z * eye.z;
+
+    return SpriteStackHomography(
+      halfWidth * forward.x + focal * right.x,
+      halfWidth * forward.y + focal * right.y,
+      -(halfWidth * forwardEye + focal * rightEye),
+      halfHeight * forward.x - focal * up.x,
+      halfHeight * forward.y - focal * up.y,
+      -halfHeight * forwardEye + focal * upEye,
+      forward.x,
+      forward.y,
+      -forwardEye,
+    );
+  }
 
   /// Projects any world point to screen, or returns `null` when it is behind
   /// the camera near plane.
@@ -1838,16 +1912,23 @@ class SpriteStackScene {
     }
 
     if (ground.paintsFloor) {
-      _paintGroundCells(
-        canvas,
-        size,
-        basis,
-        ground,
-        cellOriginX,
-        cellOriginY,
-        cellParityX,
-        cellParityY,
-      );
+      final perspective =
+          ground.textureMode == SpriteStackGroundTextureMode.perspective &&
+              ground.texture?.image != null;
+      if (perspective) {
+        _paintGroundPerspective(canvas, size, basis, ground);
+      } else {
+        _paintGroundCells(
+          canvas,
+          size,
+          basis,
+          ground,
+          cellOriginX,
+          cellOriginY,
+          cellParityX,
+          cellParityY,
+        );
+      }
     }
     if (step <= 0) return;
 
@@ -1879,6 +1960,93 @@ class SpriteStackScene {
         basis,
       );
     }
+  }
+
+  /// Draws the floor as one quad with the plane's homography in the shader.
+  ///
+  /// One `drawPath` for the whole floor: the shader divides by depth per pixel,
+  /// so the texture is correct everywhere and its detail is independent of
+  /// [SpriteStackGround.cellSize]. The quad is clipped against the near plane
+  /// before projecting and bounded to the canvas afterwards, for the same reason
+  /// the cells are: a corner next to the near plane projects millions of pixels
+  /// away and overflows the rasteriser's fixed point.
+  void _paintGroundPerspective(
+    Canvas canvas,
+    Size size,
+    SpriteStackCameraBasis basis,
+    SpriteStackGround ground,
+  ) {
+    final texture = ground.texture;
+    final image = texture?.image;
+    if (texture == null || image == null || texture.tileSize <= 0) return;
+
+    final extent = ground.extent;
+    // With `followCamera` the window rides with the eye; the texture is anchored
+    // to world coordinates by the shader, so it does not slide either way.
+    final left = ground.followCamera ? basis.eye.x - extent : -extent;
+    final top = ground.followCamera ? basis.eye.y - extent : -extent;
+    final right = left + extent * 2;
+    final bottom = top + extent * 2;
+
+    final clipped = _clipGroundPolygon(
+      <SpriteStackPoint>[
+        SpriteStackPoint(left, top, 0),
+        SpriteStackPoint(right, top, 0),
+        SpriteStackPoint(right, bottom, 0),
+        SpriteStackPoint(left, bottom, 0),
+      ],
+      basis,
+    );
+    if (clipped.length < 3) return;
+
+    final projected = <Offset>[
+      for (final point in clipped) _toScreen(point, size, basis),
+    ];
+    final visible = clipGroundPolygonToRect(
+      projected,
+      Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
+    );
+    if (visible.length < 3) return;
+
+    final path = Path()..moveTo(visible.first.dx, visible.first.dy);
+    for (var i = 1; i < visible.length; i++) {
+      path.lineTo(visible[i].dx, visible[i].dy);
+    }
+    path.close();
+
+    final fill = ground.fill;
+    if (fill != null) canvas.drawPath(path, Paint()..color = fill);
+
+    final worldToScreen = groundHomography(size);
+    final screenToWorld = worldToScreen.inverse();
+    if (screenToWorld == null) return;
+
+    final kx = image.width / texture.tileSize;
+    final ky = image.height / texture.tileSize;
+    final worldToTexture = SpriteStackHomography(
+      kx,
+      0,
+      -kx * texture.offset.dx,
+      0,
+      ky,
+      -ky * texture.offset.dy,
+      0,
+      0,
+      1,
+    );
+    // The shader samples the image in its own pixel space, so it needs screen
+    // coordinates mapped back to texels: texture <- world <- screen.
+    final screenToTexture = worldToTexture.multiplied(screenToWorld);
+    final tileMode = texture.repeat ? TileMode.repeated : TileMode.decal;
+    final shader = ImageShader(
+      image,
+      tileMode,
+      tileMode,
+      screenToTexture.toMatrix4(),
+      filterQuality: texture.filterQuality,
+    );
+    canvas.drawPath(path, Paint()..shader = shader);
+    shader.dispose();
   }
 
   void _paintGroundCells(
