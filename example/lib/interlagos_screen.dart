@@ -30,8 +30,8 @@ class _InterlagosScreenState extends State<InterlagosScreen>
   /// World units are metres: the circuit sits in a 2000 m square.
   static const _worldExtent = 1000.0;
 
-  /// One texel per metre. The map covers -1000..1000 on both axes.
-  static const _mapPixels = 2000;
+  /// Two texels per metre. The map covers -1000..1000 on both axes.
+  static const _mapPixels = 4096;
 
   /// Track width in metres (Interlagos is 12–15 m; wider reads better at this
   /// camera distance and keeps the floor texture around 2 px per texel).
@@ -70,10 +70,10 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       camera: SpriteStackCamera.orbit(
         yaw: 0,
         pitch: 0.68,
-        distance: 190,
+        distance: 160,
         target: const SpriteStackPoint(0, 0, 6),
       ),
-      zoom: 4.5,
+      zoom: 4.8,
       sky: const SpriteStackSky(
         top: Color(0xFF0A1622),
         horizon: Color(0xFF3C6376),
@@ -163,16 +163,16 @@ class _InterlagosScreenState extends State<InterlagosScreen>
 
   /// Bakes the whole circuit into one image.
   ///
-  /// The drawing happens in world coordinates (1 canvas pixel = 1 world metre),
-  /// which is exactly the mapping the shader expects with `tileSize` = 2000 and
-  /// `offset` = (-1000, -1000). The route is hand-traced from an aerial photo of
-  /// the Autódromo José Carlos Pace: the long pit straight runs bottom-right to
-  /// top-left, the Senna S sits at the top left, the Sol curve closes the top,
-  /// and the Mergulho/Junção pair ends the lap.
+  /// The drawing happens in world metres and is scaled up to [_mapPixels], so
+  /// the floor resolves two texels per metre. The route is traced from an aerial
+  /// photo of the Autódromo José Carlos Pace: the long pit straight runs
+  /// bottom-right to top-left, the Senna S sits at the top left, the Sol curve
+  /// closes the top, and the Mergulho/Junção pair ends the lap.
   static Future<ui.Image> _bakeCircuit() async {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    // World (-1000,-1000) lands on texture pixel (0,0).
+    // World (-1000,-1000) lands on texture pixel (0,0), at map resolution.
+    canvas.scale(_mapPixels / (_worldExtent * 2));
     canvas.translate(_worldExtent, _worldExtent);
 
     final world = Rect.fromLTWH(
@@ -208,10 +208,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       Paint()..color = const Color(0xFF7FB6C9),
     );
 
-    final track = _closedSpline(_interlagosRoute());
+    final route = _interlagosRoute();
+    final track = _closedSpline(route);
 
-    // Run-off, then the white/red kerb edge, then the asphalt. Wide to narrow:
-    // each stroke leaves the next one a band on both sides.
     Paint stroke(double width, Color color) => Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
@@ -219,14 +218,18 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       ..strokeCap = StrokeCap.round
       ..color = color;
 
+    // Run-off, then the continuous white edge line, then flat asphalt. The
+    // white stroke is 2.4 m wider than the asphalt, so 1.2 m of line survives
+    // on each side. No grain: the asphalt is a flat colour on purpose.
     canvas.drawPath(track, stroke(_trackWidth + 12, const Color(0xFFC9C4B6)));
-    canvas.drawPath(track, stroke(_trackWidth + 10, const Color(0xFFE8E4DA)));
-    canvas.drawPath(track, stroke(_trackWidth + 6, const Color(0xFFC8453F)));
+    canvas.drawPath(track, stroke(_trackWidth + 2.4, const Color(0xFFE8E4DA)));
     canvas.drawPath(track, stroke(_trackWidth, const Color(0xFF3B3B40)));
+
+    _paintKerbs(canvas, track);
+    _paintStartLine(canvas, route);
 
     // Pit lane and pit wall, on the inside of the main straight. The straight
     // is the long segment between route[4] and route[6].
-    final route = _interlagosRoute();
     final a = route[4];
     final b = route[6];
     final direction = (b - a) / (b - a).distance;
@@ -246,6 +249,77 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     final image = await picture.toImage(_mapPixels, _mapPixels);
     picture.dispose();
     return image;
+  }
+
+  /// Red and white kerbs as alternating blocks along both edges.
+  ///
+  /// A pair of concentric strokes gives a continuous band; this walks the path
+  /// and paints one short segment per 9 m, which is what makes the blocks read
+  /// as kerbs instead of a painted border.
+  static void _paintKerbs(Canvas canvas, Path track) {
+    const block = 9.0;
+    const width = 3.6;
+    // Just outside the 1.2 m white line, so the kerb does not cover it.
+    final offset = _trackWidth / 2 + 1.2 + width / 2;
+    final paint = Paint()
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.butt;
+    for (final metric in track.computeMetrics()) {
+      final total = metric.length;
+      var distance = 0.0;
+      var red = true;
+      while (distance < total) {
+        final end = math.min(distance + block, total);
+        for (final side in const [-1.0, 1.0]) {
+          final start = metric.getTangentForOffset(distance);
+          final stop = metric.getTangentForOffset(end);
+          if (start == null || stop == null) continue;
+          final normalStart =
+              Offset(-start.tangent.dy, start.tangent.dx) * (offset * side);
+          final normalStop =
+              Offset(-stop.tangent.dy, stop.tangent.dx) * (offset * side);
+          paint.color = red ? const Color(0xFFC8453F) : const Color(0xFFE8E4DA);
+          canvas.drawLine(
+            start.position + normalStart,
+            stop.position + normalStop,
+            paint,
+          );
+        }
+        red = !red;
+        distance = end;
+      }
+    }
+  }
+
+  /// Chequered start/finish line across the pit straight.
+  static void _paintStartLine(Canvas canvas, List<Offset> route) {
+    final a = route[5];
+    final b = route[6];
+    final direction = (b - a) / (b - a).distance;
+    final angle = math.atan2(direction.dy, direction.dx);
+    const cells = 8;
+    const depth = 2.0;
+    final cell = _trackWidth / cells;
+    final paint = Paint()..color = const Color(0xFFE8E4DA);
+    canvas.save();
+    canvas.translate(a.dx, a.dy);
+    canvas.rotate(angle);
+    // x runs along the track, y across it.
+    for (var row = 0; row < 2; row++) {
+      for (var column = 0; column < cells; column++) {
+        if ((row + column).isEven) continue;
+        canvas.drawRect(
+          Rect.fromLTWH(
+            -depth * (row + 1),
+            -_trackWidth / 2 + column * cell,
+            depth,
+            cell,
+          ),
+          paint,
+        );
+      }
+    }
+    canvas.restore();
   }
 
   /// The circuit centreline, clockwise from the Junção.
@@ -467,8 +541,8 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     } else {
       _scene.camera
         ..pitch = 0.68
-        ..distance = 190;
-      _scene.zoom = 4.5;
+        ..distance = 160;
+      _scene.zoom = 4.8;
       _follow.update(
         _scene.camera,
         subject: _car.position,
