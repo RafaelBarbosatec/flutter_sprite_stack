@@ -8,6 +8,23 @@ Guiding constraint: **the sprite stack stays the renderer.** The scene projects,
 sorts and positions props; the volume/mesh is geometry for later collision, not a
 second renderer.
 
+## Ordem de trabalho (dez/2026)
+
+Prioridade acordada, do que mais destrava jogo para o que é polimento caro. Os
+itens continuam detalhados nas seções abaixo; esta é a fila.
+
+- [x] **`trigger` no collider** — volume que `collisionsAt`/tracker reportam sem
+      bloquear `move`, `blocks`, rays ou linha de visão. Checkpoint, boost pad e
+      zona de dano deixam de depender de gambiarra com `stepHeight`.
+- [x] **`scene.update(dt)`** — clock da cena: avança `scene.time`, o `time` de
+      cada prop (sway do `StackMotion`) e a `SpriteStackAnimation` do prop,
+      copiando o frame.
+- [ ] **Oclusão de câmera** — encurtar o `distance` quando um prop fica entre a
+      câmera e o avatar; o `raycast` já faz o teste. Props de cenário precisam
+      de `height` no collider (sem isso a caixa é infinita e bloqueia sempre).
+- [ ] **Limites suaves de mundo** — o personagem/carro não sai do chão.
+- [ ] **Chão texturizado** — asfalto com `drawVertices`/subdivisão.
+
 ## Now — a 3D environment worth looking at
 
 Shipped:
@@ -46,7 +63,7 @@ Polish that makes the environment read as a place (still no gameplay):
 - [x] `screenToGround`-style helper: `scene.groundPointAt(screen, size)`, the
       inverse of `projectPoint` on `z = 0`, plus `scene.objectAt` for picking.
 - [ ] camera helpers: pan the `target` and clamp zoom/distance.
-- [ ] a scene-level clock (`update(dt)`) so `StackMotion` and animated frames
+- [x] a scene-level clock (`update(dt)`) so `StackMotion` and animated frames
       advance without every caller wiring its own ticker.
 
 ## Next (tentative) — walk around the environment
@@ -83,6 +100,9 @@ trees, and the camera keeps the character readable from any orbit angle.
       `scene.stats`-style coverage through `SpriteStackMoveResult.hits`.
 - [x] blocking vs walk-through authoring: a prop blocks iff it has a
       `collider`.
+- [x] trigger volumes: `SpriteStackCollider(trigger: true)` is reported by
+      `collisionsAt` and the tracker but never blocks movement, rays or line of
+      sight — checkpoints, boost pads and damage zones.
 - [ ] true step-up onto props (the character rises to the prop surface) rather
       than only ignoring short bodies.
 - [ ] camera occlusion: pull the camera in when a prop sits between it and the

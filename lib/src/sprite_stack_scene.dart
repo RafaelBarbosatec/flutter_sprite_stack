@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'slice_cut.dart';
 import 'sprite_stack.dart';
+import 'sprite_stack_animation.dart';
 import 'sprite_stack_camera.dart';
 import 'sprite_stack_collision.dart';
 import 'sprite_stack_ground_clip.dart';
@@ -142,6 +143,7 @@ class SpriteStackSceneObject {
     this.collider,
     this.pickPadding = 0,
     this.userData,
+    this.animation,
   });
 
   final SpriteStack stack;
@@ -154,6 +156,13 @@ class SpriteStackSceneObject {
   /// exposes it as [SpriteStackCollisionBody.object], so a hit tells you which
   /// prop (and which of your objects) was touched.
   Object? userData;
+
+  /// Optional frame player for this prop, advanced by [SpriteStackScene.update].
+  ///
+  /// When set, `update(dt)` steps it and copies its current frame into [frame].
+  /// Leave it `null` and drive [frame] yourself, as before. The animation must
+  /// play this object's [stack]; the scene does not create, pause or dispose it.
+  SpriteStackAnimation? animation;
 
   /// When `true`, [yaw] is a fixed screen-space angle and the camera orbit does
   /// not rotate the prop. The default `false` keeps the prop aligned with the
@@ -380,6 +389,11 @@ class SpriteStackScene {
 
   /// Props in the scene. Order only breaks depth ties.
   List<SpriteStackSceneObject> objects;
+
+  /// Seconds accumulated by [update].
+  ///
+  /// [update] is the only writer; reset it when you restart the scene clock.
+  double time = 0;
 
   /// Props whose projected bounds are smaller than this many pixels on **both**
   /// axes are skipped: at that size they cannot add a visible pixel.
@@ -1058,6 +1072,7 @@ class SpriteStackScene {
       yaw: yaw,
       height: height * scale,
       object: object,
+      trigger: collider.trigger,
     );
   }
 
@@ -1072,10 +1087,15 @@ class SpriteStackScene {
   /// Objects without a [SpriteStackSceneObject.collider] are walk-through and
   /// cost nothing. Volume resolution is cached per object, so repeated calls
   /// only redo the projection maths.
+  ///
+  /// Trigger bodies (see [SpriteStackCollider.trigger]) are left out unless
+  /// [includeTriggers] is set, which is what keeps [move], [blocks] and the
+  /// rays from stopping on a checkpoint. [collisionsAt] asks for them.
   List<SpriteStackCollisionBody> collisionBodies({
     SpriteStackSceneObject? ignore,
     Iterable<SpriteStackSceneObject> ignoreAll = const [],
     double stepHeight = 0,
+    bool includeTriggers = false,
   }) {
     Set<SpriteStackSceneObject>? skipped;
     if (ignoreAll.isNotEmpty) {
@@ -1087,21 +1107,29 @@ class SpriteStackScene {
       if (skipped != null && skipped.contains(object)) continue;
       final body = collisionBodyOf(object);
       if (body == null) continue;
-      if (body.height <= stepHeight) continue;
+      if (body.trigger && !includeTriggers) continue;
+      // A trigger is meant to be driven over, so stepHeight never hides one.
+      if (!body.trigger && body.height <= stepHeight) continue;
       bodies.add(body);
     }
     return bodies;
   }
 
-  /// Every body a circle at [position] touches, and therefore every prop.
+  /// Every body a circle at [position] touches, and therefore every prop —
+  /// walls **and** triggers.
   ///
   /// This is [blocks] with the results kept instead of collapsed to a `bool`:
   /// use it for "what am I standing on / inside" queries without moving, and
   /// read [SpriteStackCollisionBody.object] to find the prop.
   ///
+  /// It is the counterpart of [move]: [move] only reports what pushed the
+  /// character, so a checkpoint or boost pad never shows up there. Here it
+  /// does, and `body.trigger` tells the two apart.
+  ///
   /// * [radius] is the circle's radius in world units. `0` tests a point.
   /// * [ignore] skips one object, normally the character itself.
-  /// * [stepHeight] leaves out bodies no taller than it, matching [move].
+  /// * [stepHeight] leaves out blocking bodies no taller than it, matching
+  ///   [move]. Triggers ignore it: they are meant to be driven over.
   List<SpriteStackCollisionBody> collisionsAt(
     SpriteStackPoint position, {
     double radius = 0,
@@ -1113,6 +1141,7 @@ class SpriteStackScene {
     for (final body in collisionBodies(
       ignore: ignore,
       stepHeight: stepHeight,
+      includeTriggers: true,
     )) {
       if (body.overlaps(point, radius)) hits.add(body);
     }
@@ -1130,6 +1159,8 @@ class SpriteStackScene {
   /// * [ignore] leaves one object out, normally the character.
   /// * [stepHeight] paints bodies no taller than it in [steppedOverColor],
   ///   because [move] walks over them.
+  /// * Triggers (see [SpriteStackCollider.trigger]) are painted in
+  ///   [triggerColor]: they are reported by [collisionsAt] but never block.
   /// * [circle] and [circleRadius] draw a character's ground circle as 24
   ///   projected segments; a world circle is not a circle on screen under
   ///   perspective.
@@ -1143,6 +1174,8 @@ class SpriteStackScene {
     Color fillColor = const Color(0x1F39FF88),
     Color steppedOverColor = const Color(0xCCFFB020),
     Color steppedOverFillColor = const Color(0x29FFB020),
+    Color triggerColor = const Color(0xCC4FC3F7),
+    Color triggerFillColor = const Color(0x1F4FC3F7),
     double strokeWidth = 1,
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
@@ -1161,10 +1194,17 @@ class SpriteStackScene {
       final body = collisionBodyOf(object);
       if (body == null || body.isDegenerate) continue;
 
-      final steppedOver = body.height <= stepHeight;
-      final bodyColor = steppedOver ? steppedOverColor : color;
-      stroke.color = bodyColor;
-      fill.color = steppedOver ? steppedOverFillColor : fillColor;
+      final steppedOver = !body.trigger && body.height <= stepHeight;
+      stroke.color = body.trigger
+          ? triggerColor
+          : steppedOver
+              ? steppedOverColor
+              : color;
+      fill.color = body.trigger
+          ? triggerFillColor
+          : steppedOver
+              ? steppedOverFillColor
+              : fillColor;
 
       final corners = _bodyCorners(body);
       final path = Path();
@@ -1378,6 +1418,43 @@ class SpriteStackScene {
       applied: current - start,
       hits: hits,
     );
+  }
+
+  /// Advances the scene clock by [dt] seconds.
+  ///
+  /// The per-frame upkeep the scene can do for you, so every caller does not
+  /// have to wire a ticker just to keep things moving:
+  ///
+  /// * accumulates [time];
+  /// * adds [dt] to every prop's [SpriteStackSceneObject.time], which drives
+  ///   `StackMotion` sway;
+  /// * steps each prop's [SpriteStackSceneObject.animation] and copies its
+  ///   current frame into [SpriteStackSceneObject.frame].
+  ///
+  /// Call it once per frame from your ticker, before [paint]. It never moves a
+  /// prop by itself: position, yaw, colliders and the camera stay yours.
+  ///
+  /// ```dart
+  /// void tick(Duration elapsed) {
+  ///   scene.update(dt);        // sway and frame animation
+  ///   player.position = ...;   // your own movement
+  /// }
+  /// ```
+  ///
+  /// A prop without an animation keeps whatever `frame` you set. If you drive
+  /// `object.time` by hand, do not call this — or the clock advances twice.
+  /// Non-finite or non-positive deltas are ignored.
+  void update(double dt) {
+    if (!dt.isFinite || dt <= 0) return;
+    time += dt;
+    for (final object in objects) {
+      object.time += dt;
+      final animation = object.animation;
+      if (animation != null) {
+        animation.update(dt);
+        object.frame = animation.frame;
+      }
+    }
   }
 
   /// Draws the backdrop, the ground grid and every visible prop, far to near.

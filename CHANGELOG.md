@@ -20,6 +20,21 @@
   origin is inside and `null` on a miss.
 - `SpriteStackScene.collisionBodies` and `raycast`/`hasLineOfSight` gained
   `ignoreAll`, which skips several props at once by identity.
+- **Trigger volumes.** `SpriteStackCollider(trigger: true)` turns the proxy into
+  something that is *reported* instead of resolved: `move`, `blocks`,
+  `raycast`, `raycastGround` and `hasLineOfSight` pass straight through it,
+  while `collisionsAt` and `SpriteStackCollisionTracker.updateAt` see it, and
+  `body.trigger` tells the two kinds apart. That is a checkpoint, a boost pad or
+  a damage zone without a second collision system. Triggers ignore `stepHeight`
+  (a pad is meant to be driven over) and are drawn in their own colour by
+  `paintCollisionDebug`. `collisionBodies` gained `includeTriggers` for the
+  cases that need them.
+- **`SpriteStackScene.update(dt)` and `scene.time`.** One call per frame does
+  the upkeep a scene needs: it accumulates `time`, adds `dt` to every prop's
+  `time` (which drives `StackMotion` sway) and steps each prop's
+  `SpriteStackSceneObject.animation`, copying the current frame into
+  `object.frame`. Screens no longer have to wire a ticker just to keep sway and
+  frame playback running.
 
 ## 0.6.0 — 2026-11-29
 

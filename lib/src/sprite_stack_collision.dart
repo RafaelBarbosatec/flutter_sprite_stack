@@ -34,6 +34,7 @@ class SpriteStackCollider {
     this.offset = Offset.zero,
     this.height,
     this.alphaThreshold = 128,
+    this.trigger = false,
   });
 
   /// Extra margin around the footprint, in art pixels.
@@ -71,6 +72,32 @@ class SpriteStackCollider {
   /// footprint from the volume.
   final int alphaThreshold;
 
+  /// Whether this proxy is a **trigger** instead of a wall.
+  ///
+  /// A trigger is a real box that [SpriteStackScene.collisionsAt] and
+  /// `SpriteStackCollisionTracker.updateAt` report, but it never blocks:
+  /// [SpriteStackScene.move], [SpriteStackScene.blocks], `raycast`,
+  /// `raycastGround` and line of sight all skip it. Use it for checkpoints,
+  /// boost pads, damage zones and interaction areas — anything that should
+  /// notice a body inside without stopping it.
+  ///
+  /// ```dart
+  /// SpriteStackSceneObject(
+  ///   stack: pad,
+  ///   collider: const SpriteStackCollider(
+  ///     size: Size(64, 64),
+  ///     trigger: true,
+  ///   ),
+  /// );
+  ///
+  /// // in the update loop, with the pad's body in the list:
+  /// final contacts = scene.collisionsAt(car.position, radius: 12);
+  /// if (contacts.any((body) => body.trigger)) boost();
+  /// ```
+  ///
+  /// Triggers ignore `stepHeight`: they are meant to be driven/walked over.
+  final bool trigger;
+
   /// Whether this collider can be resolved without a volume.
   bool get hasExplicitFootprint => size != null;
 }
@@ -92,6 +119,7 @@ class SpriteStackCollisionBody {
     this.yaw = 0,
     this.height = double.infinity,
     this.object,
+    this.trigger = false,
   });
 
   /// Centre of the footprint on the ground plane, in world units.
@@ -126,6 +154,13 @@ class SpriteStackCollisionBody {
   /// }
   /// ```
   final SpriteStackSceneObject? object;
+
+  /// Whether this box is a trigger volume instead of a wall.
+  ///
+  /// Copied from [SpriteStackCollider.trigger]. Movement, rays and line of
+  /// sight skip triggers; [SpriteStackScene.collisionsAt] returns them, which
+  /// is how a checkpoint or a boost pad notices the body inside it.
+  final bool trigger;
 
   /// Whether the box has no area and can never block anything.
   bool get isDegenerate => halfWidth <= 0 || halfDepth <= 0;

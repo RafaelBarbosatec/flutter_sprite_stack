@@ -71,9 +71,10 @@ collapses to nothing.
 | `scene.sliceLodPixels` | Maximum screen distance between drawn slices when `sliceLod` is on (default `1`) |
 | `SpriteStackSceneObject.sliceStep` | Manual slice decimation for one prop; `null` lets the scene choose |
 | `scene.collisionBodyOf(object)` | Resolves one prop's `collider` to a world-space body, or `null` |
-| `scene.collisionBodies(ignore:, ignoreAll:, stepHeight:)` | Every blocking body, skipping `ignore`/`ignoreAll` and bodies no taller than `stepHeight` |
+| `scene.collisionBodies(ignore:, ignoreAll:, stepHeight:, includeTriggers:)` | Every blocking body, skipping `ignore`/`ignoreAll` and bodies no taller than `stepHeight`; triggers only with `includeTriggers` |
 | `scene.blocks(position, radius:, ignore:, stepHeight:)` | Whether a ground circle overlaps a blocking body |
-| `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | The bodies (and props) overlapping a ground circle |
+| `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | The bodies (and props) overlapping a ground circle, **including triggers** |
+| `scene.update(dt)` / `scene.time` | Advances the scene clock: prop `time` (sway) and each prop's `animation` frame |
 | `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:)` | Sweeps a ground circle, sliding along bodies; returns a `SpriteStackMoveResult` |
 | `scene.paintCollisionDebug(canvas, size, ...)` | Draws every resolved collision box (and optionally a character circle) over a painted frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen, or `null` behind the camera; useful for overlays and hit testing |
@@ -92,14 +93,16 @@ collapses to nothing.
 
 | Member | Meaning |
 | --- | --- |
-| `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:)` | Authored on `object.collider`; all lengths in art pixels, scaled by `object.scale` |
+| `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:, trigger:)` | Authored on `object.collider`; all lengths in art pixels, scaled by `object.scale` |
+| `SpriteStackCollider.trigger` | `true` makes the proxy a trigger: `collisionsAt` reports it, but `move`, `blocks` and the rays skip it |
 | `SpriteStackCollider.size` | Explicit footprint (`width` × slice `y` depth). `null` derives it from the stack volume |
 | `SpriteStackCollider.padding` | Extra margin around the footprint, art pixels |
 | `SpriteStackCollider.offset` | Footprint centre offset from the prop's `position`, prop-local art pixels: `+y` is forward |
 | `SpriteStackCollider.height` | Proxy height, art pixels; `null` derives it from the volume (unlimited with an explicit `size`) |
 | `SpriteStackCollider.alphaThreshold` | Alpha that counts as solid when reading the volume (default `128`) |
-| `SpriteStackCollisionBody(center:, halfWidth:, halfDepth:, yaw:, height:, object:)` | A resolved, world-space box on the ground plane |
+| `SpriteStackCollisionBody(center:, halfWidth:, halfDepth:, yaw:, height:, object:, trigger:)` | A resolved, world-space box on the ground plane |
 | `body.object` | The `SpriteStackSceneObject` this box belongs to (`null` on hand-built bodies) |
+| `body.trigger` | Whether this box is a trigger volume (`collisionsAt` only) |
 | `body.overlaps(point, radius)` | Circle vs rotated box test |
 | `body.resolve(point, radius)` | Closest position outside the box, or `null` |
 | `body.bounds` | World AABB of the rotated box, for debug drawing and broad phase |
@@ -110,6 +113,7 @@ collapses to nothing.
 | `SpriteStackMoveResult.position` / `.applied` / `.hits` / `.collided` | Where the move ended, what it applied, bodies touched and whether anything blocked |
 | `SpriteStackMoveResult.hitObjects` / `.firstHit` | The distinct props behind `hits`, in first-contact order |
 | `SpriteStackSceneObject.userData` | Free slot for your model/entity/id; copied through to collision bodies |
+| `SpriteStackSceneObject.animation` | Optional `SpriteStackAnimation` advanced by `scene.update(dt)`, which copies its frame into `object.frame` |
 | `SpriteStackCollisionTracker.updateMove(move)` / `.updateAt(scene, position, ...)` | Advance the contact set and return entered/stayed/exited props |
 | `SpriteStackCollisionReport.entered` / `.stayed` / `.exited` | Props that started, continued and stopped being touched |
 

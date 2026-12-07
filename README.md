@@ -333,6 +333,38 @@ The tracker remembers only the set of props touched in the previous update, so
 it costs one set per character and no per-prop work. Bodies built by hand carry
 no `object` and are ignored.
 
+### Triggers
+
+A collider blocks. `SpriteStackCollider(trigger: true)` only **reports**: `move`,
+`blocks`, `raycast`, `raycastGround` and `hasLineOfSight` pass straight through
+it, while `collisionsAt` and the tracker (`updateAt`) see it. That is a
+checkpoint, a boost pad or a damage zone without a second collision system.
+
+```dart
+final pad = SpriteStackSceneObject(
+  stack: padStack,
+  position: SpriteStackPoint(0, 0, 0),
+  collider: const SpriteStackCollider(size: Size(64, 64), trigger: true),
+);
+
+// per frame, after moving the car
+final report = contacts.updateAt(scene, car.position, radius: 12);
+for (final prop in report.entered) {
+  if (prop.collider?.trigger ?? false) boost();
+}
+```
+
+Triggers ignore `stepHeight` — a low pad still reports to a character walking
+over it — and `collisionsAt` returns walls and triggers together, so read
+`body.trigger` when the handling differs.
+
+### Scene clock
+
+`scene.update(dt)` does the per-frame upkeep: it accumulates `scene.time`, adds
+`dt` to every prop's `time` (which drives `StackMotion` sway) and steps each
+prop's `animation`, copying its frame into `object.frame`. Set
+`object.animation` and one call per frame is all a scene needs to stay alive.
+
 ### Pointing and tapping
 
 Three queries turn a pointer into something the game can act on. They share the
