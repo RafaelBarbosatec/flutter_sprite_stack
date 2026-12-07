@@ -62,26 +62,29 @@ class _BoundsScreenState extends State<BoundsScreen>
     super.initState();
     _scene = SpriteStackScene(
       camera: SpriteStackCamera.orbit(
-        yaw: _heading,
-        pitch: 1.02,
-        distance: 560,
+        // Behind the car: the follow camera expects the sprite's yaw.
+        yaw: _heading - math.pi / 2,
+        pitch: 1.1,
+        distance: 480,
         target: const SpriteStackPoint(_trackRadius, 0, 30),
       ),
-      zoom: 1.4,
+      zoom: 1.2,
       sky: const SpriteStackSky(
         top: Color(0xFF070D16),
         horizon: Color(0xFF27435E),
         bottom: Color(0xFF16232F),
       ),
       ground: SpriteStackGround(
-        // The window follows the eye, so a long drive never reaches an edge.
-        extent: 520,
+        // The window has to outrun what this camera can see: at pitch 1.1 the
+        // far ground is ~600 units past the eye. There is no fade on purpose —
+        // a steep camera keeps `depth` nearly constant across the floor, so a
+        // depth fade only fogs everything and leaves the slightly closer cells
+        // as a visible patchwork of squares behind the car.
+        extent: 900,
         step: 0,
-        cellSize: 16,
+        cellSize: 24,
         followCamera: true,
         texture: _asphaltTexture(),
-        fadeColor: const Color(0xFF16232F),
-        fadeDistance: 500,
         colorAt: _groundColor,
       ),
     );
@@ -95,28 +98,29 @@ class _BoundsScreenState extends State<BoundsScreen>
     _load();
   }
 
-  /// A 16x16 asphalt tile: dark greys with a little grain and a couple of
-  /// lighter cracks, so the mosaic reads as a road rather than flat colour.
+  /// A 16x16 asphalt tile: mid greys with grain and a few lighter cracks, so
+  /// the mosaic reads as a road rather than flat colour.
   static SpriteStackGroundTexture _asphaltTexture() {
     const size = 16;
     final random = math.Random(7);
     final bytes = Uint8List(size * size * 4);
     for (var i = 0; i < size * size; i++) {
       final offset = i * 4;
-      final grain = random.nextInt(26);
-      final crack = random.nextInt(40) == 0 ? 34 : 0;
-      final tone = 26 + grain + crack;
+      final grain = random.nextInt(34);
+      final crack = random.nextInt(22) == 0 ? 52 : 0;
+      final tone = 54 + grain + crack;
       bytes[offset] = tone;
-      bytes[offset + 1] = tone + 3;
-      bytes[offset + 2] = tone + 7;
+      bytes[offset + 1] = tone + 4;
+      bytes[offset + 2] = tone + 9;
       bytes[offset + 3] = 255;
     }
     return SpriteStackGroundTexture(
       width: size,
       height: size,
       rgba: bytes,
-      // 256 / 16 = 16 world units per texel, exactly one ground cell.
-      tileSize: 256,
+      // 384 / 16 = 24 world units per texel, exactly one ground cell, so every
+      // cell samples its own texel instead of skipping some.
+      tileSize: 384,
     );
   }
 
@@ -150,8 +154,8 @@ class _BoundsScreenState extends State<BoundsScreen>
     // Grass: two tones with a slow wave, so the ground is not a flat green.
     final wave = math.sin(x * 0.035) * math.cos(y * 0.031);
     return Color.lerp(
-      const Color(0xFF1D3A2A),
-      const Color(0xFF27492F),
+      const Color(0xFF2F5C3B),
+      const Color(0xFF3B6B46),
       (wave + 1) / 2,
     );
   }
@@ -166,7 +170,7 @@ class _BoundsScreenState extends State<BoundsScreen>
       _car = SpriteStackSceneObject(
         stack: car,
         position: const SpriteStackPoint(_trackRadius, 0, 0),
-        yaw: _heading,
+        yaw: _heading - math.pi / 2,
         scale: 0.9,
       );
       _scene.objects.addAll([
@@ -216,9 +220,11 @@ class _BoundsScreenState extends State<BoundsScreen>
 
   void _reset() {
     if (_loading) return;
-    _car.position = const SpriteStackPoint(_trackRadius, 0, 0);
     _heading = math.pi / 2;
     _speed = 0;
+    _car
+      ..position = const SpriteStackPoint(_trackRadius, 0, 0)
+      ..yaw = _heading - math.pi / 2;
   }
 
   bool _held(LogicalKeyboardKey key) => _pressed.contains(key);
@@ -249,7 +255,10 @@ class _BoundsScreenState extends State<BoundsScreen>
 
     if (left != right && _speed.abs() > 4) {
       final authority = (_speed.abs() / 430).clamp(0.25, 1.0).toDouble();
-      _heading +=
+      // `move`'s screen right is forward x up, which is (sin, -cos) of the
+      // heading: increasing the heading turns left on screen. So steering right
+      // has to decrease it.
+      _heading -=
           (left ? -1 : 1) * 2.1 * authority * dt * (_speed < 0 ? -1 : 1);
     }
 
@@ -264,19 +273,22 @@ class _BoundsScreenState extends State<BoundsScreen>
     if (moved.clampedToBounds) _speed *= 0.35;
     _car.position = moved.position;
 
-    if (step.distance > 1e-6) {
-      final facing = math.atan2(step.dy, step.dx) - math.pi / 2;
-      _car.yaw = SpriteStackFollowCamera.approachAngle(
-        _car.yaw,
-        facing,
-        1 - math.exp(-10 * dt),
-      );
-    }
+    // The sprite follows the heading, never the step: deriving it from the
+    // movement delta flips the car 180 degrees when reversing, and the chase
+    // camera then swings around to the other side — which reads as "reverse is
+    // forward".
+    _car.yaw = SpriteStackFollowCamera.approachAngle(
+      _car.yaw,
+      _heading - math.pi / 2,
+      1 - math.exp(-10 * dt),
+    );
 
     final contact = moved.bounds;
     _trackOffset = _trackDistance(_car.position.x, _car.position.y);
     _penetration = contact?.penetration ?? 0;
-    _clamped = contact?.clamped ?? false;
+    // About the move, not the final position: a move stopped by the edge ends
+    // *on* it, where the result's own `clamped` is already false.
+    _clamped = moved.clampedToBounds;
   }
 
   void _tick(Duration elapsed) {
@@ -295,8 +307,10 @@ class _BoundsScreenState extends State<BoundsScreen>
       subject: _car.position,
       yaw: _car.yaw,
       velocity: SpriteStackPoint(
-        math.cos(_heading) * _speed,
-        math.sin(_heading) * _speed,
+        // `abs` on purpose: look-ahead is about where the nose points, not
+        // where the car is travelling, so reversing does not swing the camera.
+        math.cos(_heading) * _speed.abs(),
+        math.sin(_heading) * _speed.abs(),
         0,
       ),
       dt: dt,

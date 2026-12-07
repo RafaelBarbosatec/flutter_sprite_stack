@@ -8,7 +8,9 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 ///
 /// The guard sweeps its cone; the cone is drawn on the ground with
 /// `inFieldOfView`'s geometry and the line to the robot is cast with `raycast`
-/// at eye height, so the tree and the house block it for real. Drag to orbit.
+/// at eye height, so the tree and the house block it for real. The cone also
+/// reports the state: amber while the robot is outside it, red when the robot is
+/// inside but hidden, green when the guard can see it. Drag to orbit.
 class VisionScreen extends StatefulWidget {
   const VisionScreen({super.key});
 
@@ -216,6 +218,7 @@ class _VisionScreenState extends State<VisionScreen>
                         player: _ready ? _player : null,
                         halfAngle: _halfAngle,
                         range: _range,
+                        inCone: _inCone,
                         clear: _clear,
                         blockPoint: _blockPoint,
                       ),
@@ -340,6 +343,7 @@ class _VisionPainter extends CustomPainter {
     required this.player,
     required this.halfAngle,
     required this.range,
+    required this.inCone,
     required this.clear,
     required this.blockPoint,
   }) : super(repaint: repaint);
@@ -349,17 +353,21 @@ class _VisionPainter extends CustomPainter {
   final SpriteStackSceneObject? player;
   final double halfAngle;
   final double range;
+  final bool inCone;
   final bool clear;
   final SpriteStackPoint? blockPoint;
 
-  static final Paint _coneFill = Paint()
+  // The cone reports the state, so the demo reads at a glance: amber while the
+  // target is outside it, red while the target is inside but hidden, green when
+  // the guard can actually see it.
+  static Paint _fill(int argb) => Paint()
     ..style = PaintingStyle.fill
-    ..color = const Color(0x1AFFD166);
+    ..color = Color(argb);
 
-  static final Paint _coneEdge = Paint()
+  static Paint _edge(int argb) => Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1
-    ..color = const Color(0x55FFD166);
+    ..color = Color(argb);
 
   static final Paint _clearLine = Paint()
     ..style = PaintingStyle.stroke
@@ -393,6 +401,11 @@ class _VisionPainter extends CustomPainter {
 
     // The cone lives on the ground, so it is drawn triangle by triangle: an arc
     // point behind the camera projects to null and only that slice is dropped.
+    final (coneFill, coneEdge) = !inCone
+        ? (_fill(0x1AFFD166), _edge(0x55FFD166)) // searching
+        : clear
+            ? (_fill(0x1E6FE3C4), _edge(0x666FE3C4)) // target seen
+            : (_fill(0x1EFF7A59), _edge(0x66FF7A59)); // in cone, blocked
     const segments = 26;
     for (var i = 0; i < segments; i++) {
       final a0 = bearing - halfAngle + 2 * halfAngle * i / segments;
@@ -414,9 +427,9 @@ class _VisionPainter extends CustomPainter {
         ..lineTo(p0.dx, p0.dy)
         ..lineTo(p1.dx, p1.dy)
         ..close();
-      canvas.drawPath(path, _coneFill);
-      canvas.drawLine(p0, p1, _coneEdge);
-      canvas.drawLine(apex, p0, _coneEdge);
+      canvas.drawPath(path, coneFill);
+      canvas.drawLine(p0, p1, coneEdge);
+      canvas.drawLine(apex, p0, coneEdge);
     }
 
     final player = this.player;
