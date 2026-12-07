@@ -275,9 +275,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
           final stop = metric.getTangentForOffset(end);
           if (start == null || stop == null) continue;
           final normalStart =
-              Offset(-start.tangent.dy, start.tangent.dx) * (offset * side);
+              Offset(-start.vector.dy, start.vector.dx) * (offset * side);
           final normalStop =
-              Offset(-stop.tangent.dy, stop.tangent.dx) * (offset * side);
+              Offset(-stop.vector.dy, stop.vector.dx) * (offset * side);
           paint.color = red ? const Color(0xFFC8453F) : const Color(0xFFE8E4DA);
           canvas.drawLine(
             start.position + normalStart,
