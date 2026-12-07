@@ -69,11 +69,11 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     _scene = SpriteStackScene(
       camera: SpriteStackCamera.orbit(
         yaw: 0,
-        pitch: 1.12,
-        distance: 200,
-        target: const SpriteStackPoint(0, 0, 10),
+        pitch: 1.06,
+        distance: 140,
+        target: const SpriteStackPoint(0, 0, 7),
       ),
-      zoom: 2.2,
+      zoom: 3.2,
       sky: const SpriteStackSky(
         top: Color(0xFF0A1622),
         horizon: Color(0xFF3C6376),
@@ -86,10 +86,10 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       ),
     );
     _follow = SpriteStackFollowCamera(
-      lookAhead: 40,
+      lookAhead: 28,
       positionRate: 6,
       yawRate: 3,
-      height: 10,
+      height: 7,
     );
     _ticker = createTicker(_tick)..start();
     _load();
@@ -121,7 +121,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
         stack: car,
         position: SpriteStackPoint(start.dx, start.dy, 0),
         yaw: _heading - math.pi / 2,
-        scale: 0.5,
+        scale: 0.3,
       );
 
       _scene.objects.addAll([
@@ -466,9 +466,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
         ..target = const SpriteStackPoint(-22, -34, 0);
     } else {
       _scene.camera
-        ..pitch = 1.12
-        ..distance = 200;
-      _scene.zoom = 2.2;
+        ..pitch = 1.06
+        ..distance = 140;
+      _scene.zoom = 3.2;
       _follow.update(
         _scene.camera,
         subject: _car.position,
