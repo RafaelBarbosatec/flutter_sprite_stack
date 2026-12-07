@@ -60,7 +60,10 @@ collapses to nothing.
 | `SpriteStackCamera.orbit(yaw:, pitch:, distance:, target:, near:)` | Camera on a sphere around `target`; `pitch` is clamped just short of top-down |
 | `SpriteStackSceneObject(stack:, position:, yaw:, billboard:, roll:, rollPivot:, scale:, frame:, cut:, motion:, collider:)` | A prop; `position` is the centre of its ground footprint (the sprite is pivoted on it, and the collider is centred on it), `yaw` its world facing (`billboard: false`, the default) or a fixed screen facing (`billboard: true`), `roll` the screen-space bank, `collider` its collision proxy |
 | `SpriteStackSky(top:, horizon:, bottom:, horizonFraction:)` | Gradient backdrop anchored to the ground plane's vanishing line |
-| `SpriteStackGround(extent:, step:, color:, axisColor:, cellSize:, fill:, checker:, colorAt:, fadeColor:, fadeDistance:, followCamera:)` | Ground plane + grid; painted cells, procedural colors and distance fade. `followCamera` recentres the window on the eye so the plane has no visible edge under a follow camera |
+| `SpriteStackGround(extent:, step:, color:, axisColor:, cellSize:, fill:, checker:, colorAt:, texture:, fadeColor:, fadeDistance:, followCamera:)` | Ground plane + grid; painted cells, procedural colors, a per-cell mosaic texture and distance fade. `followCamera` recentres the window on the eye so the plane has no visible edge under a follow camera |
+| `SpriteStackGroundTexture(width:, height:, rgba:, tileSize:, offset:, repeat:)` | Raw straight-alpha RGBA sampled once per ground cell: a mosaic floor that needs no subdivision |
+| `SpriteStackGroundTexture.decode(image, tileSize:, offset:, repeat:)` | Builds one from a `ui.Image`, copying the pixels once at load |
+| `texture.colorAt(x, y)` | Colour of the texel under a world position, or `null` for a transparent texel / outside a non-repeating tile |
 | `SpriteStackFollowCamera(positionRate:, yawRate:, lookAhead:, height:, deadZone:)` | Third-person follow with exponential lag |
 | `scene.paint(canvas, size)` | Projects and draws every object, far to near |
 | `scene.projectObject(object, size)` | Screen footprint centre, depth, scale, render yaw, render pitch and bounds |
@@ -75,7 +78,11 @@ collapses to nothing.
 | `scene.blocks(position, radius:, ignore:, stepHeight:)` | Whether a ground circle overlaps a blocking body |
 | `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | The bodies (and props) overlapping a ground circle, **including triggers** |
 | `scene.update(dt)` / `scene.time` | Advances the scene clock: prop `time` (sway) and each prop's `animation` frame |
-| `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:)` | Sweeps a ground circle, sliding along bodies; returns a `SpriteStackMoveResult` |
+| `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:, bounds:)` | Sweeps a ground circle, sliding along bodies and staying inside the optional world bounds; returns a `SpriteStackMoveResult` |
+| `SpriteStackWorldBounds.rect(rect, softMargin:)` / `.circle(centre, radius, softMargin:)` | A playable region. A body may travel `softMargin` past the edge before the move is clamped; the penetration is reported either way |
+| `bounds.constrain(point, radius:)` | Clamps a ground point to the region and returns a `SpriteStackWorldBoundsResult` |
+| `bounds.contains(point, radius:)` / `.penetrationOf(point, radius:)` | Containment and distance outside, without allocating a result |
+| `SpriteStackWorldBoundsResult.position` / `.penetration` / `.pushDirection` / `.outside` / `.clamped` / `.band` | Where the point landed, how far out it was, the unit vector towards the inside, and whether the clamp ran |
 | `scene.paintCollisionDebug(canvas, size, ...)` | Draws every resolved collision box (and optionally a character circle) over a painted frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen, or `null` behind the camera; useful for overlays and hit testing |
 | `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
@@ -111,6 +118,7 @@ collapses to nothing.
 | `body.toLocal(point)` / `.toLocalDirection(direction)` / `.toWorldDirection(local)` | Frame conversions for the rotated box |
 | `SpriteStackRayHit.body` / `.object` / `.point` / `.distance` | The box a ray entered, the prop behind it, the entry point (with `z` for `raycast`) and the distance along the ray |
 | `SpriteStackMoveResult.position` / `.applied` / `.hits` / `.collided` | Where the move ended, what it applied, bodies touched and whether anything blocked |
+| `SpriteStackMoveResult.bounds` / `.leftBounds` / `.clampedToBounds` | The final position against the world bounds (or `null`), whether it ended outside, and whether the hard edge stopped it |
 | `SpriteStackMoveResult.hitObjects` / `.firstHit` | The distinct props behind `hits`, in first-contact order |
 | `SpriteStackSceneObject.userData` | Free slot for your model/entity/id; copied through to collision bodies |
 | `SpriteStackSceneObject.animation` | Optional `SpriteStackAnimation` advanced by `scene.update(dt)`, which copies its frame into `object.frame` |

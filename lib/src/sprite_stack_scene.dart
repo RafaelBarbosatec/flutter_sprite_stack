@@ -7,12 +7,14 @@ import 'sprite_stack_animation.dart';
 import 'sprite_stack_camera.dart';
 import 'sprite_stack_collision.dart';
 import 'sprite_stack_ground_clip.dart';
+import 'sprite_stack_ground_texture.dart';
 import 'sprite_stack_motion.dart';
 import 'sprite_stack_point.dart';
 import 'sprite_stack_quality.dart';
 import 'sprite_stack_raycast.dart';
 import 'sprite_stack_sky.dart';
 import 'sprite_stack_volume.dart';
+import 'sprite_stack_world_bounds.dart';
 
 /// Optional ground plane painted under the objects of a `SpriteStackScene`.
 ///
@@ -35,6 +37,7 @@ class SpriteStackGround {
     this.fill,
     this.checker = const <Color>[],
     this.colorAt,
+    this.texture,
     this.fadeColor,
     this.fadeDistance = 0,
     this.followCamera = false,
@@ -70,9 +73,22 @@ class SpriteStackGround {
 
   /// Per-cell color from the world position of the cell centre.
   ///
-  /// Overrides [fill] and [checker]. Called once per painted cell; useful for
-  /// procedural floors (roads, grass, water, noise).
-  final Color Function(double x, double y)? colorAt;
+  /// Overrides [texture], [fill] and [checker]. Return `null` for a cell to
+  /// fall through to them, which is how a procedural track sits on top of a
+  /// textured floor. Called once per painted cell; useful for procedural floors
+  /// (roads, grass, water, noise).
+  final Color? Function(double x, double y)? colorAt;
+
+  /// Image sampled once per cell, giving the floor a mosaic texture.
+  ///
+  /// Overrides [fill] and [checker], and is overridden by [colorAt]. Transparent
+  /// texels return `null`, so the floor's own colour shows through there.
+  ///
+  /// This is not a stretched texture: each cell takes the colour of the texel
+  /// under its centre, which is why it stays perspective-correct without
+  /// subdividing anything. Keep [cellSize] small relative to [texture]'s
+  /// `tileSize` to control how much detail survives.
+  final SpriteStackGroundTexture? texture;
 
   /// Color distant cells are mixed towards. `null` disables the fade.
   final Color? fadeColor;
@@ -101,7 +117,8 @@ class SpriteStackGround {
   final bool followCamera;
 
   /// Whether the floor paints any cell.
-  bool get paintsFloor => fill != null || checker.isNotEmpty || colorAt != null;
+  bool get paintsFloor =>
+      fill != null || checker.isNotEmpty || colorAt != null || texture != null;
 }
 
 /// A prop placed in a [SpriteStackScene].
@@ -1326,6 +1343,11 @@ class SpriteStackScene {
   ///   [radius], so a move longer than `maxSubsteps × radius` is **truncated**
   ///   instead of taking a long step through a prop. The default covers
   ///   `32 × radius` world units per frame.
+  /// * [bounds] keeps the body inside a playable region. It is applied at every
+  ///   substep, and again after the props resolve, so the region always has the
+  ///   last word: a prop that straddles the edge can end up overlapped, but the
+  ///   body never leaves the region. [SpriteStackMoveResult.bounds] reports
+  ///   where it ended up, including how far into the soft band it travelled.
   ///
   /// The returned position keeps the requested `z`. Nothing here mutates the
   /// object: move it yourself with the result.
@@ -1336,8 +1358,10 @@ class SpriteStackScene {
   ///   delta: Offset(vx * dt, vy * dt),
   ///   radius: 12,
   ///   ignore: player,
+  ///   bounds: SpriteStackWorldBounds.rect(field, softMargin: 60),
   /// );
   /// player.position = result.position;
+  /// if (result.bounds?.outside ?? false) speed *= 0.9; // off the road
   /// ```
   SpriteStackMoveResult move(
     SpriteStackPoint position, {
@@ -1346,14 +1370,29 @@ class SpriteStackScene {
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
     int maxSubsteps = 32,
+    SpriteStackWorldBounds? bounds,
   }) {
     final start = Offset(position.x, position.y);
     final end = start + delta;
     final bodies = collisionBodies(ignore: ignore, stepHeight: stepHeight);
+
+    SpriteStackWorldBoundsResult? boundsResult;
+    var boundsStopped = false;
+    Offset settleInBounds(Offset point) {
+      if (bounds == null) return point;
+      final result = bounds.constrain(point, radius: radius);
+      boundsResult = result;
+      if (result.clamped) boundsStopped = true;
+      return result.position;
+    }
+
     if (bodies.isEmpty || (delta.dx == 0 && delta.dy == 0)) {
+      final settled = settleInBounds(end);
       return SpriteStackMoveResult(
-        position: SpriteStackPoint(end.dx, end.dy, position.z),
-        applied: delta,
+        position: SpriteStackPoint(settled.dx, settled.dy, position.z),
+        applied: settled - start,
+        bounds: boundsResult,
+        clampedToBounds: boundsStopped,
       );
     }
 
@@ -1374,9 +1413,12 @@ class SpriteStackScene {
       }
     }
     if (!blockedCandidate) {
+      final settled = settleInBounds(end);
       return SpriteStackMoveResult(
-        position: SpriteStackPoint(end.dx, end.dy, position.z),
-        applied: delta,
+        position: SpriteStackPoint(settled.dx, settled.dy, position.z),
+        applied: settled - start,
+        bounds: boundsResult,
+        clampedToBounds: boundsStopped,
       );
     }
 
@@ -1396,7 +1438,7 @@ class SpriteStackScene {
     var current = start;
     final hits = <SpriteStackCollisionBody>[];
     for (var i = 0; i < steps; i++) {
-      var next = current + step;
+      var next = settleInBounds(current + step);
       // Settle corners where one body pushes the circle into another; more
       // passes than this tend to fight between two overlapping props.
       for (var pass = 0; pass < 4; pass++) {
@@ -1410,13 +1452,23 @@ class SpriteStackScene {
         }
         if (!pushed) break;
       }
+      // The region wins over contact: being nudged into a prop that straddles
+      // the edge is recoverable, leaving the world is not.
+      next = settleInBounds(next);
       current = next;
     }
 
+    // Report the final position, not the last substep: a prop may have pushed
+    // the body back into the soft band (or out of it) after the clamp ran.
+    if (bounds != null) {
+      boundsResult = bounds.constrain(current, radius: radius);
+    }
     return SpriteStackMoveResult(
       position: SpriteStackPoint(current.dx, current.dy, position.z),
       applied: current - start,
       hits: hits,
+      bounds: boundsResult,
+      clampedToBounds: boundsStopped,
     );
   }
 
@@ -1894,6 +1946,7 @@ class SpriteStackScene {
         }
 
         var color = ground.colorAt?.call(centerX, centerY);
+        color ??= ground.texture?.colorAt(centerX, centerY);
         color ??= ground.checker.isNotEmpty
             // The parity comes from the world cell index, so the checker stays
             // put in the world when the window re-snaps.

@@ -22,8 +22,13 @@ itens continuam detalhados nas seções abaixo; esta é a fila.
 - [ ] **Oclusão de câmera** — encurtar o `distance` quando um prop fica entre a
       câmera e o avatar; o `raycast` já faz o teste. Props de cenário precisam
       de `height` no collider (sem isso a caixa é infinita e bloqueia sempre).
-- [ ] **Limites suaves de mundo** — o personagem/carro não sai do chão.
-- [ ] **Chão texturizado** — asfalto com `drawVertices`/subdivisão.
+- [x] **Limites suaves de mundo** — `SpriteStackWorldBounds` (retângulo ou
+      círculo) com `softMargin`, aplicado pelo `move(bounds:)`; a penetração
+      volta no resultado para virar atrito, dano ou contagem.
+- [x] **Chão texturizado (mosaico)** — `SpriteStackGround.texture` amostra a
+      imagem uma vez por célula: perspectiva exata sem subdividir nem usar
+      shader. Textura suave de verdade (quad único + homografia no
+      `ImageShader`) fica como item separado, por causa do risco no Impeller.
 
 ## Now — a 3D environment worth looking at
 
@@ -49,9 +54,11 @@ Polish that makes the environment read as a place (still no gameplay):
 - [x] ground surface options: solid `fill`, alternating `checker` cells,
       procedural `colorAt(x, y)` and `fadeColor`/`fadeDistance` for distance
       fade (`step: 0` hides the lines).
-- [ ] textured ground: a tiled image needs subdivision or `drawVertices` for a
-      correct perspective mapping; deferred until a flat-colored floor is not
-      enough.
+- [x] textured ground, mosaic: `SpriteStackGround.texture` samples a tiled image
+      once per cell, so the mapping is exact without subdivision or a shader.
+- [ ] smooth textured ground: one quad with an `ImageShader` driven by the
+      plane's homography. Exact and one draw, but `Matrix4` perspective support
+      in Impeller has to be proven on a device first.
 - [x] screen-space `roll` in the renderer (`render(roll:, rollPivot:)`,
       `boundsFor`, `bake`, painter, turntable) for banking and leaning props.
       A true 3D roll needs the volume re-sliced along tilted planes — out of
@@ -79,7 +86,9 @@ ships with it and a switch to turn it off.
       with exponential smoothing (position + shortest-arc yaw + look-ahead);
       distance/pitch remain user-controlled.
 - [ ] optional first-person toggle and an orbit-while-standing mode.
-- [ ] soft world bounds so the character cannot walk off the ground.
+- [x] soft world bounds so the character cannot walk off the ground:
+      `SpriteStackWorldBounds` + `move(bounds:)`, with the penetration reported
+      for friction, damage or warnings.
 - [x] walk demo in `example/`: `CollisionScreen` drags a robot between the
       props, with a collision on/off switch.
 - [ ] frame/animation hooks for a walk cycle (`SpriteStackAnimation` +
@@ -115,7 +124,7 @@ trees, and the camera keeps the character readable from any orbit angle.
 
 ## Later — beyond the ground plane
 
-- [ ] textured ground and ramps, which need height sampling and a real surface.
+- [ ] ramps and height sampling; the mosaic ground landed early (see *Now*).
 - [ ] camera collision and first-person mode.
 - [ ] scene composition blocks ("room", "island", "street") with baked colliders.
 
