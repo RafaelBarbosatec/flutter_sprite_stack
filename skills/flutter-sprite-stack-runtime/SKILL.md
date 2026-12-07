@@ -131,8 +131,9 @@ just short of straight down.
   `background`.
 - `SpriteStackGround` paints the floor as near-clipped projected cells: `fill`,
   `checker` (alternates by `(ix + iy)`), `colorAt(x, y)` for procedural floors,
-  and `fadeColor`/`fadeDistance` to blend into the horizon. `step: 0` hides the
-  grid lines. Cells are flat colours, not textures.
+  `texture` for a mosaic sampled per cell, and `fadeColor`/`fadeDistance` to
+  blend into the horizon. `step: 0` hides the grid lines. The texture is
+  sampled, never stretched: detail is capped by `cellSize`.
 - `SpriteStackFollowCamera` follows a subject: `target` chases a point
   `lookAhead` units ahead, `yaw` follows the subject's facing on the shortest
   arc, both with `1 - exp(-rate * dt)`. The lag is what makes a turn visible:
@@ -145,7 +146,9 @@ just short of straight down.
   resolve per pixel.
 - The volume/mesh is not drawn — pair it with `toVolume()` for collision or
   exact bounds.
-- Update `object.time` yourself when using `StackMotion`; the scene has no clock.
+- `scene.update(dt)` runs the clock: it accumulates `scene.time`, advances every
+  prop's `time` (for `StackMotion` sway) and steps `object.animation` into
+  `object.frame`.
 
 ### Walking: collision, debug and quality
 
@@ -155,6 +158,10 @@ just short of straight down.
 - `scene.move(position, delta:, radius:, ignore:, stepHeight:)` sweeps the
   character circle, pushes out on contact and slides; it returns a
   `SpriteStackMoveResult` (`position`, `applied`, `hits`, `collided`).
+- Add `bounds:` (`SpriteStackWorldBounds.rect` / `.circle` with a `softMargin`)
+  to keep the body in a playable region: the move is only clamped past the soft
+  margin, and `result.bounds` reports `penetration`, `pushDirection`, `outside`
+  and `clamped` for friction, damage or a warning.
 - `scene.paintCollisionDebug(canvas, size, ...)` draws the same box `move`
   resolves, with corner posts for the height and an optional character circle.
   Turn it on before tuning a collider: it is the fastest way to see that a

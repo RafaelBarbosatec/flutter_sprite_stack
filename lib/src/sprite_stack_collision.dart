@@ -3,6 +3,7 @@ import 'dart:ui' show Offset, Rect, Size;
 
 import 'sprite_stack_point.dart';
 import 'sprite_stack_scene.dart';
+import 'sprite_stack_world_bounds.dart';
 
 /// Collision proxy authored on a `SpriteStackSceneObject`.
 ///
@@ -419,6 +420,7 @@ class SpriteStackMoveResult {
     required this.position,
     required this.applied,
     this.hits = const <SpriteStackCollisionBody>[],
+    this.bounds,
   });
 
   /// Final position. `z` is carried over from the requested position.
@@ -432,6 +434,20 @@ class SpriteStackMoveResult {
 
   /// Distinct bodies touched during the move, in first-contact order.
   final List<SpriteStackCollisionBody> hits;
+
+  /// The final position against the world bounds passed to
+  /// `SpriteStackScene.move`, or `null` when the move had no bounds.
+  ///
+  /// Read [SpriteStackWorldBoundsResult.penetration] to react while the body is
+  /// still in the soft band; [SpriteStackWorldBoundsResult.clamped] means the
+  /// move was already cut at the hard edge.
+  final SpriteStackWorldBoundsResult? bounds;
+
+  /// Whether the move ended outside the world bounds, soft band included.
+  bool get leftBounds => bounds?.outside ?? false;
+
+  /// Whether the move was stopped by the hard edge of the world bounds.
+  bool get clampedToBounds => bounds?.clamped ?? false;
 
   /// The props behind [hits], without repeats, in first-contact order.
   ///
@@ -458,5 +474,6 @@ class SpriteStackMoveResult {
 
   @override
   String toString() => 'SpriteStackMoveResult(position: $position, '
-      'applied: $applied, hits: ${hits.length})';
+      'applied: $applied, hits: ${hits.length}'
+      '${bounds == null ? '' : ', bounds: $bounds'})';
 }

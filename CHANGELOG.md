@@ -1,6 +1,44 @@
 ## Unreleased
 
+### Changed
+
+- `SpriteStackGround.colorAt` may now return `null`, meaning "use the texture
+  (or `fill`/`checker`) for this cell". A function that always returns a colour
+  is still assignable, so existing code is unaffected; the return type merely
+  widened from `Color` to `Color?`.
+
 ### Added
+
+- **World bounds.** `SpriteStackWorldBounds.rect(rect, softMargin:)` and
+  `.circle(centre, radius, softMargin:)` describe a playable region, and
+  `scene.move(..., bounds:)` keeps the body inside it — without turning the edge
+  into a wall. A body may travel `softMargin` world units past the edge and is
+  only clamped beyond that, so the caller can turn the distance into grass
+  friction, a warning, damage or a countdown instead of a stop the player does
+  not understand:
+  - `SpriteStackWorldBoundsResult` reports `position`, `penetration`,
+    `pushDirection`, `outside`, `clamped` and `band`. `bounds.constrain`,
+    `bounds.contains` and `bounds.penetrationOf` work standalone, outside a
+    move.
+  - `SpriteStackMoveResult` gained `bounds`, `leftBounds` and `clampedToBounds`.
+    Without `bounds` the move behaves exactly as before and `bounds` is `null`.
+  - The region constrains the circle, not its centre, so the effective edge is
+    pulled in by `radius`. It is applied at every substep and again after the
+    props resolve, so the region always has the last word: a prop that straddles
+    the edge can be overlapped, the world cannot be left.
+- **Mosaic ground texture.** `SpriteStackGround.texture` takes a
+  `SpriteStackGroundTexture` (raw straight-alpha RGBA, or `decode(ui.Image)`)
+  and samples it once per painted cell, so a floor can be asphalt, sand or stone
+  without subdividing anything. Each cell is still a single colour, which is
+  what keeps it perspective-correct: the mosaic is exactly as detailed as
+  `cellSize` allows, and `tileSize`, `offset` and `repeat` place the tile in
+  world space. Transparent texels return `null`, so `fill`/`checker` show
+  through and holes are possible. `colorAt` still wins, which is the layering
+  order for a track: textured asphalt as the base, procedural kerbs and grass on
+  top.
+- `BoundsScreen` example: a circular track driven with WASD, a mosaic asphalt
+  texture, kerbs and a visible world-bounds marker whose soft band the HUD
+  reports live.
 
 - **Vision in 3D.** Three queries answer "can it see me" against the same proxy
   boxes collision already uses, so a prop never needs a second collider set:

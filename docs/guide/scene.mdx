@@ -144,13 +144,41 @@ The floor is drawn as projected cells clipped against the near plane:
 | --- | --- |
 | `fill` | Solid base color for every cell |
 | `checker` | Two colors alternating by `(ix + iy)` |
-| `colorAt(x, y)` | Color per cell centre, for procedural floors. Called only for cells that survive the near-plane and off-canvas reject |
+| `colorAt(x, y)` | Color per cell centre, for procedural floors; return `null` to fall through to the texture or fill. Called only for cells that survive the near-plane and off-canvas reject |
+| `texture` | A `SpriteStackGroundTexture` sampled per cell centre: a mosaic floor with no subdivision |
 | `fadeColor` + `fadeDistance` | Blend distant cells into the horizon |
 | `step: 0` | Hides the grid lines |
 | `cellSize` | Size of each painted cell, world units |
 
-Cells are flat colors, not textures — a texture would need subdivision or a
-textured rasterizer to be perspective-correct.
+Cells are filled with a single color, and the rasteriser interpolates a
+projected quad affinely — a texture *stretched* across a cell would swim with
+the perspective. Sampling an image once per cell sidesteps that entirely: one
+lookup per visible cell, exact by construction, no shader and no subdivision.
+The trade-off is resolution: the floor is as detailed as `cellSize` allows, not
+as detailed as the image.
+
+```dart
+final asphalt = await SpriteStackGroundTexture.decode(
+  asphaltImage,
+  tileSize: 256, // one tile covers 256 x 256 world units
+);
+
+ground: SpriteStackGround(
+  extent: 520,
+  cellSize: 16,   // 256 / 16 texels per tile
+  texture: asphalt,
+  fill: const Color(0xFF1B1F26), // shows through transparent texels
+  followCamera: true,
+)
+```
+
+`colorAt` still wins over the texture, which is the layering order you want for
+a track: paint asphalt from the texture, then return kerbs and grass from
+`colorAt` and let `null` fall through to the texture where the asphalt is.
+
+For a *smooth*, perspective-correct texture, a single quad with an
+`ImageShader` driven by the plane's homography is the exact approach — it is on
+the roadmap, and it carries an Impeller risk the mosaic does not.
 
 ### A floor that follows the camera
 
@@ -225,6 +253,52 @@ a wall **slide**: the normal component is removed and the tangent survives.
 
 `blocks(position, radius: 12)` is the same test without moving, useful for
 spawn checks and "can I interact from here?".
+
+### World bounds
+
+`move` knows about props; it does not know where the world ends. Pass `bounds`
+and it does, without turning the edge into an invisible wall:
+
+```dart
+final bounds = SpriteStackWorldBounds.rect(
+  const Rect.fromLTRB(-600, -600, 600, 600),
+  softMargin: 120,   // 120 world units the body may travel past the edge
+);
+
+final moved = scene.move(
+  car.position,
+  delta: Offset(vx * dt, vy * dt),
+  radius: 14,
+  bounds: bounds,
+);
+car.position = moved.position;
+
+if (moved.bounds case final contact?) {
+  // Still drivable, but past the line: the hook for grass, damage, a timer.
+  if (contact.outside) speed *= 1 - 0.06 * (contact.band / bounds.softMargin);
+  // The hard edge already stopped the move.
+  if (contact.clamped) speed = 0;
+}
+```
+
+| Result field | Meaning |
+| --- | --- |
+| `position` | The input, clamped only past the soft margin |
+| `penetration` | Distance outside the region, in world units (`0` when inside) |
+| `pushDirection` | Unit vector towards the inside — steer torque, or a visual arrow |
+| `outside` | Any penetration, soft band included |
+| `clamped` | Past the soft margin, so the move was cut |
+| `band` | How far into the soft margin, `0 .. softMargin` |
+
+The region constrains the **body**: a circle of `radius` must fit inside, so the
+effective edge is pulled in by that radius — the same convention as every other
+volume in the package. It is applied at every substep and again after the props
+resolve, so the region always has the last word. A prop that straddles the edge
+can end up overlapped; leaving the world cannot.
+
+`SpriteStackMoveResult` exposes the same object as `bounds`, plus the shortcuts
+`leftBounds` and `clampedToBounds`. Without `bounds` the move is exactly what it
+was before, and `result.bounds` is `null`.
 
 ### Which prop did I hit?
 

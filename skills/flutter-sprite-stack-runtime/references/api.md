@@ -244,7 +244,9 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `hasLineOfSight(from, to, {ignore, ignoreAll, stepHeight})` | `bool` — nothing entered between two world points (pass the target in `ignoreAll`) |
 | `inFieldOfView(origin, direction, target, {halfAngle, maxDistance})` | `bool` — target inside a cone; pure geometry, compose with `hasLineOfSight` |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line; may be off-canvas |
-| `move(position, {delta, radius, ignore, stepHeight, maxSubsteps})` | Sweeps a ground circle and returns a `SpriteStackMoveResult` |
+| `move(position, {delta, radius, ignore, stepHeight, maxSubsteps, bounds})` | Sweeps a ground circle and returns a `SpriteStackMoveResult`; `bounds` keeps it inside a playable region |
+| `SpriteStackWorldBounds.rect(rect, {softMargin})` / `.circle(centre, radius, {softMargin})` | A playable region; a body may travel `softMargin` past the edge before the move is clamped |
+| `bounds.constrain(point, {radius})` / `.contains(...)` / `.penetrationOf(...)` | Clamp a ground point, or query it, without a move |
 | `blocks(position, {radius, ignore})` | `bool` — the same test `move` uses, for spawn checks |
 | `collisionBodies({ignore, ignoreAll, stepHeight, includeTriggers})` | The resolved `SpriteStackCollisionBody` list (triggers only with `includeTriggers`) |
 | `collisionsAt(position, {radius, ignore, stepHeight})` | Bodies overlapping that circle, **triggers included** |
@@ -321,7 +323,7 @@ painted before the ground and the props. Takes precedence over `background`.
 
 `SpriteStackGround({extent = 800, step = 100, color, axisColor, strokeWidth = 1,
 cellSize = 100, fill, checker = const [], colorAt, fadeColor, fadeDistance = 0,
-followCamera = false})`
+followCamera = false, texture})`
 — plane on `z = 0` plus grid lines, both clipped against the camera near plane.
 
 - `followCamera`: recentres the painted window on the camera's eye, in whole
@@ -333,10 +335,18 @@ followCamera = false})`
 - `checker`: colours alternated by `(ix + iy) % checker.length` (overrides `fill`).
 - `colorAt(x, y)`: colour from the cell centre in world units (overrides both);
   called once per painted cell.
+- `texture`: a `SpriteStackGroundTexture` sampled once per cell centre — a
+  mosaic floor. `SpriteStackGroundTexture.decode(ui.Image, {tileSize, offset,
+  repeat})` copies the pixels once at load; the raw constructor takes straight
+  RGBA bytes so it is testable without an image. `tileSize` is how many world
+  units one tile covers, and a transparent texel returns `null`, so the base
+  colour shows through.
 - `fadeColor` + `fadeDistance`: mix distant cells towards `fadeColor`; `0`
   disables the fade.
 - `step: 0` hides the grid lines; `cellSize: 0` disables cell painting.
-- Cells are flat colours projected as quads — no textures.
+- Cells are flat colours projected as quads: the texture is sampled per cell,
+  not stretched, which is what keeps it perspective-correct. Detail is capped by
+  `cellSize`, and `colorAt` still overrides `texture`.
 
 ## Collision
 
