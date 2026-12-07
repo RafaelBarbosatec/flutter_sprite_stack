@@ -425,13 +425,86 @@ if (hit?.object case final Door door) door.open();
 - `hit.point` is the entry point on the ground plane; `hit.distance` is the
   distance along the ray; `hit.object` is the prop behind the body.
 
-The ray lives on the ground plane — `from.z` is ignored. For a ray that keeps
-its height (line of sight between a guard's eyes and a target), use the 3D
-`raycast` when visibility support lands; until then a ground ray plus a height
-check covers most rules.
+The ray lives on the ground plane — `from.z` is ignored. Use the 3D `raycast`
+when height matters: a shot that clears a low wall, or a guard looking over a
+crate.
 
 `SpriteStackCollisionBody.rayDistance(origin, direction, maxDistance:)` is the
 same slab test for a single box, if you keep your own list of bodies.
+`rayDistance3D` is its 3D counterpart.
+
+## Vision
+
+Three queries build line of sight, reach and field of view out of the same boxes
+collision already uses. A body is read as a box from `z = 0` up to its `height`,
+so elevation is respected without a second set of colliders.
+
+### A ray with height
+
+`raycast(from, direction, maxDistance:)` is `raycastGround` without the plane
+constraint: `from` is used at its real height and `direction` may point up or
+down.
+
+```dart
+final eye = guard.position + const SpriteStackPoint(0, 0, 40);
+final hit = scene.raycast(eye, aim, maxDistance: 400, ignore: guard);
+if (hit?.object case final Door door) door.open();
+```
+
+`hit.point` keeps the `z` where the ray crossed the face, so it is the impact
+point and not its ground projection; `hit.offset` drops `z` when you need the
+ground position.
+
+### Line of sight
+
+`hasLineOfSight(from, to)` is `raycast` to a point: `true` when nothing is
+entered along the way. Both ends are world points, so pass the eye height.
+
+```dart
+final seen = scene.hasLineOfSight(
+  guard.position + const SpriteStackPoint(0, 0, 40),
+  player.position + const SpriteStackPoint(0, 0, 20),
+  ignore: guard,
+  ignoreAll: [player], // its own body would stop the line at its surface
+);
+```
+
+The target's body is solid, so a line to its centre always hits it: pass the
+target in `ignoreAll`. `ignore` still takes the single observer, and
+`stepHeight` ignores what the character can walk over, so a curb does not break
+sight.
+
+### Field of view
+
+`inFieldOfView(origin, direction, target, halfAngle:, maxDistance:)` is pure
+geometry — it never looks at colliders — so it composes with line of sight:
+
+```dart
+final inCone = scene.inFieldOfView(
+  guard.position,
+  SpriteStackFollowCamera.forwardOf(guard.yaw),
+  player.position,
+  halfAngle: 0.7, // 80-degree cone
+  maxDistance: 300,
+);
+
+final eye = guard.position + const SpriteStackPoint(0, 0, 40);
+final playerEye = player.position + const SpriteStackPoint(0, 0, 20);
+final aggro = inCone &&
+    scene.hasLineOfSight(eye, playerEye, ignore: guard, ignoreAll: [player]);
+```
+
+`direction` may point up or down, so a flying prop scans a cone in 3D.
+`halfAngle` is half the opening: `pi / 4` is a 90-degree field of view and `pi`
+covers everything.
+
+### Cost and limits
+
+These queries reuse `collisionBodies`, so the volume work stays cached per prop;
+the ray costs one slab test per body. There is no occlusion culling and no
+per-voxel test: a body is a box, so a tall thin wall blocks its whole rectangle
+and an L-shaped prop blocks its bounding footprint. See
+[Limitations](../reference/limitations.mdx).
 
 ## Following a moving prop
 
