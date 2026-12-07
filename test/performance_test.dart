@@ -129,6 +129,45 @@ void main() {
       final lodOn = tinyPropsScene(tiers: false);
       final lodOff = tinyPropsScene(tiers: false)..sliceLod = false;
 
+      // Ground density: the same camera and world view, only the cell grid
+      // changes. This is the knob a game turns for floor detail, and it costs
+      // twice: the reject loop visits every cell in the window, and every cell
+      // that survives becomes its own draw call.
+      SpriteStackScene groundAt(double cellSize, {bool colorAt = false}) =>
+          SpriteStackScene(
+            camera: SpriteStackCamera.orbit(
+              yaw: 0.4,
+              pitch: 1.1,
+              distance: 480,
+              target: const SpriteStackPoint(0, 0, 30),
+            ),
+            zoom: 1.2,
+            sky: const SpriteStackSky(
+              top: ui.Color(0xFF070D16),
+              horizon: ui.Color(0xFF27435E),
+              bottom: fade,
+            ),
+            ground: SpriteStackGround(
+              extent: 900,
+              step: 0,
+              cellSize: cellSize,
+              checker: const [ui.Color(0xFF2F5C3B), ui.Color(0xFF3B6B46)],
+              colorAt: colorAt
+                  ? (x, y) => ui.Color.lerp(
+                        const ui.Color(0xFF2F5C3B),
+                        const ui.Color(0xFF3B6B46),
+                        (math.sin(x * 0.035) * math.cos(y * 0.031) + 1) / 2,
+                      )
+                  : null,
+            ),
+          );
+
+      final dense48 = groundAt(48);
+      final dense24 = groundAt(24);
+      final dense12 = groundAt(12);
+      final dense6 = groundAt(6);
+      final dense24Callback = groundAt(24, colorAt: true);
+
       // Warm up the JIT and the image cache.
       _measure(scene, size, frames: 12);
       _measure(groundOnly, size, frames: 12);
@@ -138,6 +177,11 @@ void main() {
       _measure(inkOff, size, frames: 12);
       _measure(lodOn, size, frames: 12);
       _measure(lodOff, size, frames: 12);
+      _measure(dense48, size, frames: 6);
+      _measure(dense24, size, frames: 6);
+      _measure(dense12, size, frames: 6);
+      _measure(dense6, size, frames: 6);
+      _measure(dense24Callback, size, frames: 6);
 
       // Three rounds in the same process: shared CI runners vary a lot between
       // jobs, so the spread matters as much as the median.
@@ -150,6 +194,11 @@ void main() {
       final tiersOn = <_Stats>[];
       final lodWith = <_Stats>[];
       final lodWithout = <_Stats>[];
+      final density48 = <_Stats>[];
+      final density24 = <_Stats>[];
+      final density12 = <_Stats>[];
+      final density6 = <_Stats>[];
+      final density24Callback = <_Stats>[];
       for (var round = 0; round < 3; round++) {
         full.add(_measure(scene, size, frames: 40));
         ground.add(_measure(groundOnly, size, frames: 40));
@@ -160,6 +209,11 @@ void main() {
         tiersOn.add(_measure(inkOff, size, frames: 40));
         lodWith.add(_measure(lodOn, size, frames: 40));
         lodWithout.add(_measure(lodOff, size, frames: 40));
+        density48.add(_measure(dense48, size, frames: 24));
+        density24.add(_measure(dense24, size, frames: 24));
+        density12.add(_measure(dense12, size, frames: 24));
+        density6.add(_measure(dense6, size, frames: 24));
+        density24Callback.add(_measure(dense24Callback, size, frames: 24));
       }
 
       _report('scene_paint_13_props_400_cells', full);
@@ -171,6 +225,12 @@ void main() {
       _report('tiny_props_60_detail_tiers', tiersOn);
       _report('tiny_props_60_slice_lod_off', lodWithout);
       _report('tiny_props_60_slice_lod_on', lodWith);
+      // (1800 / cellSize)^2 cells in the window, at 900x600.
+      _report('ground_window_1406_cells_cell48', density48);
+      _report('ground_window_5625_cells_cell24', density24);
+      _report('ground_window_22500_cells_cell12', density12);
+      _report('ground_window_90000_cells_cell6', density6);
+      _report('ground_window_5625_cells_cell24_colorAt', density24Callback);
 
       // Loose sanity checks so a catastrophic regression fails the build
       // instead of only printing a slow number.
