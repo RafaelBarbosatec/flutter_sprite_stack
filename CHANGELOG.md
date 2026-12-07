@@ -11,8 +11,8 @@
 
 - **Perspective ground texture.** `SpriteStackGround.textureMode:
   SpriteStackGroundTextureMode.perspective` draws the whole floor as **one
-  quad** whose `ImageShader` carries the ground plane's homography, so the GPU
-  divides by depth per pixel instead of interpolating affinely. Detail now comes
+  textured mesh** built from the ground plane's projection, so the texels land
+  perspective-correct while the shader itself stays affine. Detail now comes
   from the image rather than the cell grid: `cellSize` stops mattering, the cost
   is one draw call, and the floor can reach the same texel density as the sprite
   art. It needs `SpriteStackGroundTexture.image` (built by `.image(...)` or

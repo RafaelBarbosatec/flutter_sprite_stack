@@ -143,20 +143,23 @@ class _BoundsScreenState extends State<BoundsScreen>
 
   /// Bakes the whole floor — track, kerbs, grass — into one image.
   ///
-  /// 512 px over the 1800-unit window is ~3.5 world units per texel: seven
+  /// 1024 px over the 1800-unit window is ~1.8 world units per texel: thirteen
   /// times finer than the 24-unit mosaic, for one draw call. A shipped game
   /// would bake at **one texel per world unit** (1800 x 1800) so the ground
-  /// pixel grid matches the sprite art exactly; the demo keeps 512 to stay
+  /// pixel grid matches the sprite art exactly; the demo keeps 1024 to stay
   /// light.
   static Future<SpriteStackGroundTexture> _bakeMap() async {
-    const size = 512;
+    const size = 1024;
     const extent = 900.0;
     final bytes = Uint8List(size * size * 4);
     for (var py = 0; py < size; py++) {
       final y = -extent + (py + 0.5) / size * extent * 2;
       for (var px = 0; px < size; px++) {
         final x = -extent + (px + 0.5) / size * extent * 2;
-        final argb = (_groundColor(x, y) ?? Color(_asphaltAt(x, y))).toARGB32();
+        // The grain is generated per texel, not per world unit: sampling a
+        // 1-unit noise with a 1.8-unit texel turns the asphalt into white noise.
+        final argb =
+            (_groundColor(x, y) ?? Color(_asphaltAt(px, py))).toARGB32();
         final index = (py * size + px) * 4;
         bytes[index] = (argb >> 16) & 0xFF;
         bytes[index + 1] = (argb >> 8) & 0xFF;
@@ -175,13 +178,18 @@ class _BoundsScreenState extends State<BoundsScreen>
       offset: const Offset(-900, -900),
       tileSize: extent * 2,
       repeat: true,
+      // Mipmaps: the map is minified hard towards the horizon, and bilinear
+      // sampling without them turns the asphalt grain back into shimmer.
+      filterQuality: ui.FilterQuality.medium,
     );
   }
 
   /// Asphalt grain for the baked map, in the same tonal range as the mosaic
-  /// tile: a value hash, since per-pixel noise is what asphalt is.
-  static int _asphaltAt(double x, double y) {
-    final noise = math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  /// tile. [px] and [py] are texel coordinates: the grain has to be generated
+  /// at the resolution of the image, otherwise the bake undersamples it and the
+  /// road comes out as white noise.
+  static int _asphaltAt(double px, double py) {
+    final noise = math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
     final tone = 54 + (noise - noise.floorToDouble()) * 34;
     final v = tone.floor();
     return 0xFF000000 | (v << 16) | ((v + 4) << 8) | (v + 9);
@@ -523,7 +531,7 @@ class _BoundsScreenState extends State<BoundsScreen>
           const SizedBox(height: 2),
           Text(
             _perspective
-                ? 'ground: perspective · 3.5 u/texel · 1 draw'
+                ? 'ground: perspective · 1.8 u/texel · 1 draw'
                 : 'ground: mosaic · 24 u/cell · 5625 cells',
             style: const TextStyle(fontSize: 10, color: Colors.white54),
           ),

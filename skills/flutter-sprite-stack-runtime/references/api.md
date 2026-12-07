@@ -342,11 +342,12 @@ followCamera = false, texture})`
   units one tile covers, and a transparent texel returns `null`, so the base
   colour shows through.
 - `textureMode: SpriteStackGroundTextureMode.perspective` turns the same texture
-  into **one quad** with the plane's homography in the shader: per-pixel
-  perspective, detail independent of `cellSize`, one draw call. Needs
-  `texture.image` (from `.image(...)` or `decode(...)`), ignores `colorAt` and
-  the fade, and needs an Impeller check before shipping to mobile. Use one texel
-  per world unit to match the sprite pixel grid.
+  into **one textured mesh** built from the plane's projection: detail
+  independent of `cellSize`, one draw call. Needs `texture.image` (from
+  `.image(...)` or `decode(...)`), ignores `colorAt` and the fade. The mesh keeps
+  it portable — no projective `ImageShader` matrix, which Impeller has sampled
+  from the wrong place. Use one texel per world unit to match the sprite pixel
+  grid.
 - `scene.groundHomography(size)` exposes that mapping as a
   `SpriteStackHomography` for decals and overlays.
 - `fadeColor` + `fadeDistance`: mix distant cells towards `fadeColor`; `0`

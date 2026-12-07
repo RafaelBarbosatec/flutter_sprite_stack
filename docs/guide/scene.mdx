@@ -218,9 +218,12 @@ Two consequences worth planning for:
 
 Limits of the mode: `colorAt` and `fadeColor`/`fadeDistance` are per cell and do
 not run here — bake what you need into the image, and do distance fog in your
-own overlay. And the shader needs a true projective matrix, which Skia handles
-well and Impeller has historically been shaky with: test on a device before
-shipping it to mobile.
+own overlay. The floor is drawn as a subdivided mesh whose vertices carry the
+texel of their world position; `drawVertices` interpolates those affinely, so the
+cells are kept small enough that the error inside one is under a pixel. That is
+the portable path: a single quad with a projective `ImageShader` matrix is exact
+on Skia but some backends (Impeller) sample it from the wrong place and the
+floor comes out as noise.
 
 ### Fade and steep cameras
 

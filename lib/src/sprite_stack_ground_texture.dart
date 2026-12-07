@@ -8,10 +8,11 @@ import 'dart:ui' as ui;
 /// * **Mosaic** ([ui.Image] not required) — the colour is sampled once per
 ///   ground cell from [colorAt]. Exact by construction, blocky by design, and
 ///   it costs one lookup per visible cell.
-/// * **Perspective** (needs [image]) — the whole plane is a single quad whose
-///   `ImageShader` carries a perspective matrix, so the GPU divides by depth per
-///   pixel. Detail is limited by the image, not by the cell grid, and it is one
-///   draw call instead of thousands.
+/// * **Perspective** (needs [image]) — the whole plane is drawn as one
+///   subdivided mesh, and every vertex carries the texel under its world
+///   position, so the floor is perspective-correct without a cell grid. Detail
+///   is limited by the image, not by `cellSize`, and it is one draw call instead
+///   of thousands.
 ///
 /// Build it from a decoded image with [SpriteStackGroundTexture.decode], which
 /// keeps the [image] *and* copies the pixels once so both modes work. The raw
@@ -126,8 +127,10 @@ class SpriteStackGroundTexture {
   /// Sampling used by the perspective mode.
   ///
   /// [ui.FilterQuality.none] keeps hard pixel edges (the pixel-art look);
-  /// [ui.FilterQuality.low] smooths and uses mipmaps, which is what a floor
-  /// seen at a grazing angle needs.
+  /// [ui.FilterQuality.low] smooths bilinearly but has no mipmaps, so a floor
+  /// seen at a grazing angle shimmers in the distance;
+  /// [ui.FilterQuality.medium] adds mipmaps and is the safer choice for a large
+  /// map.
   final ui.FilterQuality filterQuality;
 
   /// The decoded image, when this texture can drive the perspective mode.

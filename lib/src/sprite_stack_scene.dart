@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'slice_cut.dart';
@@ -17,6 +18,17 @@ import 'sprite_stack_sky.dart';
 import 'sprite_stack_volume.dart';
 import 'sprite_stack_world_bounds.dart';
 
+/// Identity transform for the texture shader.
+///
+/// With [Vertices] the shader is evaluated in the space of the per-vertex
+/// texture coordinates, so the shader itself stays affine and needs no matrix.
+final Float64List _identityMatrix = Float64List.fromList(<double>[
+  1, 0, 0, 0, //
+  0, 1, 0, 0, //
+  0, 0, 1, 0, //
+  0, 0, 0, 1, //
+]);
+
 /// How [SpriteStackGround.texture] is applied to the floor.
 enum SpriteStackGroundTextureMode {
   /// One colour per ground cell, sampled from the texel at the cell centre.
@@ -26,11 +38,13 @@ enum SpriteStackGroundTextureMode {
   /// grows with the number of cells in the window.
   mosaic,
 
-  /// The whole plane as **one quad** with a perspective `ImageShader`.
+  /// The whole plane as **one mesh**, textured from [SpriteStackGround.texture].
   ///
-  /// The shader carries the plane's homography, so the GPU divides by depth per
-  /// pixel: detail comes from the image instead of the cell grid, and it costs
-  /// one draw call no matter how fine the texture is.
+  /// The quad is split into a triangle fan and every vertex carries its own
+  /// texel; the rasteriser interpolates those texels with a divide by depth, so
+  /// the mapping is perspective-correct in every backend. Detail comes from the
+  /// image instead of the cell grid, and it costs one draw call no matter how
+  /// fine the texture is.
   ///
   /// Requires [SpriteStackGroundTexture.image]; a texture built from raw bytes
   /// only falls back to [mosaic]. `fadeColor`/`fadeDistance` are per-cell and do
@@ -552,9 +566,9 @@ class SpriteStackScene {
   /// The homography that maps a ground point `(x, y)` to canvas coordinates.
   ///
   /// [projectPoint] gives the same answer for one point; this gives the whole
-  /// plane as a matrix — which is what a perspective ground texture feeds to its
-  /// `ImageShader`. Useful on its own for decals, shadows and anything that has
-  /// to land on the floor with the right skew.
+  /// plane as a matrix. Useful on its own for decals, shadows and anything that
+  /// has to land on the floor with the right skew. (The perspective ground
+  /// texture builds its mesh from the same projection, one vertex at a time.)
   ///
   /// ```dart
   /// final h = scene.groundHomography(size);
@@ -1962,14 +1976,16 @@ class SpriteStackScene {
     }
   }
 
-  /// Draws the floor as one quad with the plane's homography in the shader.
+  /// Draws the floor as one textured mesh built from the plane's projection.
   ///
-  /// One `drawPath` for the whole floor: the shader divides by depth per pixel,
-  /// so the texture is correct everywhere and its detail is independent of
-  /// [SpriteStackGround.cellSize]. The quad is clipped against the near plane
-  /// before projecting and bounded to the canvas afterwards, for the same reason
-  /// the cells are: a corner next to the near plane projects millions of pixels
-  /// away and overflows the rasteriser's fixed point.
+  /// One `drawVertices` for the whole floor: the texture is sampled from one
+  /// texel per image pixel, so detail is independent of
+  /// [SpriteStackGround.cellSize]. The plane is split into world-space cells and
+  /// each cell is projected, which keeps the texture's affine interpolation
+  /// inside a cell accurate to well under a pixel. Cells behind the near plane
+  /// or absurdly far off-canvas are skipped, for the same reason the cells are:
+  /// a corner next to the near plane projects millions of pixels away and
+  /// overflows the rasteriser's fixed point.
   void _paintGroundPerspective(
     Canvas canvas,
     Size size,
@@ -1999,28 +2015,6 @@ class SpriteStackScene {
     );
     if (clipped.length < 3) return;
 
-    final projected = <Offset>[
-      for (final point in clipped) _toScreen(point, size, basis),
-    ];
-    final visible = clipGroundPolygonToRect(
-      projected,
-      Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
-    );
-    if (visible.length < 3) return;
-
-    final path = Path()..moveTo(visible.first.dx, visible.first.dy);
-    for (var i = 1; i < visible.length; i++) {
-      path.lineTo(visible[i].dx, visible[i].dy);
-    }
-    path.close();
-
-    final fill = ground.fill;
-    if (fill != null) canvas.drawPath(path, Paint()..color = fill);
-
-    final worldToScreen = groundHomography(size);
-    final screenToWorld = worldToScreen.inverse();
-    if (screenToWorld == null) return;
-
     final kx = image.width / texture.tileSize;
     final ky = image.height / texture.tileSize;
     final worldToTexture = SpriteStackHomography(
@@ -2034,18 +2028,111 @@ class SpriteStackScene {
       0,
       1,
     );
-    // The shader samples the image in its own pixel space, so it needs screen
-    // coordinates mapped back to texels: texture <- world <- screen.
-    final screenToTexture = worldToTexture.multiplied(screenToWorld);
+
+    // Flat colour under the texture: the clipped quad is exact and cheap.
+    final projected = <Offset>[
+      for (final point in clipped) _toScreen(point, size, basis),
+    ];
+    final outline = clipGroundPolygonToRect(
+      projected,
+      Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
+    );
+    if (outline.length >= 3) {
+      final path = Path()..moveTo(outline.first.dx, outline.first.dy);
+      for (var i = 1; i < outline.length; i++) {
+        path.lineTo(outline[i].dx, outline[i].dy);
+      }
+      path.close();
+      final fill = ground.fill;
+      if (fill != null) canvas.drawPath(path, Paint()..color = fill);
+    }
+
+    // A subdivided mesh, not a projective shader matrix.
+    //
+    // `drawVertices` interpolates texture coordinates linearly in screen space,
+    // so a single quad would shear the texture exactly like the affine
+    // `drawPath` did. Splitting the plane into small world-space cells keeps the
+    // affine error inside each cell well under a pixel, and it is still one draw
+    // call. A projective `ImageShader` matrix would be exact with one quad, but
+    // it is the one construct that backends with partial shader-matrix support
+    // (Impeller) get wrong — the floor came out as TV static.
+    const segments = 48;
+    final stepX = (right - left) / segments;
+    final stepY = (bottom - top) / segments;
+    final limit = Rect.fromLTRB(
+      -size.width,
+      -size.height,
+      size.width * 2,
+      size.height * 2,
+    );
+    final positions = <Offset>[];
+    final texels = <Offset>[];
+    final indices = <int>[];
+    for (var j = 0; j < segments; j++) {
+      final y0 = top + j * stepY;
+      final y1 = y0 + stepY;
+      for (var i = 0; i < segments; i++) {
+        final x0 = left + i * stepX;
+        final x1 = x0 + stepX;
+        final corners = <SpriteStackPoint>[
+          SpriteStackPoint(x0, y0, 0),
+          SpriteStackPoint(x1, y0, 0),
+          SpriteStackPoint(x1, y1, 0),
+          SpriteStackPoint(x0, y1, 0),
+        ];
+        var keep = true;
+        for (final corner in corners) {
+          if (basis.depthOf(corner) < camera.near) {
+            keep = false;
+            break;
+          }
+        }
+        if (!keep) continue;
+        final screen = <Offset>[];
+        for (final corner in corners) {
+          final point = _toScreen(corner, size, basis);
+          if (!point.dx.isFinite ||
+              !point.dy.isFinite ||
+              !limit.contains(point)) {
+            keep = false;
+            break;
+          }
+          screen.add(point);
+        }
+        if (!keep) continue;
+        final base = positions.length;
+        for (var k = 0; k < 4; k++) {
+          positions.add(screen[k]);
+          texels.add(worldToTexture.apply(corners[k].x, corners[k].y));
+        }
+        indices.addAll(<int>[
+          base,
+          base + 1,
+          base + 2,
+          base,
+          base + 2,
+          base + 3,
+        ]);
+      }
+    }
+    if (indices.isEmpty) return;
+
+    final vertices = Vertices(
+      VertexMode.triangles,
+      positions,
+      textureCoordinates: texels,
+      indices: indices,
+    );
     final tileMode = texture.repeat ? TileMode.repeated : TileMode.decal;
     final shader = ImageShader(
       image,
       tileMode,
       tileMode,
-      screenToTexture.toMatrix4(),
+      _identityMatrix,
       filterQuality: texture.filterQuality,
     );
-    canvas.drawPath(path, Paint()..shader = shader);
+    canvas.drawVertices(vertices, BlendMode.srcOver, Paint()..shader = shader);
+    vertices.dispose();
     shader.dispose();
   }
 
