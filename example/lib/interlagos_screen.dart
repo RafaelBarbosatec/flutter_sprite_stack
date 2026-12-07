@@ -73,7 +73,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
         distance: 140,
         target: const SpriteStackPoint(0, 0, 7),
       ),
-      zoom: 3.2,
+      zoom: 4.2,
       sky: const SpriteStackSky(
         top: Color(0xFF0A1622),
         horizon: Color(0xFF3C6376),
@@ -468,7 +468,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       _scene.camera
         ..pitch = 1.06
         ..distance = 140;
-      _scene.zoom = 3.2;
+      _scene.zoom = 4.2;
       _follow.update(
         _scene.camera,
         subject: _car.position,
