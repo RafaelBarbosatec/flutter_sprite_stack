@@ -190,14 +190,14 @@ class _InterlagosScreenState extends State<InterlagosScreen>
         -_worldExtent + random.nextDouble() * _worldExtent * 2,
         -_worldExtent + random.nextDouble() * _worldExtent * 2,
       );
-      final radius = 18 + random.nextDouble() * 80;
+      final radius = 10 + random.nextDouble() * 34;
       canvas.drawCircle(
         centre,
         radius,
         Paint()
           ..color = random.nextBool()
-              ? const Color(0x14324D35)
-              : const Color(0x14102718),
+              ? const Color(0x10324D35)
+              : const Color(0x10102718),
       );
     }
 
@@ -219,7 +219,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       ..strokeCap = StrokeCap.round
       ..color = color;
 
-    canvas.drawPath(track, stroke(_trackWidth + 30, const Color(0xFFC9C4B6)));
+    canvas.drawPath(track, stroke(_trackWidth + 12, const Color(0xFFC9C4B6)));
     canvas.drawPath(track, stroke(_trackWidth + 10, const Color(0xFFE8E4DA)));
     canvas.drawPath(track, stroke(_trackWidth + 6, const Color(0xFFC8453F)));
     canvas.drawPath(track, stroke(_trackWidth, const Color(0xFF3B3B40)));
@@ -230,33 +230,17 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     final a = route[4];
     final b = route[6];
     final direction = (b - a) / (b - a).distance;
-    final inward = Offset(-direction.dy, direction.dx);
-    final laneA = a + inward * 30;
-    final laneB = b + inward * 30;
+    final inward = Offset(direction.dy, -direction.dx);
+    final laneA = a + inward * 26;
+    final laneB = b + inward * 26;
     canvas.drawLine(laneA, laneB, stroke(14, const Color(0xFF8E8A82)));
+    // Pit wall: a thin white line just past the lane. A full pit building at
+    // this scale reads as a runway, so the lane + wall are enough.
     canvas.drawLine(
-      a + inward * 41,
-      b + inward * 41,
+      a + inward * 34,
+      b + inward * 34,
       stroke(4, const Color(0xFFE8E4DA)),
     );
-
-    // Pit building: a long white block parallel to the straight.
-    final middle = (laneA + laneB) / 2;
-    final angle = math.atan2(direction.dy, direction.dx);
-    canvas.save();
-    canvas.translate(middle.dx, middle.dy);
-    canvas.rotate(angle);
-    // In the rotated frame, +y is the inward normal of the straight.
-    canvas.translate(0, 56);
-    canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: 260, height: 26),
-      Paint()..color = const Color(0xFFE2DED4),
-    );
-    canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: 260, height: 26),
-      stroke(3, const Color(0xFFB8B3A8)),
-    );
-    canvas.restore();
 
     final picture = recorder.endRecording();
     final image = await picture.toImage(_mapPixels, _mapPixels);
@@ -347,18 +331,22 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       Offset(27.1, 471.4),
       Offset(10.0, 478.6),
     ];
-    const scale = 1400 / 980;
-    return <Offset>[
-      for (final point in raw)
-        Offset((point.dx - 490) * scale, (point.dy - 490) * scale),
-    ];
+    // `raw` is already in world metres, but with the trace's +y pointing down
+    // (the same way the photo rows grow). Flip it to the camera's +y up.
+    return <Offset>[for (final point in raw) Offset(point.dx, -point.dy)];
   }
 
+  /// Image pixels → world metres.
+  ///
+  /// `+x` stays right and `+y` is **flipped**: the photo's rows grow downwards,
+  /// while the camera's up axis is `+y`. Flipping here makes the map view show
+  /// the circuit the same way the photo does (north up), and the bake uses the
+  /// same conversion, so the texture follows.
   static Offset _toWorld(Offset imagePixels) {
     const scale = 1400 / 980;
     return Offset(
       (imagePixels.dx - 490) * scale,
-      (imagePixels.dy - 490) * scale,
+      -(imagePixels.dy - 490) * scale,
     );
   }
 
