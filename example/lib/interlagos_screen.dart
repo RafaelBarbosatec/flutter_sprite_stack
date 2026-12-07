@@ -303,7 +303,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
 
   /// One point on the centreline, with what is needed to place the kerb edge.
   static _KerbEdge _kerbEdge(
-      PathMetric metric, double distance, double fallbackOffset) {
+      ui.PathMetric metric, double distance, double fallbackOffset) {
     Offset? at(double d) {
       final clamped = d.clamp(0.0, metric.length).toDouble();
       return metric.getTangentForOffset(clamped)?.position;
@@ -497,14 +497,14 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       final t3 = t2 + knot(p2, p3);
       // Barry–Goldman tangents for centripetal Catmull–Rom, converted to the
       // cubic Bézier control points Skia wants.
-      final m1 = (t2 - t1) *
-          ((p1 - p0) / (t1 - t0) -
+      final m1 = ((p1 - p0) / (t1 - t0) -
               (p2 - p0) / (t2 - t0) +
-              (p2 - p1) / (t2 - t1));
-      final m2 = (t2 - t1) *
-          ((p2 - p1) / (t2 - t1) -
+              (p2 - p1) / (t2 - t1)) *
+          (t2 - t1);
+      final m2 = ((p2 - p1) / (t2 - t1) -
               (p3 - p1) / (t3 - t1) +
-              (p3 - p2) / (t3 - t2));
+              (p3 - p2) / (t3 - t2)) *
+          (t2 - t1);
       final c1 = p1 + m1 / 3;
       final c2 = p2 - m2 / 3;
       path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p2.dx, p2.dy);
