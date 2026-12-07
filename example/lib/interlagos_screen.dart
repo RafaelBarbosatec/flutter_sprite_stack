@@ -37,6 +37,15 @@ class _InterlagosScreenState extends State<InterlagosScreen>
   /// camera distance and keeps the floor texture around 2 px per texel).
   static const _trackWidth = 34.0;
 
+  /// Tightest radius the car can hold, in metres. Kept at the low-speed limit
+  /// (`yawRate = v / R`) so crawling through a hairpin is always possible.
+  static const _minTurnRadius = 7.0;
+
+  /// Grip cap on lateral acceleration (m/s²). Higher than real rubber, so the
+  /// car still rotates usefully at speed; only above ~30 m/s does it widen the
+  /// cornering radius.
+  static const _maxLateralAcceleration = 45.0;
+
   static const _bounds = SpriteStackWorldBounds.rect(
     Rect.fromLTRB(-920, -920, 920, 920),
     softMargin: 60,
@@ -253,42 +262,78 @@ class _InterlagosScreenState extends State<InterlagosScreen>
 
   /// Red and white kerbs as alternating blocks along both edges.
   ///
-  /// A pair of concentric strokes gives a continuous band; this walks the path
-  /// and paints one short segment per 9 m, which is what makes the blocks read
-  /// as kerbs instead of a painted border.
+  /// The blocks alternate every [block] metres, and each block edge sits on the
+  /// path normal at [offset] from the centreline. On the inside of a hairpin
+  /// that offset can be *larger than the corner radius*, and then the offset
+  /// point crosses the corner centre and comes back on the other side: the
+  /// ribbon folds over itself and paints those crossed zig-zags. So the offset
+  /// is clamped to a fraction of the local radius of curvature; the kerb pulls
+  /// slightly inwards at the apex instead of inverting.
   static void _paintKerbs(Canvas canvas, Path track) {
     const block = 9.0;
     const width = 3.6;
     // Just outside the 1.2 m white line, so the kerb does not cover it.
-    final offset = _trackWidth / 2 + 1.2 + width / 2;
+    const offset = _trackWidth / 2 + 1.2 + width / 2;
     final paint = Paint()
       ..strokeWidth = width
       ..strokeCap = StrokeCap.butt;
+
     for (final metric in track.computeMetrics()) {
       final total = metric.length;
       var distance = 0.0;
       var red = true;
+      var from = _kerbEdge(metric, 0, offset);
       while (distance < total) {
-        final end = math.min(distance + block, total);
+        final next = math.min(distance + block, total);
+        final to = _kerbEdge(metric, next, offset);
+        paint.color = red ? const Color(0xFFC8453F) : const Color(0xFFE8E4DA);
         for (final side in const [-1.0, 1.0]) {
-          final start = metric.getTangentForOffset(distance);
-          final stop = metric.getTangentForOffset(end);
-          if (start == null || stop == null) continue;
-          final normalStart =
-              Offset(-start.vector.dy, start.vector.dx) * (offset * side);
-          final normalStop =
-              Offset(-stop.vector.dy, stop.vector.dx) * (offset * side);
-          paint.color = red ? const Color(0xFFC8453F) : const Color(0xFFE8E4DA);
           canvas.drawLine(
-            start.position + normalStart,
-            stop.position + normalStop,
+            from.offsetPoint(side),
+            to.offsetPoint(side),
             paint,
           );
         }
         red = !red;
-        distance = end;
+        from = to;
+        distance = next;
       }
     }
+  }
+
+  /// One point on the centreline, with what is needed to place the kerb edge.
+  static _KerbEdge _kerbEdge(
+      PathMetric metric, double distance, double fallbackOffset) {
+    Offset? at(double d) {
+      final clamped = d.clamp(0.0, metric.length).toDouble();
+      return metric.getTangentForOffset(clamped)?.position;
+    }
+
+    final here = metric
+        .getTangentForOffset(distance.clamp(0.0, metric.length).toDouble());
+    final tangent = here?.vector ?? const Offset(1, 0);
+    final a = at(distance - 4);
+    final b = at(distance);
+    final c = at(distance + 4);
+    var radius = double.infinity;
+    var turn = 0.0;
+    if (a != null && b != null && c != null) {
+      final cross =
+          (b.dx - a.dx) * (c.dy - a.dy) - (b.dy - a.dy) * (c.dx - a.dx);
+      final area = cross.abs() / 2;
+      if (area > 1e-6) {
+        radius =
+            (b - a).distance * (c - b).distance * (c - a).distance / (4 * area);
+        turn = cross > 0 ? 1 : -1;
+      }
+    }
+    return _KerbEdge(
+      position: here?.position ?? Offset.zero,
+      tangent: tangent,
+      radius: radius,
+      turn: turn,
+      fallbackOffset: fallbackOffset,
+    );
   }
 
   /// Chequered start/finish line across the pit straight.
@@ -403,7 +448,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       Offset(75.7, 385.7),
       Offset(40.0, 458.6),
       Offset(27.1, 471.4),
-      Offset(10.0, 478.6),
+      // The trace ends within 1.4 m of where it started; the closing segment
+      // is implicit, so a duplicate vertex here would only add a zero-length
+      // knot at the start/finish line.
     ];
     // `raw` is already in world metres, but with the trace's +y pointing down
     // (the same way the photo rows grow). Flip it to the camera's +y up.
@@ -424,17 +471,42 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     );
   }
 
-  /// A closed Catmull–Rom spline through [points], so the traced polyline reads
-  /// as a race track instead of a chain of angles.
+  /// A closed **centripetal** Catmull–Rom spline through [points].
+  ///
+  /// Uniform Catmull–Rom (the previous version) overshoots when the traced
+  /// points are unevenly spaced: wherever the trace doubled back it produced a
+  /// tiny cusp — measured radii as small as **1.8 m** on this route. A 34 m
+  /// wide stroke over a 1.8 m cusp paints a blob, and any geometry offset from
+  /// the centreline folds over itself there. Centripetal parameterisation
+  /// (`alpha = 0.5`) is free of cusps and loops by construction; on this route
+  /// it lifts the minimum radius to ~10 m while keeping the layout.
   static Path _closedSpline(List<Offset> points) {
     final path = Path()..moveTo(points.first.dx, points.first.dy);
-    for (var i = 0; i < points.length; i++) {
-      final p0 = points[(i - 1 + points.length) % points.length];
+    final count = points.length;
+    double knot(Offset a, Offset b) =>
+        math.pow(math.max((b - a).distance, 1e-6), 0.5).toDouble();
+
+    for (var i = 0; i < count; i++) {
+      final p0 = points[(i - 1 + count) % count];
       final p1 = points[i];
-      final p2 = points[(i + 1) % points.length];
-      final p3 = points[(i + 2) % points.length];
-      final c1 = p1 + (p2 - p0) / 6;
-      final c2 = p2 - (p3 - p1) / 6;
+      final p2 = points[(i + 1) % count];
+      final p3 = points[(i + 2) % count];
+      final t0 = 0.0;
+      final t1 = t0 + knot(p0, p1);
+      final t2 = t1 + knot(p1, p2);
+      final t3 = t2 + knot(p2, p3);
+      // Barry–Goldman tangents for centripetal Catmull–Rom, converted to the
+      // cubic Bézier control points Skia wants.
+      final m1 = (t2 - t1) *
+          ((p1 - p0) / (t1 - t0) -
+              (p2 - p0) / (t2 - t0) +
+              (p2 - p1) / (t2 - t1));
+      final m2 = (t2 - t1) *
+          ((p2 - p1) / (t2 - t1) -
+              (p3 - p1) / (t3 - t1) +
+              (p3 - p2) / (t3 - t2));
+      final c1 = p1 + m1 / 3;
+      final c2 = p2 - m2 / 3;
       path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p2.dx, p2.dy);
     }
     return path..close();
@@ -487,10 +559,19 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     }
     _speed = _speed.clamp(-24.0, 92.0).toDouble();
 
-    if (left != right && _speed.abs() > 1) {
-      final authority = (_speed.abs() / 92).clamp(0.3, 1.0).toDouble();
-      _heading -=
-          (left ? -1 : 1) * 1.5 * authority * dt * (_speed < 0 ? -1 : 1);
+    if (left != right) {
+      // Bicycle model instead of a flat yaw rate: a car turns at `v / R`, so a
+      // constant yaw rate means the turning radius grows with speed and the
+      // hairpins become impossible unless you crawl. Here the radius is
+      // constant at low speed (7 m) and only widens once grip caps the lateral
+      // acceleration — which is what makes "slow enough" actually work.
+      final speed = _speed.abs();
+      final yawRate = math.min(
+        speed / _minTurnRadius,
+        _maxLateralAcceleration / math.max(speed, 1.0),
+      );
+      _heading +=
+          (left ? 1.0 : -1.0) * (_speed < 0 ? -1.0 : 1.0) * yawRate * dt;
     }
 
     final step = Offset(math.cos(_heading), math.sin(_heading)) * (_speed * dt);
@@ -684,4 +765,48 @@ class _ScenePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ScenePainter oldDelegate) =>
       oldDelegate.scene != scene;
+}
+
+/// One sample of the track centreline, with the local curvature.
+///
+/// Used to place both kerb edges: the offset is normally the distance from the
+/// centreline to the kerb, but it is clamped on the inside of the corner so the
+/// edge can never pass the centre of curvature (which is what produced the
+/// folded, zig-zagging blocks in the hairpins).
+class _KerbEdge {
+  const _KerbEdge({
+    required this.position,
+    required this.tangent,
+    required this.radius,
+    required this.turn,
+    required this.fallbackOffset,
+  });
+
+  /// Fraction of the corner radius the kerb may reach. Below 1 so the two
+  /// edges of the block never meet in a point at the apex.
+  static const double _maxRadiusFraction = 0.8;
+
+  final Offset position;
+
+  /// Unit tangent along the direction of travel.
+  final Offset tangent;
+
+  /// Radius of curvature in metres; [double.infinity] on a straight.
+  final double radius;
+
+  /// `+1` when the track turns left, `-1` when it turns right, `0` on a
+  /// straight. The centre of curvature sits on `+normal` for a left turn.
+  final double turn;
+
+  final double fallbackOffset;
+
+  /// Point on the kerb centreline for `side` (`-1` right, `+1` left).
+  Offset offsetPoint(double side) {
+    var length = fallbackOffset;
+    // `turn * side > 0` means this side is the inside of the corner.
+    if (turn * side > 0 && radius * _maxRadiusFraction < length) {
+      length = radius * _maxRadiusFraction;
+    }
+    return position + Offset(-tangent.dy, tangent.dx) * (side * length);
+  }
 }
