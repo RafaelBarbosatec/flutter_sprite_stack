@@ -2047,64 +2047,66 @@ class SpriteStackScene {
       if (fill != null) canvas.drawPath(path, Paint()..color = fill);
     }
 
-    // A subdivided mesh, not a projective shader matrix.
+    // A **screen-space** grid, not a world-space one.
     //
-    // `drawVertices` interpolates texture coordinates linearly in screen space,
-    // so a single quad would shear the texture exactly like the affine
-    // `drawPath` did. Splitting the plane into small world-space cells keeps the
-    // affine error inside each cell well under a pixel, and it is still one draw
-    // call. A projective `ImageShader` matrix would be exact with one quad, but
-    // it is the one construct that backends with partial shader-matrix support
-    // (Impeller) get wrong — the floor came out as TV static.
-    const segments = 48;
-    final stepX = (right - left) / segments;
-    final stepY = (bottom - top) / segments;
-    final limit = Rect.fromLTRB(
-      -size.width,
-      -size.height,
-      size.width * 2,
-      size.height * 2,
-    );
+    // `drawVertices` interpolates the texture coordinates affinely, so the
+    // error inside a cell grows with its size *on screen*. A world-space grid
+    // is tiny in the distance and huge right in front of the camera: the floor
+    // shears, and cells entering or leaving the clip rectangle pop in and out
+    // as the camera moves (the big squares that flash on the track). Laying the
+    // grid out in canvas pixels keeps every cell the same size, so the
+    // interpolation error stays sub-pixel and the cells only change at the
+    // horizon.
+    const cell = 48.0;
+    final focal = zoom * camera.distance;
+    final eye = basis.eye;
+    final forward = basis.forward;
+    final axisRight = basis.right;
+    final axisUp = basis.up;
+
+    SpriteStackPoint? groundAt(double sx, double sy) {
+      final alongRight = (sx - size.width / 2) / focal;
+      final alongUp = (size.height / 2 - sy) / focal;
+      final dx = forward.x + axisRight.x * alongRight + axisUp.x * alongUp;
+      final dy = forward.y + axisRight.y * alongRight + axisUp.y * alongUp;
+      final dz = forward.z + axisRight.z * alongRight + axisUp.z * alongUp;
+      if (dz.abs() < 1e-9) return null;
+      final distance = -eye.z / dz;
+      if (distance <= 0) return null;
+      return SpriteStackPoint(
+        eye.x + dx * distance,
+        eye.y + dy * distance,
+        0,
+      );
+    }
+
     final positions = <Offset>[];
     final texels = <Offset>[];
     final indices = <int>[];
-    for (var j = 0; j < segments; j++) {
-      final y0 = top + j * stepY;
-      final y1 = y0 + stepY;
-      for (var i = 0; i < segments; i++) {
-        final x0 = left + i * stepX;
-        final x1 = x0 + stepX;
-        final corners = <SpriteStackPoint>[
-          SpriteStackPoint(x0, y0, 0),
-          SpriteStackPoint(x1, y0, 0),
-          SpriteStackPoint(x1, y1, 0),
-          SpriteStackPoint(x0, y1, 0),
-        ];
-        var keep = true;
-        for (final corner in corners) {
-          if (basis.depthOf(corner) < camera.near) {
-            keep = false;
-            break;
-          }
+    for (var y0 = 0.0; y0 < size.height; y0 += cell) {
+      final y1 = math.min(y0 + cell, size.height);
+      for (var x0 = 0.0; x0 < size.width; x0 += cell) {
+        final x1 = math.min(x0 + cell, size.width);
+        final p00 = groundAt(x0, y0);
+        final p10 = groundAt(x1, y0);
+        final p11 = groundAt(x1, y1);
+        final p01 = groundAt(x0, y1);
+        // A corner above the horizon has no ground point: the cell straddles
+        // the sky and is skipped. Everything below the horizon is covered.
+        if (p00 == null || p10 == null || p11 == null || p01 == null) {
+          continue;
         }
-        if (!keep) continue;
-        final screen = <Offset>[];
-        for (final corner in corners) {
-          final point = _toScreen(corner, size, basis);
-          if (!point.dx.isFinite ||
-              !point.dy.isFinite ||
-              !limit.contains(point)) {
-            keep = false;
-            break;
-          }
-          screen.add(point);
-        }
-        if (!keep) continue;
         final base = positions.length;
-        for (var k = 0; k < 4; k++) {
-          positions.add(screen[k]);
-          texels.add(worldToTexture.apply(corners[k].x, corners[k].y));
-        }
+        positions
+          ..add(Offset(x0, y0))
+          ..add(Offset(x1, y0))
+          ..add(Offset(x1, y1))
+          ..add(Offset(x0, y1));
+        texels
+          ..add(worldToTexture.apply(p00.x, p00.y))
+          ..add(worldToTexture.apply(p10.x, p10.y))
+          ..add(worldToTexture.apply(p11.x, p11.y))
+          ..add(worldToTexture.apply(p01.x, p01.y));
         indices.addAll(<int>[
           base,
           base + 1,
