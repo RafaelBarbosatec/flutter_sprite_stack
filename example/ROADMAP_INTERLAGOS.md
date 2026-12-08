@@ -68,7 +68,7 @@ final wall = await _cache.load('sprites/pit_wall/slices.png', sliceCount: 14);
 
 | # | Element | Module | Slices | Collider | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Grandstand | 24 × 20 × 14 m | ~70 | solid | `[ ]` |
+| 1 | Grandstand | 24 × 20 × 14 m | 70 | solid | `[~]` two bays on the pit straight, awaiting a visual check |
 | 2 | Pit building | 120 × 18 × 12 m | 60 | solid | `[ ]` |
 | 3 | Timing tower | 12 × 10 × 22 m | 110 | solid | `[ ]` |
 | 4 | Start gantry | 36 m span × 7 m | 35 | posts | `[ ]` |

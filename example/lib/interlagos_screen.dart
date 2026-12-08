@@ -171,7 +171,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       final standYaw = math.atan2(inward.dx, -inward.dy);
       const standModule = 24.0;
       const standCentre = 50.0; // 40 m to the front row + 10 m of depth
-      for (final along in const [140.0, 176.0]) {
+      for (final along in const [140.0, 164.0]) {
         final centre = route[4] +
             direction * (along + standModule / 2) +
             inward * standCentre;
