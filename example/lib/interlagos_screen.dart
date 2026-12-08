@@ -113,9 +113,6 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     try {
       final car = await _cache.load('sprites/car/slices.png', sliceCount: 15);
       final tree = await _cache.load('sprites/tree/slices.png', sliceCount: 43);
-      // 24 m x 2.8 m module at 0.2 m per art pixel: 120 px wide, 14 slices.
-      final pitWall =
-          await _cache.load('sprites/pit_wall/slices.png', sliceCount: 14);
       final image = await _bakeCircuit();
       if (!mounted) return;
 
@@ -161,40 +158,6 @@ class _InterlagosScreenState extends State<InterlagosScreen>
           ),
       ]);
 
-      // Pit wall along the main straight. The baked ground already paints the
-      // pit lane at 26 m and its wall line at 34 m from the centreline, so the
-      // props sit on that line and the 3D geometry agrees with the texture.
-      // Modules are 24 m for two reasons: they tile the 555 m straight into 23
-      // instances (each one a stack of 14 slices), and a longer billboard would
-      // stop tracking the wall as the camera travels down the straight.
-      final straightStart = route[4];
-      final straightEnd = route[6];
-      final straightVector = straightEnd - straightStart;
-      final straightLength = straightVector.distance;
-      final direction = straightVector / straightLength;
-      final inward = Offset(direction.dy, -direction.dx);
-      final wallOrigin = straightStart + inward * 34;
-      final wallYaw = math.atan2(direction.dy, direction.dx);
-      const wallModule = 24.0;
-      final wallCount = (straightLength / wallModule).floor();
-      _scene.objects.addAll([
-        for (var i = 0; i < wallCount; i++)
-          SpriteStackSceneObject(
-            stack: pitWall,
-            // Metres per art pixel: 120 px module = 24 m, 14 slices = 2.8 m.
-            scale: 0.2,
-            position: SpriteStackPoint(
-              wallOrigin.dx + direction.dx * wallModule * (i + 0.5),
-              wallOrigin.dy + direction.dy * wallModule * (i + 0.5),
-              0,
-            ),
-            yaw: wallYaw,
-            // One drop shadow per module would smear into a grey band.
-            shadow: false,
-            collider: const SpriteStackCollider(),
-          ),
-      ]);
-
       _scene.ground = SpriteStackGround(
         extent: _worldExtent,
         step: 0,
@@ -232,32 +195,10 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       _worldExtent * 2,
       _worldExtent * 2,
     );
+    // Solid green: no blotches, no lake. Flat colour keeps the floor from
+    // competing with the props, and the perspective mesh interpolates it
+    // without any texture noise.
     canvas.drawRect(world, Paint()..color = const Color(0xFF4C6B4F));
-
-    // Grass variation: soft blotches instead of a flat fill.
-    final random = math.Random(11);
-    for (var i = 0; i < 460; i++) {
-      final centre = Offset(
-        -_worldExtent + random.nextDouble() * _worldExtent * 2,
-        -_worldExtent + random.nextDouble() * _worldExtent * 2,
-      );
-      final radius = 10 + random.nextDouble() * 34;
-      canvas.drawCircle(
-        centre,
-        radius,
-        Paint()
-          ..color = random.nextBool()
-              ? const Color(0x10324D35)
-              : const Color(0x10102718),
-      );
-    }
-
-    // The lake beside the circuit.
-    final lake = _toWorld(const Offset(560, 125));
-    canvas.drawOval(
-      Rect.fromCenter(center: lake, width: 140, height: 205),
-      Paint()..color = const Color(0xFF7FB6C9),
-    );
 
     final route = _interlagosRoute();
     final track = _closedSpline(route);
@@ -497,20 +438,6 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     // `raw` is already in world metres, but with the trace's +y pointing down
     // (the same way the photo rows grow). Flip it to the camera's +y up.
     return <Offset>[for (final point in raw) Offset(point.dx, -point.dy)];
-  }
-
-  /// Image pixels → world metres.
-  ///
-  /// `+x` stays right and `+y` is **flipped**: the photo's rows grow downwards,
-  /// while the camera's up axis is `+y`. Flipping here makes the map view show
-  /// the circuit the same way the photo does (north up), and the bake uses the
-  /// same conversion, so the texture follows.
-  static Offset _toWorld(Offset imagePixels) {
-    const scale = 1400 / 980;
-    return Offset(
-      (imagePixels.dx - 490) * scale,
-      -(imagePixels.dy - 490) * scale,
-    );
   }
 
   /// A closed **centripetal** Catmull–Rom spline through [points].

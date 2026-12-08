@@ -7,6 +7,15 @@ the scene.
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` in the game.
 
+Scope, decided after the first attempt: **large structures only** — grandstands,
+buildings, towers, the start gantry, tents. Thin linear props (fences, guard
+rails, tyre barriers, ad boards) are out: a billboard that narrow never sells
+the illusion, and at 0.2 m per art pixel they read as a coloured stripe.
+
+Dropped: **pit wall** (`sprites/pit_wall/`) — built, reviewed and rejected on
+screen. Kept here only as a lesson: walls need real geometry (two faces + a
+top), not a rotated plane.
+
 ## Technical constraints (settled before the first asset)
 
 - **Billboard modules, never one long sprite.** A stack is a plane rotated by
@@ -59,39 +68,30 @@ final wall = await _cache.load('sprites/pit_wall/slices.png', sliceCount: 14);
 
 | # | Element | Module | Slices | Collider | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Pit wall (fence over concrete) | 24 × 0.6 × 2.8 m | 14 | wall | `[~]` in the game, awaiting a visual check |
-| 2 | Grandstand | 48 × 14 × 11 m | 44 | solid | `[ ]` |
-| 3 | Pit building | 120 × 18 × 12 m | 48 | solid | `[ ]` |
-| 4 | Start gantry | 36 m span × 7 m | 28 | posts | `[ ]` |
-| 5 | Advertising boards | 8 × 1.2 m | 12 | none | `[ ]` |
+| 1 | Grandstand | 24 × 20 × 14 m | ~70 | solid | `[ ]` |
+| 2 | Pit building | 120 × 18 × 12 m | 60 | solid | `[ ]` |
+| 3 | Timing tower | 12 × 10 × 22 m | 110 | solid | `[ ]` |
+| 4 | Start gantry | 36 m span × 7 m | 35 | posts | `[ ]` |
+| 5 | Hospitality tents | 20 × 15 m | 40 | solid | `[ ]` |
 
-## Round 2 — protection and marshalling
-
-| # | Element | Module | Slices | Collider | Status |
-| --- | --- | --- | --- | --- | --- |
-| 6 | Catch fence (tall wire) | 8 × 4 m | 32 | wall | `[ ]` |
-| 7 | Tyre barrier | 2.4 × 0.9 m | 9 | low wall | `[ ]` |
-| 8 | Guard rail / Tecpro | 6 × 1 m | 10 | wall | `[ ]` |
-| 9 | Marshal post | 6 × 4 × 3 m | 18 | solid | `[ ]` |
-| 10 | Timing tower | 12 × 10 × 22 m | 44 | solid | `[ ]` |
-
-## Round 3 — atmosphere
+## Round 2 — atmosphere
 
 | # | Element | Module | Slices | Collider | Status |
 | --- | --- | --- | --- | --- | --- |
-| 11 | Floodlight pylon | 30 m tall | 30 | post | `[ ]` |
-| 12 | Hospitality tents | 20 × 15 m | 26 | solid | `[ ]` |
-| 13 | Palm cluster | `palmeira/slices.png` exists | — | trunk | `[ ]` |
-| 14 | Tree line | `tree/slices.png` exists | — | trunk | `[ ]` |
-| 15 | Big screen | 10 × 6 m | 16 | posts | `[ ]` |
+| 6 | Big screen | 10 × 6 m | 30 | posts | `[ ]` |
+| 7 | Floodlight pylon | 30 m tall | 150 | post | `[ ]` |
+| 8 | Tree line | `tree/slices.png` exists | — | trunk | `[ ]` |
+| 9 | Palm cluster | `palmeira/slices.png` exists | — | trunk | `[ ]` |
 
 ## Placement notes
 
 - The baked ground already draws the pit lane at 26 m and its wall line at
   34 m from the centreline of the pit straight (`route[4]` → `route[6]`), on the
-  `inward` side. Props go on those same lines so the 3D geometry and the
-  painted texture agree.
-- The straight is ~555 m, so a 24 m module gives 23 instances. Each module is
-  one stack of 14 slices: keep that in mind before shrinking the module.
-- `shadow: false` for long linear props (walls, rails, fences): 23 baked drop
-  shadows read as a grey smear along the straight.
+  `inward` side. Big structures go behind that line: the grandstand front at
+  40 m, the pit building at 62 m.
+- The straight is ~555 m, so a 24 m grandstand bay gives plenty of repeats;
+  place two or three, not twenty-three.
+- The ground is a flat green now (no lake, no blotches), so props carry all the
+  visual interest — that is why detail goes into the structures.
+- Shadows stay on for buildings: they anchor the footprint. They were only a
+  problem for the 23-module wall.
