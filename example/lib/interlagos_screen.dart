@@ -113,6 +113,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     try {
       final car = await _cache.load('sprites/car/slices.png', sliceCount: 15);
       final tree = await _cache.load('sprites/tree/slices.png', sliceCount: 43);
+      // 24 m x 2.8 m module at 0.2 m per art pixel: 120 px wide, 14 slices.
+      final pitWall =
+          await _cache.load('sprites/pit_wall/slices.png', sliceCount: 14);
       final image = await _bakeCircuit();
       if (!mounted) return;
 
@@ -155,6 +158,40 @@ class _InterlagosScreenState extends State<InterlagosScreen>
             position: SpriteStackPoint(x, y, 0),
             yaw: yaw,
             scale: scale,
+          ),
+      ]);
+
+      // Pit wall along the main straight. The baked ground already paints the
+      // pit lane at 26 m and its wall line at 34 m from the centreline, so the
+      // props sit on that line and the 3D geometry agrees with the texture.
+      // Modules are 24 m for two reasons: they tile the 555 m straight into 23
+      // instances (each one a stack of 14 slices), and a longer billboard would
+      // stop tracking the wall as the camera travels down the straight.
+      final straightStart = route[4];
+      final straightEnd = route[6];
+      final straightVector = straightEnd - straightStart;
+      final straightLength = straightVector.distance;
+      final direction = straightVector / straightLength;
+      final inward = Offset(direction.dy, -direction.dx);
+      final wallOrigin = straightStart + inward * 34;
+      final wallYaw = math.atan2(direction.dy, direction.dx);
+      const wallModule = 24.0;
+      final wallCount = (straightLength / wallModule).floor();
+      _scene.objects.addAll([
+        for (var i = 0; i < wallCount; i++)
+          SpriteStackSceneObject(
+            stack: pitWall,
+            // Metres per art pixel: 120 px module = 24 m, 14 slices = 2.8 m.
+            scale: 0.2,
+            position: SpriteStackPoint(
+              wallOrigin.dx + direction.dx * wallModule * (i + 0.5),
+              wallOrigin.dy + direction.dy * wallModule * (i + 0.5),
+              0,
+            ),
+            yaw: wallYaw,
+            // One drop shadow per module would smear into a grey band.
+            shadow: false,
+            collider: const SpriteStackCollider(),
           ),
       ]);
 

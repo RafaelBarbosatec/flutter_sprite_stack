@@ -25,6 +25,7 @@ flutter:
     - assets/robot_stack.png
     - sprites/car/slices.png
     - sprites/house/slices.png
+    - sprites/pit_wall/slices.png
     - sprites/tree/slices.png
     - sprites/spaceship/slices.png
     - sprites/palmeira/slices.png
