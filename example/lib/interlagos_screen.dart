@@ -7,6 +7,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'f1_game/touch_controls.dart';
+
 /// Interlagos drawn as a **perspective ground texture**.
 ///
 /// The whole circuit — asphalt, kerbs, run-off, grass, lake and the pit lane —
@@ -55,6 +57,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
   final ValueNotifier<int> _frame = ValueNotifier<int>(0);
   final Set<LogicalKeyboardKey> _pressed = <LogicalKeyboardKey>{};
   final FocusNode _focus = FocusNode();
+
+  /// On-screen controls, shared with the F1 game example.
+  final DriveInput _touch = DriveInput();
 
   late final SpriteStackScene _scene;
   late final SpriteStackFollowCamera _follow;
@@ -541,21 +546,35 @@ class _InterlagosScreenState extends State<InterlagosScreen>
   bool _held(LogicalKeyboardKey key) => _pressed.contains(key);
 
   void _drive(double dt) {
-    final forward =
-        _held(LogicalKeyboardKey.keyW) || _held(LogicalKeyboardKey.arrowUp);
-    final back =
-        _held(LogicalKeyboardKey.keyS) || _held(LogicalKeyboardKey.arrowDown);
-    final left =
-        _held(LogicalKeyboardKey.keyA) || _held(LogicalKeyboardKey.arrowLeft);
-    final right =
-        _held(LogicalKeyboardKey.keyD) || _held(LogicalKeyboardKey.arrowRight);
+    final forward = _touch.gas ||
+        _held(LogicalKeyboardKey.keyW) ||
+        _held(LogicalKeyboardKey.arrowUp);
+    final back = _touch.brake ||
+        _held(LogicalKeyboardKey.keyS) ||
+        _held(LogicalKeyboardKey.arrowDown);
+    final left = _touch.left ||
+        _held(LogicalKeyboardKey.keyA) ||
+        _held(LogicalKeyboardKey.arrowLeft);
+    final right = _touch.right ||
+        _held(LogicalKeyboardKey.keyD) ||
+        _held(LogicalKeyboardKey.arrowRight);
 
     if (forward) {
       _speed += 19 * dt;
     } else if (back) {
       _speed -= 26 * dt;
     } else {
-      _speed -= _speed * 0.9 * dt;
+      // Coasting: aerodynamic drag (proportional to speed) plus rolling
+      // resistance (constant). The old `-speed * 0.9` halved the speed in
+      // 0.77 s, so lifting off was as good as braking — which is why the
+      // brake pedal was pointless and every corner could be taken by simply
+      // letting go of the throttle.
+      final drag = _speed.abs() * 0.06 * dt + 0.5 * dt;
+      if (_speed > 0) {
+        _speed = math.max(0, _speed - drag);
+      } else if (_speed < 0) {
+        _speed = math.min(0, _speed + drag);
+      }
     }
     _speed = _speed.clamp(-24.0, 92.0).toDouble();
 
@@ -693,6 +712,8 @@ class _InterlagosScreenState extends State<InterlagosScreen>
                         ),
                       ),
                     ),
+                  if (!_loading && _error == null)
+                    Positioned.fill(child: TouchControls(input: _touch)),
                   Positioned(
                     left: 12,
                     top: 12,
@@ -703,7 +724,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
                   ),
                   const Positioned(
                     left: 12,
-                    bottom: 12,
+                    top: 78,
                     child: Text(
                       'WASD / arrows · R to reset · map button for the whole lap',
                       style: TextStyle(fontSize: 11, color: Colors.white54),
