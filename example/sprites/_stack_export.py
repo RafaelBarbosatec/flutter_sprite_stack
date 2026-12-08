@@ -16,7 +16,17 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-SLICER = Path("/home/rafael/.pi/agent/git/github.com/danielwh2/sprite-stacking/skills/sprite-stacking/scripts")
+SLICER_CANDIDATES = (
+    "/opt/data/skills/creative/sprite-stacking/scripts",
+    "/home/rafael/.pi/agent/git/github.com/danielwh2/sprite-stacking/"
+    "skills/sprite-stacking/scripts",
+)
+SLICER = next((Path(p) for p in SLICER_CANDIDATES if Path(p).is_dir()), None)
+if SLICER is None:
+    raise SystemExit(
+        "sprite-stacking scripts not found; install the skill or set "
+        "SLICER in _stack_export.py"
+    )
 if str(SLICER) not in sys.path:
     sys.path.insert(0, str(SLICER))
 

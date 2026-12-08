@@ -113,6 +113,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
     try {
       final car = await _cache.load('sprites/car/slices.png', sliceCount: 15);
       final tree = await _cache.load('sprites/tree/slices.png', sliceCount: 43);
+      // 24 m x 20 m x 14 m bay at 0.2 m per art pixel: 120 px x 100 px x 70.
+      final grandstand =
+          await _cache.load('sprites/grandstand/slices.png', sliceCount: 70);
       final image = await _bakeCircuit();
       if (!mounted) return;
 
@@ -157,6 +160,32 @@ class _InterlagosScreenState extends State<InterlagosScreen>
             scale: scale,
           ),
       ]);
+
+      // Grandstands behind the pit lane, two bays along the main straight.
+      // The bay is modelled with its front facing +y, so yaw has to turn that
+      // face towards the track: model +y maps to world (-sin yaw, cos yaw).
+      final straightVector = route[6] - route[4];
+      final straightLength = straightVector.distance;
+      final direction = straightVector / straightLength;
+      final inward = Offset(direction.dy, -direction.dx);
+      final standYaw = math.atan2(inward.dx, -inward.dy);
+      const standModule = 24.0;
+      const standCentre = 50.0; // 40 m to the front row + 10 m of depth
+      for (final along in const [140.0, 176.0]) {
+        final centre = route[4] +
+            direction * (along + standModule / 2) +
+            inward * standCentre;
+        _scene.objects.add(
+          SpriteStackSceneObject(
+            stack: grandstand,
+            // Metres per art pixel: 120 px = 24 m long, 70 slices = 14 m tall.
+            scale: 0.2,
+            position: SpriteStackPoint(centre.dx, centre.dy, 0),
+            yaw: standYaw,
+            collider: const SpriteStackCollider(),
+          ),
+        );
+      }
 
       _scene.ground = SpriteStackGround(
         extent: _worldExtent,
