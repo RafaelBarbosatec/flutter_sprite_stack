@@ -161,9 +161,14 @@ class _InterlagosScreenState extends State<InterlagosScreen>
           ),
       ]);
 
-      // Grandstands behind the pit lane, two bays along the main straight.
-      // The bay is modelled with its front facing +y, so yaw has to turn that
-      // face towards the track: model +y maps to world (-sin yaw, cos yaw).
+      // Grandstands behind the pit lane, filling the straight. The bay is
+      // modelled with its front facing +y, so yaw has to turn that face towards
+      // the track: model +y maps to world (-sin yaw, cos yaw).
+      //
+      // `footprintYawFit: false` is what keeps them still: by default the scene
+      // nudges a world-aligned sprite's yaw by up to ~20° to fit the projected
+      // footprint, which is invisible on a tree but reads as the whole stand
+      // swinging when a 24 m building leaves the frame.
       final straightVector = route[6] - route[4];
       final straightLength = straightVector.distance;
       final direction = straightVector / straightLength;
@@ -171,7 +176,9 @@ class _InterlagosScreenState extends State<InterlagosScreen>
       final standYaw = math.atan2(inward.dx, -inward.dy);
       const standModule = 24.0;
       const standCentre = 50.0; // 40 m to the front row + 10 m of depth
-      for (final along in const [140.0, 164.0]) {
+      for (var along = 40.0;
+          along + standModule <= straightLength - 40;
+          along += standModule) {
         final centre = route[4] +
             direction * (along + standModule / 2) +
             inward * standCentre;
@@ -182,6 +189,7 @@ class _InterlagosScreenState extends State<InterlagosScreen>
             scale: 0.2,
             position: SpriteStackPoint(centre.dx, centre.dy, 0),
             yaw: standYaw,
+            footprintYawFit: false,
             collider: const SpriteStackCollider(),
           ),
         );
