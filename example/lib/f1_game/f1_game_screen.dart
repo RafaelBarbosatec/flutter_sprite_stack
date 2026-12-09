@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'f1_car.dart';
 import 'race_state.dart';
 import 'scenery.dart';
+import 'skid_marks.dart';
 import 'touch_controls.dart';
 import 'track.dart';
 import 'track_ground.dart';
@@ -22,6 +23,7 @@ class _F1GameScreenState extends State<F1GameScreen> {
   final Track _track = Track();
   final RaceState _race = RaceState();
   final DriveInput _input = DriveInput();
+  late final SkidMarks _skids = SkidMarks(_track);
   Widget? _game;
   bool _ready = false;
   Object? _error;
@@ -73,6 +75,7 @@ class _F1GameScreenState extends State<F1GameScreen> {
       track: _track,
       race: _race,
       touch: _input,
+      skids: _skids,
       onError: _onLoadError,
     );
 
@@ -81,6 +84,7 @@ class _F1GameScreenState extends State<F1GameScreen> {
       player: car,
       components: [
         TrackGround(_track),
+        _skids,
         Scenery(track: _track, onError: _onLoadError),
       ],
       playerControllers: [

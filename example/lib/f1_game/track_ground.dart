@@ -35,6 +35,11 @@ class TrackGround extends GameComponent {
   static const Color _wallOuter = Color(0xFFB9C0CC);
   static const Color _wallInner = Color(0xFF8892A4);
 
+  /// Tightest corner (metres) where the 3.6 m kerb band still fits outside the
+  /// asphalt without folding over itself.
+  static const double _minKerbRadius =
+      (Track.halfWidth + Track.kerbWidth) / 0.85 / Track.pxPerMetre;
+
   @override
   int get priority => LayerPriority.MAP + 1;
 
@@ -127,8 +132,12 @@ class TrackGround extends GameComponent {
     final white = Path();
 
     void paintBlock(int block, int side) {
-      final ring = rings[side]!;
       final index = block % blocks;
+      // A kerb band is 68..82 px wide; below this radius the offset ring would
+      // fold over itself and paint stripes across the grass.
+      if (tightest[index] < _minKerbRadius) return;
+
+      final ring = rings[side]!;
       final i = index * step;
       final j = ((index + 1) % blocks) * step;
       final quad = Path()

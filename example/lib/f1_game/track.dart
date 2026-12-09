@@ -108,14 +108,17 @@ class Track {
   late final int _indexRows;
   late final List<List<int>> _index;
 
-  /// Distance from the centreline to the barrier centre, per sample. It varies
-  /// along the lap: wide grass on the fast bits, tight walls in the twisty
-  /// sections, and never closer to another part of the circuit than it can be.
+  /// Distance from the centreline to the barrier centre, per sample, before it
+  /// is split per side. It varies along the lap: wide grass on the fast bits,
+  /// tight walls in the twisty sections, and never closer to another part of
+  /// the circuit than it can be.
   late final List<double> _barrier;
 
-  /// Same distance on the inside of a corner, clamped so the offset ring cannot
-  /// fold over itself when the corner radius is smaller than the offset.
-  late final List<double> _insideBarrier;
+  /// Barrier distance per side. Keeping one list per side lets the wall blend
+  /// through an S-curve instead of swapping inside/outside in a single sample,
+  /// which used to put a kink in the ring.
+  late final List<double> _barrierPlus;
+  late final List<double> _barrierMinus;
 
   Vector2 get mapSize => Vector2(cols * tileSize, rows * tileSize);
 
@@ -236,7 +239,6 @@ class Track {
   void _buildBarriers() {
     final n = centreline.length;
     _barrier = List<double>.filled(n, 0);
-    _insideBarrier = List<double>.filled(n, 0);
 
     // Desired run-off from the local radius: tight corners keep the wall
     // close, straights and fast sweepers open up to 20 m of grass.
@@ -264,15 +266,30 @@ class Track {
       _barrier[i] = offset < floor ? floor : offset;
     }
 
-    // On the inside of a corner the offset can exceed the radius of the corner
-    // itself, which makes the ring fold across the track. Clamp it, but never
-    // inside the kerb.
-    final insideFloor = halfWidth + kerbWidth + 2;
+    // Only the inside of a corner can fold. There the offset is capped at the
+    // curvature, so the ring compresses smoothly and (when the corner is
+    // tighter than the track) slips under the asphalt instead of looping over
+    // the grass. The outside keeps the full run-off.
+    final plus = List<double>.filled(n, 0);
+    final minus = List<double>.filled(n, 0);
     for (var i = 0; i < n; i++) {
-      final maxInside = 0.9 * _radius[i] * pxPerMetre;
-      var inside = _barrier[i];
-      if (inside > maxInside) inside = maxInside;
-      _insideBarrier[i] = inside < insideFloor ? insideFloor : inside;
+      final inside = _turn[i] >= 0 ? 1 : -1;
+      final folded = math.min(_barrier[i], 0.85 * _radius[i] * pxPerMetre);
+      plus[i] = inside == 1 ? folded : _barrier[i];
+      minus[i] = inside == -1 ? folded : _barrier[i];
+    }
+
+    // Blend through direction changes so an S-curve does not step the wall in
+    // one sample, then re-apply the fold cap to what the blend produced.
+    _barrierPlus = _smoothed(plus, 4);
+    _barrierMinus = _smoothed(minus, 4);
+    for (var i = 0; i < n; i++) {
+      final maxInside = 0.85 * _radius[i] * pxPerMetre;
+      if (_turn[i] >= 0) {
+        if (_barrierPlus[i] > maxInside) _barrierPlus[i] = maxInside;
+      } else {
+        if (_barrierMinus[i] > maxInside) _barrierMinus[i] = maxInside;
+      }
     }
   }
 
@@ -384,9 +401,10 @@ class Track {
     final index = _segmentAt(near.s);
     final t = _tangent(index);
     final cross = t.x * (p.y - near.y) - t.y * (p.x - near.x);
-    final side = cross >= 0 ? 1 : -1;
-    final inside = _turn[index] >= 0 ? 1 : -1;
-    return side == inside ? _insideBarrier[index] : _barrier[index];
+    final distance = cross >= 0 ? _barrierPlus[index] : _barrierMinus[index];
+    // Where the wall is clamped under the asphalt (a corner tighter than the
+    // track), the car may still use the full asphalt but not the grass.
+    return distance < halfWidth ? halfWidth : distance;
   }
 
   /// Lap progress in pixels, measured forward from the start/finish line.
@@ -438,14 +456,14 @@ class Track {
   List<Vector2> barrierPoints(int side) {
     final points = centreline;
     final n = points.length;
+    final distances = side > 0 ? _barrierPlus : _barrierMinus;
     final out = <Vector2>[];
     for (var i = 0; i < n; i++) {
       final t = _tangent(i);
-      final inside = _turn[i] >= 0 ? 1 : -1;
-      final distance = side == inside ? _insideBarrier[i] : _barrier[i];
+      final distance = distances[i] * side;
       out.add(Vector2(
-        points[i].x - t.y * distance * side,
-        points[i].y + t.x * distance * side,
+        points[i].x - t.y * distance,
+        points[i].y + t.x * distance,
       ));
     }
     return out;

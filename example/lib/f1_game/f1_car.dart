@@ -6,6 +6,7 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'cached_stack.dart';
 import 'race_state.dart';
+import 'skid_marks.dart';
 import 'smoke.dart';
 import 'touch_controls.dart';
 import 'track.dart';
@@ -19,6 +20,7 @@ class F1Car extends Player with WithCollision {
     required this.track,
     required this.race,
     required this.touch,
+    this.skids,
     this.onError,
     double heading = 0,
   })  : _heading = heading,
@@ -44,6 +46,9 @@ class F1Car extends Player with WithCollision {
   /// On-screen controls (steering buttons and pedals).
   final DriveInput touch;
 
+  /// Marks left on the asphalt while braking.
+  final SkidMarks? skids;
+
   /// Called if the car's sprite stack fails to load, instead of rethrowing.
   final void Function(Object error)? onError;
 
@@ -52,6 +57,11 @@ class F1Car extends Player with WithCollision {
 
   double _heading;
   double _speed = 0;
+  bool _braking = false;
+
+  /// Rear-wheel positions of the previous frame, for the next skid segment.
+  Vector2? _lastSkidLeft;
+  Vector2? _lastSkidRight;
 
   JoystickMoveDirectional _keyDirectional = JoystickMoveDirectional.IDLE;
   bool _handbrake = false;
@@ -95,6 +105,7 @@ class F1Car extends Player with WithCollision {
   void update(double dt) {
     _drive(dt);
     super.update(dt);
+    _emitSkids();
     _emitSmoke(dt);
     _trackRace(dt);
   }
@@ -192,6 +203,9 @@ class F1Car extends Player with WithCollision {
     throttle = throttle.clamp(-1.0, 1.0);
     steer = steer.clamp(-1.0, 1.0);
 
+    // Braking hard enough to leave a mark (the handbrake always does).
+    _braking = (throttle < 0 && _speed > 20) || handbrake;
+
     // Kerb, run-off and grass all scrub speed; only full asphalt is fast.
     final offTrack = track.cellAt(center) != TrackCell.asphalt;
     final topSpeed = offTrack ? _maxGrassSpeed : _maxSpeed;
@@ -234,6 +248,37 @@ class F1Car extends Player with WithCollision {
         _speed *= 0.6;
       }
     }
+  }
+
+  /// Leaves two black strips behind the rear wheels while the brake is on.
+  void _emitSkids() {
+    final marks = skids;
+    if (marks == null) return;
+
+    final leaving = _braking &&
+        _speed.abs() > 40 &&
+        track.cellAt(center) == TrackCell.asphalt;
+    if (!leaving) {
+      _lastSkidLeft = null;
+      _lastSkidRight = null;
+      return;
+    }
+
+    final forward = Vector2(math.cos(_heading), math.sin(_heading));
+    final side = Vector2(-forward.y, forward.x);
+    final rear = center - forward * 11;
+    final left = rear - side * 9;
+    final right = rear + side * 9;
+
+    final lastLeft = _lastSkidLeft;
+    final lastRight = _lastSkidRight;
+    if (lastLeft != null && lastRight != null) {
+      marks.add(lastLeft, left);
+      marks.add(lastRight, right);
+    }
+
+    _lastSkidLeft = left;
+    _lastSkidRight = right;
   }
 
   void _trackRace(double dt) {
