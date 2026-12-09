@@ -76,13 +76,13 @@ class TrackGround extends GameComponent {
       _stroke(Track.wallWidth, _wallInner),
     );
 
-    // A white stroke 1.2 m wider than the asphalt leaves exactly the edge line
-    // visible on both sides.
+    // The white line sits **inside** the asphalt edge: a full-width white
+    // stroke, then the tarmac 1.2 m narrower on top of it.
+    canvas.drawPath(path, _stroke(Track.trackWidth, _line));
     canvas.drawPath(
       path,
-      _stroke(Track.trackWidth + 2 * Track.lineWidth, _line),
+      _stroke(Track.trackWidth - 2 * Track.lineWidth, _asphalt),
     );
-    canvas.drawPath(path, _stroke(Track.trackWidth, _asphalt));
 
     _paintStartLine(canvas);
 
