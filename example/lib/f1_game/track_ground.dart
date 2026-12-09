@@ -30,7 +30,6 @@ class TrackGround extends GameComponent {
 
   static const Color _asphalt = Color(0xFF3B3B40);
   static const Color _line = Color(0xFFE8E4DA);
-  static const Color _runOff = Color(0xFFC9C4B6);
   static const Color _kerbRed = Color(0xFFC8453F);
   static const Color _kerbWhite = Color(0xFFE8E4DA);
   static const Color _wallOuter = Color(0xFFB9C0CC);
@@ -52,27 +51,20 @@ class TrackGround extends GameComponent {
     final canvas = Canvas(recorder);
     final path = track.centrePath;
 
-    // Run-off: a wide band that reaches the barriers. The asphalt and the
-    // white line are painted on top of it later.
-    canvas.drawPath(
-      path,
-      _stroke(
-        Track.trackWidth + 2 * (Track.kerbWidth + Track.runOff),
-        _runOff,
-      ),
-    );
-
+    // No run-off paint: the map itself is grass, so everything between the
+    // kerb and the barrier is already green. That is the surface the car slows
+    // down on when it runs wide.
     _paintKerbs(canvas);
 
     // Barriers. They are deliberately painted before the tarmac: on a hairpin
     // tighter than the track half-width the offset ring folds, and the asphalt
     // covers the fold instead of leaving a loop on screen.
     canvas.drawPath(
-      track.offsetPath(Track.wallOffset),
+      track.barrierPath(1),
       _stroke(Track.wallWidth, _wallOuter),
     );
     canvas.drawPath(
-      track.offsetPath(-Track.wallOffset),
+      track.barrierPath(-1),
       _stroke(Track.wallWidth, _wallInner),
     );
 

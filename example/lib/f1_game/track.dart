@@ -13,16 +13,17 @@ enum TrackCell { asphalt, kerb, grass, wall, scenery }
 ///
 /// Everything is derived from one closed polyline ([centreline]) resampled every
 /// 1.5 m. [nearest] answers "how far am I from the track and how far along the
-/// lap", which is all the car physics needs; [offsetPath] gives the ground
-/// painter the kerb and wall rings. There is no per-frame path metric work, no
-/// texture and no 3D scene: one cheap tile map for the grass plus one cached
-/// [Picture] for the circuit.
+/// lap", which is all the car physics needs; [barrierPath] gives the ground
+/// painter the barrier rings and [offsetPoints] the kerb rings. There is no
+/// per-frame path metric work, no texture and no 3D scene: one cheap tile map
+/// for the grass plus one cached [Picture] for the circuit.
 class Track {
   Track() {
     _resolveRoute();
     _buildCentreline();
     _buildCurvature();
     _buildIndex();
+    _buildBarriers();
     _path = _buildPath(centreline);
     _startS = nearest(_startPoint).s;
     cols = (worldWidth / tileSize).ceil();
@@ -45,16 +46,13 @@ class Track {
   /// Red/white kerb band just outside the asphalt.
   static const double kerbWidth = 3.6 * pxPerMetre;
 
-  /// Grass run-off between the kerb and the barrier.
-  static const double runOff = 6 * pxPerMetre;
-
-  /// Barrier width and the centre of the barrier ring.
+  /// Barrier thickness.
   static const double wallWidth = 1.5 * pxPerMetre;
-  static const double wallOffset =
-      halfWidth + kerbWidth + runOff + wallWidth / 2;
 
-  /// Everything beyond this distance is blocked for the car.
-  static const double drivableEdge = halfWidth + kerbWidth + runOff;
+  /// Grass run-off between the kerb and the barrier: 6 m in the tight stuff,
+  /// up to 20 m where the track opens up, with a smooth transition.
+  static const double minRunOff = 6 * pxPerMetre;
+  static const double maxRunOff = 20 * pxPerMetre;
 
   /// Spacing of the centreline samples (1.5 m).
   static const double sampleStep = 1.5 * pxPerMetre;
@@ -109,6 +107,15 @@ class Track {
   late final int _indexCols;
   late final int _indexRows;
   late final List<List<int>> _index;
+
+  /// Distance from the centreline to the barrier centre, per sample. It varies
+  /// along the lap: wide grass on the fast bits, tight walls in the twisty
+  /// sections, and never closer to another part of the circuit than it can be.
+  late final List<double> _barrier;
+
+  /// Same distance on the inside of a corner, clamped so the offset ring cannot
+  /// fold over itself when the corner radius is smaller than the offset.
+  late final List<double> _insideBarrier;
 
   Vector2 get mapSize => Vector2(cols * tileSize, rows * tileSize);
 
@@ -226,18 +233,117 @@ class Track {
     }
   }
 
+  void _buildBarriers() {
+    final n = centreline.length;
+    _barrier = List<double>.filled(n, 0);
+    _insideBarrier = List<double>.filled(n, 0);
+
+    // Desired run-off from the local radius: tight corners keep the wall
+    // close, straights and fast sweepers open up to 20 m of grass.
+    final target = List<double>.filled(n, 0);
+    for (var i = 0; i < n; i++) {
+      final open = (_radius[i] / 240).clamp(0.0, 1.0).toDouble();
+      target[i] = minRunOff + (maxRunOff - minRunOff) * open;
+    }
+
+    // Smooth over ~120 m of lap so the barrier bends instead of stepping.
+    final smoothed = _smoothed(target, 40);
+
+    for (var i = 0; i < n; i++) {
+      var offset = halfWidth + kerbWidth + smoothed[i] + wallWidth / 2;
+
+      // Never run into another part of the circuit: two barriers have to fit
+      // in the gap between two sections that pass close to each other.
+      final clearance = _clearanceAt(i);
+      if (clearance.isFinite) {
+        final maxOffset = clearance * 0.42 - wallWidth / 2;
+        if (offset > maxOffset) offset = maxOffset;
+      }
+
+      final floor = halfWidth + kerbWidth + 2 * pxPerMetre;
+      _barrier[i] = offset < floor ? floor : offset;
+    }
+
+    // On the inside of a corner the offset can exceed the radius of the corner
+    // itself, which makes the ring fold across the track. Clamp it, but never
+    // inside the kerb.
+    final insideFloor = halfWidth + kerbWidth + 2;
+    for (var i = 0; i < n; i++) {
+      final maxInside = 0.9 * _radius[i] * pxPerMetre;
+      var inside = _barrier[i];
+      if (inside > maxInside) inside = maxInside;
+      _insideBarrier[i] = inside < insideFloor ? insideFloor : inside;
+    }
+  }
+
+  /// Distance from sample [index] to the closest part of the circuit that is
+  /// more than 150 m away along the lap. `infinity` when there is nothing near.
+  double _clearanceAt(int index) {
+    final point = centreline[index];
+    final arc = _cumulative[index];
+    var best = double.infinity;
+
+    for (final j in _candidatesAt(point.x, point.y)) {
+      final delta = (arc - _cumulative[j]).abs();
+      final lapDistance = delta < length - delta ? delta : length - delta;
+      if (lapDistance < 150 * pxPerMetre) continue;
+
+      final a = centreline[j];
+      final b = centreline[(j + 1) % centreline.length];
+      final abx = b.x - a.x;
+      final aby = b.y - a.y;
+      final l2 = abx * abx + aby * aby;
+      var t =
+          l2 <= 0 ? 0.0 : ((point.x - a.x) * abx + (point.y - a.y) * aby) / l2;
+      t = t.clamp(0.0, 1.0).toDouble();
+      final dx = point.x - (a.x + abx * t);
+      final dy = point.y - (a.y + aby * t);
+      final distance = math.sqrt(dx * dx + dy * dy);
+      if (distance < best) best = distance;
+    }
+
+    return best;
+  }
+
+  /// Mean filter over a closed list, applied twice.
+  static List<double> _smoothed(List<double> values, int radius) {
+    final n = values.length;
+    if (radius <= 0 || n == 0) return values;
+
+    var current = values;
+    for (var pass = 0; pass < 2; pass++) {
+      final out = List<double>.filled(n, 0);
+      for (var i = 0; i < n; i++) {
+        var sum = 0.0;
+        for (var k = -radius; k <= radius; k++) {
+          sum += current[(i + k) % n];
+        }
+        out[i] = sum / (2 * radius + 1);
+      }
+      current = out;
+    }
+    return current;
+  }
+
   /// What the ground is at [p].
   TrackCell cellAt(Vector2 p) {
-    final d = nearest(p).distance;
-    if (d <= halfWidth) return TrackCell.asphalt;
-    if (d <= halfWidth + kerbWidth) return TrackCell.kerb;
-    if (d <= drivableEdge) return TrackCell.grass;
-    if (d <= drivableEdge + wallWidth) return TrackCell.wall;
+    final near = nearest(p);
+    if (!near.distance.isFinite) return TrackCell.scenery;
+    if (near.distance <= halfWidth) return TrackCell.asphalt;
+    if (near.distance <= halfWidth + kerbWidth) return TrackCell.kerb;
+
+    final barrier = _barrierAt(p, near);
+    if (near.distance <= barrier - wallWidth / 2) return TrackCell.grass;
+    if (near.distance <= barrier + wallWidth / 2) return TrackCell.wall;
     return TrackCell.scenery;
   }
 
   /// How far [p] is from the barrier ring, in pixels.
-  double distanceToWall(Vector2 p) => (nearest(p).distance - wallOffset).abs();
+  double distanceToWall(Vector2 p) {
+    final near = nearest(p);
+    if (!near.distance.isFinite) return double.infinity;
+    return (near.distance - _barrierAt(p, near)).abs();
+  }
 
   /// Whether a [halfW] x [halfH] box centred on [p] only covers [cell]s.
   bool areaIs(Vector2 p, double halfW, double halfH, TrackCell cell) {
@@ -258,13 +364,29 @@ class Track {
   Vector2? constrain(Vector2 p, double radius) {
     final near = nearest(p);
     if (!near.distance.isFinite || near.distance <= 0) return null;
-    final limit = drivableEdge - radius;
+    final limit = _barrierAt(p, near) - radius;
     if (near.distance <= limit) return null;
     final scale = limit / near.distance;
     return Vector2(
       near.x + (p.x - near.x) * scale,
       near.y + (p.y - near.y) * scale,
     );
+  }
+
+  /// Barrier distance that applies at [p], given its nearest-centreline data.
+  ///
+  /// The two sides differ on the inside of a corner, where the barrier is
+  /// clamped to the curvature.
+  double _barrierAt(
+    Vector2 p,
+    ({double distance, double s, double x, double y}) near,
+  ) {
+    final index = _segmentAt(near.s);
+    final t = _tangent(index);
+    final cross = t.x * (p.y - near.y) - t.y * (p.x - near.x);
+    final side = cross >= 0 ? 1 : -1;
+    final inside = _turn[index] >= 0 ? 1 : -1;
+    return side == inside ? _insideBarrier[index] : _barrier[index];
   }
 
   /// Lap progress in pixels, measured forward from the start/finish line.
@@ -297,23 +419,7 @@ class Track {
     return Vector2(dx / len, dy / len);
   }
 
-  /// The centreline pushed [lateral] pixels to its left normal, as a closed
-  /// [Path]. Negative values push to the other side.
-  Path offsetPath(double lateral) {
-    final points = centreline;
-    final n = points.length;
-    final offset = <Vector2>[];
-    for (var i = 0; i < n; i++) {
-      final t = _tangent(i);
-      offset.add(Vector2(
-        points[i].x - t.y * lateral,
-        points[i].y + t.x * lateral,
-      ));
-    }
-    return _buildPath(offset);
-  }
-
-  /// Same ring as [offsetPath], but as points, for block-by-block kerb art.
+  /// Same ring as [barrierPath], but as points, for block-by-block kerb art.
   List<Vector2> offsetPoints(double lateral) {
     final points = centreline;
     final n = points.length;
@@ -327,6 +433,26 @@ class Track {
     }
     return out;
   }
+
+  /// Barrier ring for [side] (`1` or `-1`), using the per-sample distance.
+  List<Vector2> barrierPoints(int side) {
+    final points = centreline;
+    final n = points.length;
+    final out = <Vector2>[];
+    for (var i = 0; i < n; i++) {
+      final t = _tangent(i);
+      final inside = _turn[i] >= 0 ? 1 : -1;
+      final distance = side == inside ? _insideBarrier[i] : _barrier[i];
+      out.add(Vector2(
+        points[i].x - t.y * distance * side,
+        points[i].y + t.x * distance * side,
+      ));
+    }
+    return out;
+  }
+
+  /// Barrier ring for [side] as a closed [Path].
+  Path barrierPath(int side) => _buildPath(barrierPoints(side));
 
   int _segmentAt(double distance) {
     var lo = 0;
