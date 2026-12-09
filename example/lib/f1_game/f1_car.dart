@@ -273,8 +273,8 @@ class F1Car extends Player with WithCollision {
     final lastLeft = _lastSkidLeft;
     final lastRight = _lastSkidRight;
     if (lastLeft != null && lastRight != null) {
-      marks.add(lastLeft, left);
-      marks.add(lastRight, right);
+      marks.addMark(lastLeft, left);
+      marks.addMark(lastRight, right);
     }
 
     _lastSkidLeft = left;

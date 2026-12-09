@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
+import 'dart:ui';
 
 import 'package:bonfire/bonfire.dart';
 
@@ -22,7 +22,7 @@ class SkidMarks extends GameComponent {
   final List<Vector2> _to = [];
   final Float32List _buffer = Float32List(_capacity * 4);
 
-  void add(Vector2 from, Vector2 to) {
+  void addMark(Vector2 from, Vector2 to) {
     if (_from.length >= _capacity) {
       // Amortised trim instead of removing one by one.
       _from.removeRange(0, 200);
@@ -54,7 +54,7 @@ class SkidMarks extends GameComponent {
       ..strokeCap = StrokeCap.round;
 
     canvas.drawRawPoints(
-      ui.PointMode.lines,
+      PointMode.lines,
       Float32List.sublistView(_buffer, 0, count * 4),
       paint,
     );

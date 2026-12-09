@@ -266,29 +266,42 @@ class Track {
       _barrier[i] = offset < floor ? floor : offset;
     }
 
-    // Only the inside of a corner can fold. There the offset is capped at the
-    // curvature, so the ring compresses smoothly and (when the corner is
-    // tighter than the track) slips under the asphalt instead of looping over
-    // the grass. The outside keeps the full run-off.
+    // The radius is noisy at the 1.5 m sample scale, and a cap that follows it
+    // sample by sample puts a ~15 px step in the wall. Smooth it first.
+    final radii = [
+      for (final r in _radius) r.isFinite ? r : 10000.0,
+    ];
+    final capRadius = _smoothed(radii, 6);
+
     final plus = List<double>.filled(n, 0);
     final minus = List<double>.filled(n, 0);
     for (var i = 0; i < n; i++) {
-      final inside = _turn[i] >= 0 ? 1 : -1;
-      final folded = math.min(_barrier[i], 0.85 * _radius[i] * pxPerMetre);
-      plus[i] = inside == 1 ? folded : _barrier[i];
-      minus[i] = inside == -1 ? folded : _barrier[i];
+      final cap = 0.85 * capRadius[i] * pxPerMetre;
+      final folded = math.min(_barrier[i], cap);
+      if (_turn[i] >= 0) {
+        plus[i] = folded;
+        minus[i] = _barrier[i];
+      } else {
+        plus[i] = _barrier[i];
+        minus[i] = folded;
+      }
     }
 
-    // Blend through direction changes so an S-curve does not step the wall in
-    // one sample, then re-apply the fold cap to what the blend produced.
+    // Blend through direction changes, then relax: every smoothing pass can
+    // lift a value above the fold cap, so pull it back and repeat. Three passes
+    // take the sharpest step from ~15 px to ~3 px per sample.
     _barrierPlus = _smoothed(plus, 4);
     _barrierMinus = _smoothed(minus, 4);
-    for (var i = 0; i < n; i++) {
-      final maxInside = 0.85 * _radius[i] * pxPerMetre;
-      if (_turn[i] >= 0) {
-        if (_barrierPlus[i] > maxInside) _barrierPlus[i] = maxInside;
-      } else {
-        if (_barrierMinus[i] > maxInside) _barrierMinus[i] = maxInside;
+    for (var pass = 0; pass < 3; pass++) {
+      _barrierPlus = _smoothed(_barrierPlus, 4, passes: 1);
+      _barrierMinus = _smoothed(_barrierMinus, 4, passes: 1);
+      for (var i = 0; i < n; i++) {
+        final cap = 0.85 * capRadius[i] * pxPerMetre;
+        if (_turn[i] >= 0) {
+          if (_barrierPlus[i] > cap) _barrierPlus[i] = cap;
+        } else {
+          if (_barrierMinus[i] > cap) _barrierMinus[i] = cap;
+        }
       }
     }
   }
@@ -322,13 +335,17 @@ class Track {
     return best;
   }
 
-  /// Mean filter over a closed list, applied twice.
-  static List<double> _smoothed(List<double> values, int radius) {
+  /// Mean filter over a closed list.
+  static List<double> _smoothed(
+    List<double> values,
+    int radius, {
+    int passes = 2,
+  }) {
     final n = values.length;
     if (radius <= 0 || n == 0) return values;
 
     var current = values;
-    for (var pass = 0; pass < 2; pass++) {
+    for (var pass = 0; pass < passes; pass++) {
       final out = List<double>.filled(n, 0);
       for (var i = 0; i < n; i++) {
         var sum = 0.0;
