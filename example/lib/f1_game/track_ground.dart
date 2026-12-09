@@ -247,10 +247,12 @@ class TrackGround extends GameComponent {
     for (var row = 0; row < rows; row++) {
       for (var column = 0; column < columns; column++) {
         paint.color = (row + column).isEven ? _line : _asphalt;
-        final left = -Track.halfWidth + column * cellWidth;
-        final top = (row - rows / 2) * cellHeight;
+        // After the rotation, canvas x runs *along* the track and y runs
+        // across it: the band is thin in x and spans the full width in y.
+        final along = (row - rows / 2) * cellHeight;
+        final across = -Track.halfWidth + column * cellWidth;
         canvas.drawRect(
-          Rect.fromLTWH(left, top, cellWidth, cellHeight),
+          Rect.fromLTWH(along, across, cellHeight, cellWidth),
           paint,
         );
       }

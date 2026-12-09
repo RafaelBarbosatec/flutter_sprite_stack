@@ -30,7 +30,7 @@ class F1Car extends Player with WithCollision {
     setupMovementByJoystick(enabled: false);
   }
 
-  static const double _bodySize = 44;
+  static const double _bodySize = 36;
   static const double _maxSpeed = 480;
   static const double _maxGrassSpeed = 150;
   static const double _maxReverse = 120;
@@ -69,7 +69,7 @@ class F1Car extends Player with WithCollision {
         'sprites/car/slices.png',
         sliceCount: 15,
       );
-      _visual = CachedStack(_stack!, buckets: 90)..warmUp();
+      _visual = CachedStack(_stack!, scale: 0.8, buckets: 90)..warmUp();
     } catch (e) {
       onError?.call(e);
     }
@@ -110,11 +110,11 @@ class F1Car extends Player with WithCollision {
     if (_smokeClock < interval) return;
     _smokeClock = 0;
 
-    // Rear of the car along the heading (the exhaust sits ~25 px behind the
-    // centre and ~5 px above the ground in the stack).
+    // Rear of the car along the heading (the exhaust sits ~21 px behind the
+    // centre and ~4 px above the ground in the stack).
     final dir = Vector2(math.cos(_heading), math.sin(_heading));
     final back = _speed >= 0 ? -dir : dir;
-    final origin = center + back * 26 + Vector2(0, -5);
+    final origin = center + back * 21 + Vector2(0, -4);
     final jitter = Vector2(
       (_random.nextDouble() - 0.5) * 8,
       (_random.nextDouble() - 0.5) * 8,

@@ -94,7 +94,9 @@ class _F1GameScreenState extends State<F1GameScreen> {
         ),
       ],
       cameraConfig: CameraConfig(
-        zoom: 2,
+        // Phones have a much narrower field of view than a desktop window, so
+        // the same zoom feels claustrophobic: pull back a little there.
+        zoom: _isTouch ? 1.55 : 2,
         speed: 8,
         moveOnlyMapArea: true,
       ),
