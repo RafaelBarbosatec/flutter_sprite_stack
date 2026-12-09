@@ -15,6 +15,29 @@ import 'stack_metrics.dart';
 import 'tap_screen.dart';
 import 'vision_screen.dart';
 
+/// One demo reachable from the home app bar.
+class _Demo {
+  const _Demo(this.icon, this.tooltip, this.screen);
+
+  final IconData icon;
+  final String tooltip;
+  final Widget screen;
+}
+
+const _demos = <_Demo>[
+  _Demo(Icons.view_in_ar, 'Orbit scene (3D camera)', OrbitSceneScreen()),
+  _Demo(Icons.directions_walk, 'Walk with collision', CollisionScreen()),
+  _Demo(Icons.touch_app, 'Tap to pick / tap to walk', TapScreen()),
+  _Demo(Icons.visibility, 'Vision (cone + line of sight)', VisionScreen()),
+  _Demo(
+      Icons.navigation, 'Chase camera (follow with lag)', ChaseCameraScreen()),
+  _Demo(Icons.texture, 'World bounds + mosaic ground', BoundsScreen()),
+  _Demo(Icons.flight, 'Banked flight (roll)', FlightScreen()),
+  _Demo(Icons.airplanemode_active, 'Helicopter demo (animated)',
+      HelicopterScreen()),
+  _Demo(Icons.sports_score, 'F1 Game', F1GameScreen()),
+];
+
 enum _SpriteKind { car, spaceship, helicopter, house, tree, palm, robot }
 
 extension on _SpriteKind {
@@ -205,6 +228,12 @@ class _DemoScreenState extends State<DemoScreen>
     super.dispose();
   }
 
+  void _openDemo(BuildContext context, _Demo demo) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => demo.screen),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final stack = _stack;
@@ -213,73 +242,36 @@ class _DemoScreenState extends State<DemoScreen>
       appBar: AppBar(
         title: const Text('Sprite Stack'),
         actions: [
-          IconButton(
-            tooltip: 'Orbit scene (3D camera)',
-            icon: const Icon(Icons.view_in_ar),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const OrbitSceneScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Walk with collision',
-            icon: const Icon(Icons.directions_walk),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const CollisionScreen(),
+          // Eight 48 px icon buttons are 388 px wide: fine on a desktop, a
+          // RenderFlex overflow on a 390 px phone. Collapse them into a menu
+          // when the window is narrow.
+          if (MediaQuery.sizeOf(context).width >= 760) ...[
+            for (final demo in _demos)
+              IconButton(
+                tooltip: demo.tooltip,
+                icon: Icon(demo.icon),
+                onPressed: () => _openDemo(context, demo),
               ),
+            const SizedBox(width: 4),
+          ] else
+            PopupMenuButton<_Demo>(
+              tooltip: 'Demos',
+              icon: const Icon(Icons.grid_view),
+              onSelected: (demo) => _openDemo(context, demo),
+              itemBuilder: (context) => [
+                for (final demo in _demos)
+                  PopupMenuItem<_Demo>(
+                    value: demo,
+                    child: Row(
+                      children: [
+                        Icon(demo.icon, size: 18),
+                        const SizedBox(width: 12),
+                        Text(demo.tooltip),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-          ),
-          IconButton(
-            tooltip: 'Tap to pick / tap to walk',
-            icon: const Icon(Icons.touch_app),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const TapScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Vision (cone + line of sight)',
-            icon: const Icon(Icons.visibility),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const VisionScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Chase camera (follow with lag)',
-            icon: const Icon(Icons.navigation),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                  builder: (_) => const ChaseCameraScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'World bounds + mosaic ground',
-            icon: const Icon(Icons.texture),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const BoundsScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Banked flight (roll)',
-            icon: const Icon(Icons.flight),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const FlightScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Helicopter demo (animated)',
-            icon: const Icon(Icons.airplanemode_active),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const HelicopterScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'F1 Game',
-            icon: const Icon(Icons.sports_score),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const F1GameScreen()),
-            ),
-          ),
-          const SizedBox(width: 4),
         ],
       ),
       body: SafeArea(
