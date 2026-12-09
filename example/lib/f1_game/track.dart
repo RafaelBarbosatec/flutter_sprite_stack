@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show Path;
 
 import 'package:bonfire/bonfire.dart';
 
