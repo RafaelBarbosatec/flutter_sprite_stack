@@ -102,27 +102,25 @@ class Scenery extends GameComponent {
           Vector2(x + rnd.nextDouble() * 24, y + rnd.nextDouble() * 24),
     ]..shuffle(rnd);
 
-    // A house in the middle of the infield.
-    placeHouse(Vector2(27 * 64, 20 * 64), 0);
-
     // Houses on the scenery just behind the barriers.
     var houses = 0;
     for (final p in candidates) {
       if (houses >= 7) break;
       if (!track.areaIs(p, 56, 44, TrackCell.scenery)) continue;
       final d = track.distanceToWall(p);
-      if (d < 110 || d > 330 || !free(p, 90)) continue;
+      if (d < 120 || d > 420 || !free(p, 90)) continue;
       placeHouse(p, rnd.nextInt(4) * math.pi / 2);
       houses++;
     }
 
-    // Trees on the grass strip beside the track (solid trunks), spaced out so
-    // the strip stays drivable.
+    // Trees right behind the barriers, with solid trunks. The run-off inside
+    // the barriers stays clear.
     var solid = 0;
     for (final p in candidates) {
       if (solid >= 26) break;
-      if (track.cellAt(p) != TrackCell.grass) continue;
-      if (track.distanceToWall(p) > 48 || !free(p, 70)) continue;
+      if (track.cellAt(p) != TrackCell.scenery) continue;
+      final d = track.distanceToWall(p);
+      if (d < 24 || d > 120 || !free(p, 70)) continue;
       placeTree(p, solid: true);
       solid++;
     }
@@ -133,7 +131,7 @@ class Scenery extends GameComponent {
       if (scenery >= 90) break;
       if (!track.areaIs(p, 28, 20, TrackCell.scenery)) continue;
       final d = track.distanceToWall(p);
-      if (d > 260 || !free(p, 38)) continue;
+      if (d > 420 || !free(p, 38)) continue;
       placeTree(p);
       scenery++;
     }

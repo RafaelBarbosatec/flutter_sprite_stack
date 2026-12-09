@@ -105,8 +105,6 @@ void main() {
           s.objects.first.position = const SpriteStackPoint(10, 0, 0),
       'object yaw': (s) => s.objects.first.yaw += 0.1,
       'object billboard': (s) => s.objects.first.billboard = true,
-      'object footprint yaw fit': (s) =>
-          s.objects.first.footprintYawFit = false,
       'object scale': (s) => s.objects.first.scale *= 1.2,
       'object spacing': (s) => s.objects.first.spacing = 2,
       'object frame': (s) => s.objects.first.frame = 1,

@@ -1,181 +1,223 @@
 import 'dart:math' as math;
+import 'dart:ui' show Path;
 
 import 'package:bonfire/bonfire.dart';
 
+/// What the car is standing on.
 enum TrackCell { asphalt, kerb, grass, wall, scenery }
 
-/// Procedural oval circuit built from a rounded-rectangle ring.
+/// Autódromo José Carlos Pace (Interlagos) as a drivable circuit.
 ///
-/// From the asphalt outwards: 2 tiles of slow grass and a solid barrier wall;
-/// everything past the wall is scenery. Kerbs are painted only on the infield
-/// side of the four corners, where a real circuit has them, and the asphalt
-/// edges are marked by white track-limit lines.
+/// The layout is the centreline traced from an aerial photo, expressed in the
+/// F1 game's world pixels: **4 px per metre**, so the 34 m wide track is 136 px
+/// across and the 44 px car keeps the arcade proportions the old oval had.
+///
+/// Everything is derived from one closed polyline ([centreline]) resampled every
+/// 1.5 m. [nearest] answers "how far am I from the track and how far along the
+/// lap", which is all the car physics needs; [offsetPath] gives the ground
+/// painter the kerb and wall rings. There is no per-frame path metric work, no
+/// texture and no 3D scene: one cheap tile map for the grass plus one cached
+/// [Picture] for the circuit.
 class Track {
   Track() {
-    _cells = List.generate(
-      rows,
-      (r) => List.generate(cols, (c) => _classify(c + 0.5, r + 0.5)),
-    );
+    _resolveRoute();
+    _buildCentreline();
+    _buildIndex();
+    _path = _buildPath(centreline);
+    _startS = nearest(_startPoint).s;
+    cols = (worldWidth / tileSize).ceil();
+    rows = (worldHeight / tileSize).ceil();
   }
 
-  static const double tileSize = 32;
-  static const int cols = 108;
-  static const int rows = 80;
+  /// World pixels per metre. 4 px/m keeps the car, the 34 m track and the
+  /// camera zoom of the original F1 game in the same proportion.
+  static const double pxPerMetre = 4;
 
-  // Outer edge of the asphalt, in tiles (right/bottom exclusive).
-  static const _outer =
-      (left: 14.0, top: 14.0, right: 94.0, bottom: 66.0, r: 18.0);
-  // Infield (non-asphalt area inside the ring).
-  static const _inner =
-      (left: 24.0, top: 24.0, right: 84.0, bottom: 56.0, r: 8.0);
+  /// Tile size of the (flat, grass-only) Bonfire map. 64 px = 16 m.
+  static const double tileSize = 64;
 
-  /// Column of the start/finish line.
-  static const int startColumn = 54;
+  static const double trackWidth = 34 * pxPerMetre;
+  static const double halfWidth = trackWidth / 2;
 
-  /// Width of the kerb band, in tiles.
-  ///
-  /// The band sits on the infield side of the asphalt, at the inside of the
-  /// four corners. 1.5 tiles = 48 px = three 16 px checker blocks, which reads
-  /// as a kerb instead of the wide 64 px ribbon the circuit used to have.
-  static const double kerbWidth = 1.5;
+  /// White edge line, painted inside the asphalt.
+  static const double lineWidth = 1.2 * pxPerMetre;
 
-  late final List<List<TrackCell>> _cells;
+  /// Red/white kerb band just outside the asphalt.
+  static const double kerbWidth = 3.6 * pxPerMetre;
+
+  /// Grass run-off between the kerb and the barrier.
+  static const double runOff = 6 * pxPerMetre;
+
+  /// Barrier width and the centre of the barrier ring.
+  static const double wallWidth = 1.5 * pxPerMetre;
+  static const double wallOffset =
+      halfWidth + kerbWidth + runOff + wallWidth / 2;
+
+  /// Everything beyond this distance is blocked for the car.
+  static const double drivableEdge = halfWidth + kerbWidth + runOff;
+
+  /// Spacing of the centreline samples (1.5 m).
+  static const double sampleStep = 1.5 * pxPerMetre;
+
+  /// Margin around the circuit, in metres.
+  static const double _pad = 40;
+
+  late final int cols;
+  late final int rows;
+
+  /// Extent of the tile map, in pixels.
+  late final double worldWidth;
+  late final double worldHeight;
+
+  /// Closed centreline, uniformly sampled every [sampleStep] pixels.
+  late final List<Vector2> centreline;
+
+  /// Cumulative arc length: `_cumulative[i]` is the distance to point `i`,
+  /// and `_cumulative.last` is the whole lap.
+  late final List<double> _cumulative;
+
+  late final double length;
+
+  late final List<Vector2> _control;
+  late final Vector2 _startPoint;
+  late final double _startS;
+  late final Path _path;
+
+  /// Uniform grid of centreline segments, so a distance query only touches the
+  /// segments that can possibly be near the point. Without it every
+  /// `cellAt`/`distanceToWall` call would walk all ~2,900 samples, and `Scenery`
+  /// makes thousands of those while placing props.
+  static const double _indexCell = 128;
+
+  /// Queries are answered accurately up to this distance; past it the point is
+  /// just "scenery, far away". 420 px = 105 m covers the prop-placement bands.
+  static const double _indexReach = 420;
+
+  late final int _indexCols;
+  late final int _indexRows;
+  late final List<List<int>> _index;
 
   Vector2 get mapSize => Vector2(cols * tileSize, rows * tileSize);
 
-  double get startLineX => startColumn * tileSize;
+  /// Where the car is placed at the start of a session.
+  Vector2 get startPosition => pointAt(_startS);
 
-  /// Bounds of the outer asphalt edge, in tiles.
-  static ({double left, double top, double right, double bottom, double r})
-      get outerBounds => _outer;
-
-  /// Bounds of the infield edge, in tiles.
-  static ({double left, double top, double right, double bottom, double r})
-      get innerBounds => _inner;
-
-  /// Middle of the map, used to tell the two straights apart.
-  double get midY => rows * tileSize / 2;
-
-  Vector2 get startPosition => Vector2(45 * tileSize, 61 * tileSize);
-
-  static bool _inRRect(
-    ({double left, double top, double right, double bottom, double r}) s,
-    double x,
-    double y, {
-    double grow = 0,
-  }) {
-    final left = s.left - grow;
-    final top = s.top - grow;
-    final right = s.right + grow;
-    final bottom = s.bottom + grow;
-    final r = math.max(0.0, s.r + grow);
-    if (x < left || x >= right || y < top || y >= bottom) return false;
-    final cx = x < left + r ? left + r : (x > right - r ? right - r : x);
-    final cy = y < top + r ? top + r : (y > bottom - r ? bottom - r : y);
-    final dx = x - cx;
-    final dy = y - cy;
-    return dx * dx + dy * dy <= r * r;
+  /// Heading (radians) pointing down the pit straight.
+  double get startHeading {
+    final t = tangentAtS(_startS);
+    return math.atan2(t.y, t.x);
   }
 
-  /// Centres of the four infield corner arcs, with the direction that points
-  /// into each corner's quadrant.
-  static const List<({double cx, double cy, double sx, double sy})>
-      _kerbCorners = [
-    (cx: 32.0, cy: 32.0, sx: -1.0, sy: -1.0), // top-left
-    (cx: 76.0, cy: 32.0, sx: 1.0, sy: -1.0), // top-right
-    (cx: 32.0, cy: 48.0, sx: -1.0, sy: 1.0), // bottom-left
-    (cx: 76.0, cy: 48.0, sx: 1.0, sy: 1.0), // bottom-right
-  ];
+  /// Arc length of the start/finish line.
+  double get startS => _startS;
 
-  /// Whether ([x], [y]) is inside the kerb band.
-  ///
-  /// A kerb is painted only at the inside of a corner, never along the
-  /// straights: the point must be inside the infield, within [kerbWidth] of
-  /// its edge, and inside one of the four corner quadrants.
-  static bool _inKerbZone(double x, double y) {
-    if (!_inRRect(_inner, x, y)) return false;
-    if (_inRRect(_inner, x, y, grow: -kerbWidth)) return false;
+  /// Cache-friendly copy of the circuit outline, in world pixels.
+  Path get centrePath => _path;
 
-    for (final corner in _kerbCorners) {
-      final u = (x - corner.cx) * corner.sx;
-      final v = (y - corner.cy) * corner.sy;
-      if (u < 0 || v < 0) continue;
-      // The band is already guaranteed by the two rounded-rect tests above;
-      // the quadrant test removes the parts that run along the straights.
-      if (u * u + v * v <= _inner.r * _inner.r) return true;
+  /// Distance from [p] to the centreline, plus the arc length of the nearest
+  /// point and that point itself.
+  ({double distance, double s, double x, double y}) nearest(Vector2 p) {
+    final points = centreline;
+    final n = points.length;
+    var best = double.infinity;
+    var bestS = 0.0;
+    var bestX = 0.0;
+    var bestY = 0.0;
+
+    for (final i in _candidatesAt(p.x, p.y)) {
+      final a = points[i];
+      final b = points[(i + 1) % n];
+      final abx = b.x - a.x;
+      final aby = b.y - a.y;
+      final l2 = abx * abx + aby * aby;
+
+      var t = l2 <= 0 ? 0.0 : ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2;
+      if (t < 0) {
+        t = 0;
+      } else if (t > 1) {
+        t = 1;
+      }
+
+      final qx = a.x + abx * t;
+      final qy = a.y + aby * t;
+      final dx = p.x - qx;
+      final dy = p.y - qy;
+      final d2 = dx * dx + dy * dy;
+      if (d2 < best) {
+        best = d2;
+        bestS = _cumulative[i] + math.sqrt(l2) * t;
+        bestX = qx;
+        bestY = qy;
+      }
     }
-    return false;
+
+    return (
+      distance: math.sqrt(best),
+      s: bestS,
+      x: bestX,
+      y: bestY,
+    );
   }
 
-  /// Whether cell ([c], [r]) lies entirely inside one of the four corner
-  /// quadrants.
-  ///
-  /// The asphalt/grass edge of the outer corners is curved there, so tiles
-  /// straddling it have to be rasterised per pixel as well. On the straights
-  /// the same edge falls on cell boundaries, so the plain tiles are already
-  /// crisp.
-  static bool isCornerCell(int c, int r) {
-    for (final corner in _kerbCorners) {
-      final x0 = (c - corner.cx) * corner.sx;
-      final x1 = (c + 1 - corner.cx) * corner.sx;
-      final y0 = (r - corner.cy) * corner.sy;
-      final y1 = (r + 1 - corner.cy) * corner.sy;
-      if (x0 >= 0 && x1 >= 0 && y0 >= 0 && y1 >= 0) return true;
+  List<int> _candidatesAt(double x, double y) {
+    final c = (x / _indexCell).floor();
+    final r = (y / _indexCell).floor();
+    if (c < 0 || c >= _indexCols || r < 0 || r >= _indexRows) {
+      return const <int>[];
     }
-    return false;
+    return _index[r * _indexCols + c];
   }
 
-  TrackCell _classify(double x, double y) {
-    bool outer(double grow) => _inRRect(_outer, x, y, grow: grow);
-    bool inner(double grow) => _inRRect(_inner, x, y, grow: grow);
+  void _buildIndex() {
+    _indexCols = (worldWidth / _indexCell).ceil() + 1;
+    _indexRows = (worldHeight / _indexCell).ceil() + 1;
+    _index = List.generate(_indexCols * _indexRows, (_) => <int>[]);
 
-    if (outer(0) && !inner(0)) return TrackCell.asphalt;
+    final points = centreline;
+    final n = points.length;
+    final maxC = _indexCols - 1;
+    final maxR = _indexRows - 1;
 
-    if (inner(0)) {
-      if (_inKerbZone(x, y)) return TrackCell.kerb;
-      if (!inner(-6)) return TrackCell.grass;
-      if (!inner(-8)) return TrackCell.wall;
-      return TrackCell.scenery;
+    for (var i = 0; i < n; i++) {
+      final a = points[i];
+      final b = points[(i + 1) % n];
+      final c0 = ((math.min(a.x, b.x) - _indexReach) / _indexCell)
+          .floor()
+          .clamp(0, maxC)
+          .toInt();
+      final c1 = ((math.max(a.x, b.x) + _indexReach) / _indexCell)
+          .floor()
+          .clamp(0, maxC)
+          .toInt();
+      final r0 = ((math.min(a.y, b.y) - _indexReach) / _indexCell)
+          .floor()
+          .clamp(0, maxR)
+          .toInt();
+      final r1 = ((math.max(a.y, b.y) + _indexReach) / _indexCell)
+          .floor()
+          .clamp(0, maxR)
+          .toInt();
+
+      for (var r = r0; r <= r1; r++) {
+        for (var c = c0; c <= c1; c++) {
+          _index[r * _indexCols + c].add(i);
+        }
+      }
     }
+  }
 
-    if (outer(6)) return TrackCell.grass;
-    if (outer(8)) return TrackCell.wall;
+  /// What the ground is at [p].
+  TrackCell cellAt(Vector2 p) {
+    final d = nearest(p).distance;
+    if (d <= halfWidth) return TrackCell.asphalt;
+    if (d <= halfWidth + kerbWidth) return TrackCell.kerb;
+    if (d <= drivableEdge) return TrackCell.grass;
+    if (d <= drivableEdge + wallWidth) return TrackCell.wall;
     return TrackCell.scenery;
   }
 
-  TrackCell cellAt(Vector2 p) {
-    final c = (p.x / tileSize).floor().clamp(0, cols - 1);
-    final r = (p.y / tileSize).floor().clamp(0, rows - 1);
-    return _cells[r][c];
-  }
-
-  /// Direct cell lookup by column/row, used by [TrackTileset].
-  TrackCell cellAtCell(int c, int r) => _cells[r][c];
-
-  /// Classifies an arbitrary point, given in tiles, without snapping it to a
-  /// cell centre.
-  ///
-  /// `TrackTileset` uses this to rasterise the kerb boundary at pixel
-  /// precision, which is what rounds the corners instead of leaving a
-  /// 32 px staircase.
-  TrackCell cellAtPoint(double x, double y) => _classify(x, y);
-
-  late final List<Vector2> _wallCenters = [
-    for (var r = 0; r < rows; r++)
-      for (var c = 0; c < cols; c++)
-        if (_cells[r][c] == TrackCell.wall)
-          Vector2((c + 0.5) * tileSize, (r + 0.5) * tileSize),
-  ];
-
-  /// Distance from [p] to the nearest barrier cell centre, in pixels.
-  double distanceToWall(Vector2 p) {
-    var best = double.infinity;
-    for (final w in _wallCenters) {
-      final d = w.distanceToSquared(p);
-      if (d < best) best = d;
-    }
-    return math.sqrt(best);
-  }
+  /// How far [p] is from the barrier ring, in pixels.
+  double distanceToWall(Vector2 p) => (nearest(p).distance - wallOffset).abs();
 
   /// Whether a [halfW] x [halfH] box centred on [p] only covers [cell]s.
   bool areaIs(Vector2 p, double halfW, double halfH, TrackCell cell) {
@@ -188,4 +230,298 @@ class Track {
     }
     return true;
   }
+
+  /// Clamps [p] inside the barriers, keeping [radius] clearance.
+  ///
+  /// Returns `null` when the point is already legal, so the car can skip the
+  /// allocation on every frame it stays on the road.
+  Vector2? constrain(Vector2 p, double radius) {
+    final near = nearest(p);
+    if (!near.distance.isFinite || near.distance <= 0) return null;
+    final limit = drivableEdge - radius;
+    if (near.distance <= limit) return null;
+    final scale = limit / near.distance;
+    return Vector2(
+      near.x + (p.x - near.x) * scale,
+      near.y + (p.y - near.y) * scale,
+    );
+  }
+
+  /// Lap progress in pixels, measured forward from the start/finish line.
+  double progressAt(Vector2 p) => (nearest(p).s - _startS) % length;
+
+  /// Point at arc length [s] (0 = start/finish).
+  Vector2 pointAt(double s) {
+    final points = centreline;
+    final n = points.length;
+    final d = s % length;
+    final i = _segmentAt(d);
+    final segLength = _cumulative[i + 1] - _cumulative[i];
+    final t = segLength <= 0 ? 0.0 : (d - _cumulative[i]) / segLength;
+    final a = points[i];
+    final b = points[(i + 1) % n];
+    return Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+  }
+
+  /// Unit tangent at arc length [s].
+  Vector2 tangentAtS(double s) {
+    final points = centreline;
+    final n = points.length;
+    final i = _segmentAt(s % length);
+    final a = points[i];
+    final b = points[(i + 1) % n];
+    final dx = b.x - a.x;
+    final dy = b.y - a.y;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len <= 0) return Vector2(1, 0);
+    return Vector2(dx / len, dy / len);
+  }
+
+  /// The centreline pushed [lateral] pixels to its left normal, as a closed
+  /// [Path]. Negative values push to the other side.
+  Path offsetPath(double lateral) {
+    final points = centreline;
+    final n = points.length;
+    final offset = <Vector2>[];
+    for (var i = 0; i < n; i++) {
+      final t = _tangent(i);
+      offset.add(Vector2(
+        points[i].x - t.y * lateral,
+        points[i].y + t.x * lateral,
+      ));
+    }
+    return _buildPath(offset);
+  }
+
+  /// Same ring as [offsetPath], but as points, for block-by-block kerb art.
+  List<Vector2> offsetPoints(double lateral) {
+    final points = centreline;
+    final n = points.length;
+    final out = <Vector2>[];
+    for (var i = 0; i < n; i++) {
+      final t = _tangent(i);
+      out.add(Vector2(
+        points[i].x - t.y * lateral,
+        points[i].y + t.x * lateral,
+      ));
+    }
+    return out;
+  }
+
+  int _segmentAt(double distance) {
+    var lo = 0;
+    var hi = centreline.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_cumulative[mid] <= distance) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return (lo - 1).clamp(0, centreline.length - 1);
+  }
+
+  Vector2 _tangent(int index) {
+    final n = centreline.length;
+    final a = centreline[(index - 1 + n) % n];
+    final b = centreline[(index + 1) % n];
+    final dx = b.x - a.x;
+    final dy = b.y - a.y;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (len <= 0) return Vector2(1, 0);
+    return Vector2(dx / len, dy / len);
+  }
+
+  void _resolveRoute() {
+    // The trace has +y pointing down (photo rows); the game's +y is down too,
+    // so the flip only exists to keep the layout matching the photo when seen
+    // from above. `_route` below is already in the game's orientation.
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = -double.infinity;
+    var maxY = -double.infinity;
+    for (final (x, y) in _route) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+
+    final originX = minX - _pad;
+    final originY = minY - _pad;
+    worldWidth = (maxX - minX + 2 * _pad) * pxPerMetre;
+    worldHeight = (maxY - minY + 2 * _pad) * pxPerMetre;
+
+    _control = [
+      for (final (x, y) in _route)
+        Vector2((x - originX) * pxPerMetre, (y - originY) * pxPerMetre),
+    ];
+
+    // Mid straight: where the car starts and where the start/finish line is.
+    final (sx, sy) = _route[5];
+    _startPoint = Vector2(
+      (sx - originX) * pxPerMetre,
+      (sy - originY) * pxPerMetre,
+    );
+  }
+
+  void _buildCentreline() {
+    // Chaikin corner cutting rounds the traced polygon without overshooting:
+    // the old Catmull-Rom spline produced 1.8 m cusps on the unevenly spaced
+    // trace, which a 34 m wide ribbon turns into blobs. Three passes give ~568
+    // control points; resampling then makes every offset and arc length cheap
+    // and uniform.
+    final rounded = _chaikin(_control, 3);
+    centreline = _resample(rounded);
+
+    final points = centreline;
+    final n = points.length;
+    _cumulative = List<double>.filled(n + 1, 0);
+    for (var i = 0; i < n; i++) {
+      _cumulative[i + 1] =
+          _cumulative[i] + points[i].distanceTo(points[(i + 1) % n]);
+    }
+    length = _cumulative[n];
+  }
+
+  static List<Vector2> _chaikin(List<Vector2> source, int iterations) {
+    var points = source;
+    for (var it = 0; it < iterations; it++) {
+      final next = <Vector2>[];
+      for (var i = 0; i < points.length; i++) {
+        final a = points[i];
+        final b = points[(i + 1) % points.length];
+        next.add(Vector2(
+          a.x * 0.75 + b.x * 0.25,
+          a.y * 0.75 + b.y * 0.25,
+        ));
+        next.add(Vector2(
+          a.x * 0.25 + b.x * 0.75,
+          a.y * 0.25 + b.y * 0.75,
+        ));
+      }
+      points = next;
+    }
+    return points;
+  }
+
+  static List<Vector2> _resample(List<Vector2> source) {
+    final out = <Vector2>[];
+    var need = sampleStep;
+
+    for (var i = 0; i < source.length; i++) {
+      final a = source[i];
+      final b = source[(i + 1) % source.length];
+      final segLength = a.distanceTo(b);
+      if (segLength < 1e-6) continue;
+
+      var covered = 0.0;
+      while (segLength - covered >= need) {
+        covered += need;
+        final t = covered / segLength;
+        out.add(Vector2(
+          a.x + (b.x - a.x) * t,
+          a.y + (b.y - a.y) * t,
+        ));
+        need = sampleStep;
+      }
+      need -= segLength - covered;
+    }
+
+    if (out.isEmpty) throw StateError('Track route produced no samples');
+    return out;
+  }
+
+  static Path _buildPath(List<Vector2> points) {
+    final path = Path()..moveTo(points.first.x, points.first.y);
+    for (var i = 1; i < points.length; i++) {
+      path.lineTo(points[i].x, points[i].y);
+    }
+    return path..close();
+  }
+
+  /// The circuit centreline, clockwise from the Junção.
+  ///
+  /// Traced from an aerial photo of the Autódromo José Carlos Pace: the long
+  /// pit straight runs bottom-right to top-left, the Senna S sits at the top
+  /// left, the Sol curve closes the top, and the Mergulho/Junção pair ends the
+  /// lap. Coordinates are world metres with +y down (the photo's orientation).
+  static const List<(double, double)> _route = [
+    (8.6, 478.6),
+    (-20.0, 477.1),
+    (-47.1, 465.7),
+    (-81.4, 438.6),
+    (-101.4, 415.7),
+    // Mid straight: where the car starts and the start/finish line sits.
+    (-258.0, 186.0),
+    (-414.3, -42.9),
+    (-440.0, -90.0),
+    (-455.7, -145.7),
+    (-435.7, -360.0),
+    (-432.9, -374.3),
+    (-415.7, -400.0),
+    (-368.6, -440.0),
+    (-205.7, -524.3),
+    (-164.3, -540.0),
+    (-127.1, -545.7),
+    (-92.9, -542.9),
+    (-65.7, -532.9),
+    (-47.1, -508.6),
+    (-50.0, -484.3),
+    (-87.1, -395.7),
+    (-111.4, -362.9),
+    (-144.3, -345.7),
+    (-185.7, -335.7),
+    (-240.0, -337.1),
+    (-348.6, -377.1),
+    (-368.6, -375.7),
+    (-384.3, -362.9),
+    (-381.4, -348.6),
+    (-342.9, -302.9),
+    (-304.3, -284.3),
+    (-245.7, -265.7),
+    (-231.4, -258.6),
+    (-217.1, -240.0),
+    (-220.0, -218.6),
+    (-234.3, -204.3),
+    (-250.0, -197.1),
+    (-278.6, -194.3),
+    (-321.4, -204.3),
+    (-347.1, -204.3),
+    (-377.1, -188.6),
+    (-381.4, -171.4),
+    (-375.7, -151.4),
+    (-332.9, -77.1),
+    (-308.6, -52.9),
+    (-264.3, -40.0),
+    (-202.9, -41.4),
+    (-145.7, -58.6),
+    (-114.3, -90.0),
+    (5.7, -338.6),
+    (30.0, -368.6),
+    (54.3, -384.3),
+    (95.7, -397.1),
+    (192.9, -407.1),
+    (231.4, -404.3),
+    (245.7, -397.1),
+    (261.4, -374.3),
+    (378.6, 55.7),
+    (411.4, 201.4),
+    (410.0, 241.4),
+    (394.3, 287.1),
+    (371.4, 320.0),
+    (338.6, 347.1),
+    (281.4, 372.9),
+    (230.0, 382.9),
+    (195.7, 382.9),
+    (131.4, 368.6),
+    (100.0, 368.6),
+    (75.7, 385.7),
+    (40.0, 458.6),
+    (27.1, 471.4),
+    // The trace ends within 1.4 m of where it started; the closing segment is
+    // implicit, so a duplicate vertex would only add a zero-length knot at the
+    // start/finish line.
+  ];
 }

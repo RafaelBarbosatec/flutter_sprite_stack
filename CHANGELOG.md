@@ -9,12 +9,6 @@
 
 ### Added
 
-- **`SpriteStackSceneObject.footprintYawFit`** (default `true`). World-aligned
-  props have their sprite yaw nudged by up to ~20° so the drawn parallelogram
-  fits the projected footprint — what keeps small props glued to the ground away
-  from the centre of the frame. On a large structure that nudge reads as the
-  whole building swinging as it leaves the frame; `footprintYawFit: false` uses
-  `yaw` exactly as given.
 - **Perspective ground texture.** `SpriteStackGround.textureMode:
   SpriteStackGroundTextureMode.perspective` draws the whole floor as **one
   textured mesh** built from the ground plane's projection, so the texels land

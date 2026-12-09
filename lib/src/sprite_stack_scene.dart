@@ -188,7 +188,6 @@ class SpriteStackSceneObject {
     this.position = SpriteStackPoint.zero,
     this.yaw = 0,
     this.billboard = false,
-    this.footprintYawFit = true,
     this.scale = 1,
     this.spacing = 1,
     this.frame = 0,
@@ -230,21 +229,6 @@ class SpriteStackSceneObject {
   /// not rotate the prop. The default `false` keeps the prop aligned with the
   /// projected ground plane, which is what most scenery should use.
   bool billboard;
-
-  /// Whether the scene may nudge [yaw] by up to ~20° so the sprite matches the
-  /// projected footprint of its own collider.
-  ///
-  /// On by default: away from the centre of the frame a perspective ground
-  /// plane does not keep its lines parallel, so the projected footprint turns
-  /// towards its vanishing point. Solving the least-squares fit of the drawn
-  /// parallelogram against that quad is what keeps small props glued to the
-  /// ground as a follow camera sweeps past them.
-  ///
-  /// Turn it off for **large structures** — grandstands, long buildings, walls.
-  /// A prop that spans a big angle of the view gets a bigger correction, and a
-  /// few degrees of rotation read as the whole building swinging as it leaves
-  /// the frame. With `false`, `yaw` is used exactly as given.
-  bool footprintYawFit;
 
   double scale;
   double spacing;
@@ -1021,7 +1005,7 @@ class SpriteStackScene {
           ? (alongX * acrossY - alongY * acrossX).abs() /
               math.sqrt(alongLengthSquared * acrossLengthSquared)
           : 0.0;
-      if (object.footprintYawFit && opening > 0.02) {
+      if (opening > 0.02) {
         final squashSquared = squash * squash;
         // `J(theta) = k1 cos^2 + k2 sin^2 + k3 cos sin` is the squared
         // cross-product residual of the two drawn edges against the projected
@@ -1819,7 +1803,6 @@ class SpriteStackScene {
         object.position.z,
         object.yaw,
         object.billboard,
-        object.footprintYawFit,
         object.scale,
         object.spacing,
         object.frame,

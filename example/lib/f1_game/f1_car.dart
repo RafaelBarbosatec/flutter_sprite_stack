@@ -59,8 +59,8 @@ class F1Car extends Player with WithCollision {
   final math.Random _random = math.Random();
   double _smokeClock = 0;
 
-  bool _checkpoint = false;
-  double? _lastX;
+  /// Lap progress (pixels from the start/finish line) on the previous frame.
+  double? _progress;
 
   @override
   Future<void> onLoad() async {
@@ -192,8 +192,9 @@ class F1Car extends Player with WithCollision {
     throttle = throttle.clamp(-1.0, 1.0);
     steer = steer.clamp(-1.0, 1.0);
 
-    final onGrass = track.cellAt(center) == TrackCell.grass;
-    final topSpeed = onGrass ? _maxGrassSpeed : _maxSpeed;
+    // Kerb, run-off and grass all scrub speed; only full asphalt is fast.
+    final offTrack = track.cellAt(center) != TrackCell.asphalt;
+    final topSpeed = offTrack ? _maxGrassSpeed : _maxSpeed;
 
     if (throttle > 0) {
       _speed += _acceleration * dt * (_speed < 0 ? 3 : 1);
@@ -201,7 +202,7 @@ class F1Car extends Player with WithCollision {
       _speed -= (_speed > 5 ? _brake : _acceleration * 0.6) * dt;
     } else {
       // Coasting drag.
-      _speed -= _speed * (onGrass ? 2.5 : 0.45) * dt;
+      _speed -= _speed * (offTrack ? 2.5 : 0.45) * dt;
     }
     if (handbrake) {
       _speed -= _speed.sign * math.min(_speed.abs(), _brake * dt);
@@ -222,29 +223,36 @@ class F1Car extends Player with WithCollision {
     } else {
       moveByAngle(_speed >= 0 ? _heading : _heading + math.pi,
           speed: _speed.abs());
+
+      // The barriers are analytic: the tile map is flat grass, so Bonfire has
+      // nothing to collide against out there. Clamping the centre instead of
+      // using tile collision keeps the barrier smooth on corners instead of
+      // following a 64 px staircase.
+      final fixed = track.constrain(center, _bodySize / 2);
+      if (fixed != null) {
+        position = fixed - Vector2.all(_bodySize / 2);
+        _speed *= 0.6;
+      }
     }
   }
 
   void _trackRace(double dt) {
-    race.tick(dt, _speed.abs() * 0.6);
+    race.tick(dt, _speed.abs() / Track.pxPerMetre * 3.6);
     if (!race.started && _speed.abs() > 10) {
       // Timer starts on the first throttle press.
       race.startRace();
     }
 
-    final c = center;
-    final lineX = track.startLineX;
-    final lastX = _lastX;
-    _lastX = c.x;
-    if (lastX == null) return;
+    final progress = track.progressAt(center);
+    final previous = _progress;
+    _progress = progress;
+    if (previous == null) return;
 
-    final onTopHalf = c.y < track.midY;
-    // The car runs clockwise-backwards: bottom straight left→right,
-    // top straight right→left.
-    if (onTopHalf && lastX > lineX && c.x <= lineX) {
-      _checkpoint = true;
-    } else if (!onTopHalf && lastX < lineX && c.x >= lineX && _checkpoint) {
-      _checkpoint = false;
+    // The lap ticks when progress wraps past the start/finish line. Crossing it
+    // the other way (0.1 -> 0.9) does not match, so driving backwards never
+    // scores a lap.
+    final lap = track.length;
+    if (previous > lap * 0.75 && progress < lap * 0.25) {
       if (race.started) race.completeLap();
     }
   }

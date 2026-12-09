@@ -10,7 +10,6 @@ import 'bounds_screen.dart';
 import 'f1_game/f1_game_screen.dart';
 import 'flight_screen.dart';
 import 'helicopter_screen.dart';
-import 'interlagos_screen.dart';
 import 'orbit_scene_screen.dart';
 import 'stack_metrics.dart';
 import 'tap_screen.dart';
@@ -271,15 +270,6 @@ class _DemoScreenState extends State<DemoScreen>
             icon: const Icon(Icons.airplanemode_active),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const HelicopterScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Interlagos (perspective ground)',
-            icon: const Icon(Icons.sports_motorsports),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const InterlagosScreen(),
-              ),
             ),
           ),
           IconButton(

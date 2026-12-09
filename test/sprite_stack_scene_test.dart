@@ -237,41 +237,6 @@ void main() {
       stack.dispose();
     });
 
-    test('footprintYawFit: false keeps the yaw exactly on the ray', () async {
-      final stack = await _solidStack(0xFFFF0000);
-      final scene = SpriteStackScene(
-        camera: SpriteStackCamera.orbit(yaw: 0.2, pitch: 0.6, distance: 120),
-      );
-      // Well off the optical axis, where the projected footprint has turned
-      // towards its vanishing point and the fit is at its busiest.
-      const position = SpriteStackPoint(90, 40, 0);
-      final toCamera = scene.camera.eye - position;
-      final rayYaw = math.atan2(-toCamera.x, toCamera.y);
-      double wrapped(double a) => a - math.pi * (a / math.pi).roundToDouble();
-
-      final fitted = scene.projectObject(
-        SpriteStackSceneObject(stack: stack, position: position, yaw: 0),
-        const ui.Size(320, 240),
-      )!;
-      final exact = scene.projectObject(
-        SpriteStackSceneObject(
-          stack: stack,
-          position: position,
-          yaw: 0,
-          footprintYawFit: false,
-        ),
-        const ui.Size(320, 240),
-      )!;
-
-      // On by default the sprite is nudged off the ray...
-      expect(wrapped(fitted.yaw - rayYaw).abs(), greaterThan(0.05));
-      // ...and opting out uses the ray verbatim, so a large structure keeps
-      // its facing instead of swinging as it leaves the frame.
-      expect(exact.yaw, closeTo(rayYaw, 1e-9));
-
-      stack.dispose();
-    });
-
     test('a prop at the orbit target faces away from a camera behind it',
         () async {
       final stack = await _solidStack(0xFFFF0000);

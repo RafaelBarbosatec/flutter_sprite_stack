@@ -93,25 +93,11 @@ World-aligned is the safe default: it keeps props consistent with the painted
 ground cells, which are themselves projected. A prop that must not spin on
 screen — a billboard in the classic 2.5D sense — opts in with `billboard: true`.
 
-Away from the centre of the frame the projected footprint turns towards its
-vanishing point, so the scene nudges a world-aligned sprite's yaw by up to ~20°
-to fit it (`footprintYawFit`, on by default). That is what keeps a small prop
-glued to the ground as a follow camera sweeps past. On a **large structure** the
-same correction reads as the whole building swinging when it leaves the frame,
-so turn it off there and the given `yaw` is used exactly:
-
 ```dart
 SpriteStackSceneObject(
   stack: house,
   position: const SpriteStackPoint(-230, -40, 0),
   yaw: 0.5,              // world rotation (default: billboard false)
-);
-
-SpriteStackSceneObject(
-  stack: grandstand,     // 24 m long: the fit would be visible
-  position: const SpriteStackPoint(-230, 40, 0),
-  yaw: 0.5,
-  footprintYawFit: false,
 );
 
 SpriteStackSceneObject(
