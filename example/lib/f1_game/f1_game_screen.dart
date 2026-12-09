@@ -95,9 +95,14 @@ class _F1GameScreenState extends State<F1GameScreen> {
       ],
       cameraConfig: CameraConfig(
         // Phones have a much narrower field of view than a desktop window, so
-        // the same zoom feels claustrophobic: pull back a little there.
-        zoom: _isTouch ? 1.55 : 2,
-        speed: 8,
+        // the same zoom feels claustrophobic: pull back there.
+        zoom: _isTouch ? 1.35 : 2,
+        // `speed` is how hard the follow lerps towards the car each second.
+        // The default dead zone (16 px) plus a soft follow used to leave the
+        // car ~76 world px ahead of the camera at top speed, which on a phone
+        // put it near the bottom edge. This keeps it within a few dozen pixels
+        // of the centre, so there is always road visible ahead.
+        speed: _isTouch ? 24 : 14,
         moveOnlyMapArea: true,
       ),
       onReady: (_) => _oLoaded(),
