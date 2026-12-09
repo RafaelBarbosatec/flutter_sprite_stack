@@ -89,50 +89,143 @@ class TrackGround extends GameComponent {
     return recorder.endRecording();
   }
 
-  /// Red/white blocks along both edges, alternating every 9 m.
+  /// Red/white kerbs, only where the track actually corners.
   ///
-  /// All blocks of one colour go into a single [Path]: the picture is replayed
-  /// every frame, and ~1000 individual draw calls would undo the point of
-  /// replacing the sprite-stack grandstands.
+  /// Kerbs are not an edge treatment for the whole lap: a real circuit puts them
+  /// on the **inside** of a corner (entry through apex) and on the **outside**
+  /// of the exit. The local radius decides whether a 9 m block is painted at
+  /// all; the turn direction decides which side is the inside.
   void _paintKerbs(Canvas canvas) {
     final n = track.centreline.length;
-    if (n == 0) return;
+    if (n < 2) return;
 
-    const blockMetres = 9.0;
-    final step = math.max(
-        1, (blockMetres * Track.pxPerMetre / Track.sampleStep).round());
+    final step =
+        math.max(1, (9.0 * Track.pxPerMetre / Track.sampleStep).round());
+    final blocks = n ~/ step;
+    if (blocks < 2) return;
+
+    // Tightest radius inside each 9 m block, in metres.
+    final tightest = List<double>.filled(blocks, double.infinity);
+    final corner = List<bool>.filled(blocks, false);
+    for (var b = 0; b < blocks; b++) {
+      var r = double.infinity;
+      for (var k = 0; k < step; k++) {
+        final value = track.radiusAt(b * step + k);
+        if (value < r) r = value;
+      }
+      tightest[b] = r;
+      corner[b] = r < Track.kerbRadius;
+    }
+
+    _closeGaps(corner, 2);
+    final runs = _runs(corner, minLength: 2);
+
+    final rings = <int, (List<Vector2>, List<Vector2>)>{
+      1: (
+        track.offsetPoints(Track.halfWidth),
+        track.offsetPoints(Track.halfWidth + Track.kerbWidth),
+      ),
+      -1: (
+        track.offsetPoints(-Track.halfWidth),
+        track.offsetPoints(-(Track.halfWidth + Track.kerbWidth)),
+      ),
+    };
 
     final red = Path();
     final white = Path();
 
-    final rings = [
-      (
-        track.offsetPoints(Track.halfWidth),
-        track.offsetPoints(Track.halfWidth + Track.kerbWidth),
-      ),
-      (
-        track.offsetPoints(-Track.halfWidth),
-        track.offsetPoints(-(Track.halfWidth + Track.kerbWidth)),
-      ),
-    ];
+    void paintBlock(int block, int side) {
+      final ring = rings[side]!;
+      final index = block % blocks;
+      final i = index * step;
+      final j = ((index + 1) % blocks) * step;
+      final quad = Path()
+        ..moveTo(ring.$1[i].x, ring.$1[i].y)
+        ..lineTo(ring.$1[j].x, ring.$1[j].y)
+        ..lineTo(ring.$2[j].x, ring.$2[j].y)
+        ..lineTo(ring.$2[i].x, ring.$2[i].y)
+        ..close();
+      (index.isEven ? red : white).addPath(quad, Offset.zero);
+    }
 
-    for (final (inner, outer) in rings) {
-      var isRed = true;
-      for (var i = 0; i < n; i += step) {
-        final j = (i + step) % n;
-        final quad = Path()
-          ..moveTo(inner[i].x, inner[i].y)
-          ..lineTo(inner[j].x, inner[j].y)
-          ..lineTo(outer[j].x, outer[j].y)
-          ..lineTo(outer[i].x, outer[i].y)
-          ..close();
-        (isRed ? red : white).addPath(quad, Offset.zero);
-        isRed = !isRed;
+    for (final (start, end) in runs) {
+      // The tightest block is the apex: it sets the side the corner turns to.
+      var apex = start;
+      for (var b = start; b <= end; b++) {
+        if (tightest[b % blocks] < tightest[apex % blocks]) apex = b;
+      }
+
+      final inside = track.turnAt((apex % blocks) * step) >= 0 ? 1 : -1;
+      final outside = -inside;
+
+      // Inside kerb: one block before the entry, through the apex, one past.
+      for (var b = start - 1; b <= end + 1; b++) {
+        paintBlock(b, inside);
+      }
+      // Outside kerb: the exit kerb, from the apex out.
+      for (var b = apex; b <= end + 3; b++) {
+        paintBlock(b, outside);
       }
     }
 
     canvas.drawPath(red, Paint()..color = _kerbRed);
     canvas.drawPath(white, Paint()..color = _kerbWhite);
+  }
+
+  /// Bridges one- and two-block holes inside a corner, so a noisy radius trace
+  /// does not turn one corner into three kerb patches.
+  static void _closeGaps(List<bool> mask, int maxGap) {
+    final n = mask.length;
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (var i = 0; i < n; i++) {
+        if (mask[i]) continue;
+
+        var before = false;
+        for (var k = 1; k <= maxGap && !before; k++) {
+          before = mask[(i - k + n) % n];
+        }
+        var after = false;
+        for (var k = 1; k <= maxGap && !after; k++) {
+          after = mask[(i + k) % n];
+        }
+        if (before && after) {
+          mask[i] = true;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  /// Contiguous runs of `true`, in blocks. A run that crosses the start/finish
+  /// line is returned with a negative start so callers can keep stepping
+  /// through it (block indices are taken modulo the lap).
+  static List<(int, int)> _runs(List<bool> mask, {required int minLength}) {
+    final n = mask.length;
+    final runs = <(int, int)>[];
+
+    var i = 0;
+    while (i < n) {
+      if (!mask[i]) {
+        i++;
+        continue;
+      }
+      var end = i;
+      while (end + 1 < n && mask[end + 1]) {
+        end++;
+      }
+      if (end - i + 1 >= minLength) runs.add((i, end));
+      i = end + 1;
+    }
+
+    if (runs.length > 1 && runs.first.$1 == 0 && runs.last.$2 == n - 1) {
+      final (_, firstEnd) = runs.removeAt(0);
+      final (lastStart, _) = runs.removeLast();
+      runs.insert(0, (lastStart - n, firstEnd));
+    }
+
+    return runs;
   }
 
   /// Chequered start/finish line across the pit straight.

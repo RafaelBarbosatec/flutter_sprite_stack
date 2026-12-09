@@ -21,6 +21,7 @@ class Track {
   Track() {
     _resolveRoute();
     _buildCentreline();
+    _buildCurvature();
     _buildIndex();
     _path = _buildPath(centreline);
     _startS = nearest(_startPoint).s;
@@ -58,6 +59,10 @@ class Track {
   /// Spacing of the centreline samples (1.5 m).
   static const double sampleStep = 1.5 * pxPerMetre;
 
+  /// Corners tighter than this (in metres) get kerbs. Straights and the long
+  /// sweepers do not, which is how a real circuit is kerbed.
+  static const double kerbRadius = 120;
+
   /// Margin around the circuit, in metres.
   static const double _pad = 40;
 
@@ -76,6 +81,15 @@ class Track {
   late final List<double> _cumulative;
 
   late final double length;
+
+  /// Local radius of curvature, in metres, per centreline sample. Corners are
+  /// where this drops: kerbs are only painted below [_kerbRadius].
+  late final List<double> _radius;
+
+  /// Turn direction per sample: `1` when the centre of curvature is on the
+  /// `+normal` side, `-1` otherwise. Decides which side of a corner is the
+  /// inside (and gets the apex kerb).
+  late final List<int> _turn;
 
   late final List<Vector2> _control;
   late final Vector2 _startPoint;
@@ -112,6 +126,13 @@ class Track {
 
   /// Cache-friendly copy of the circuit outline, in world pixels.
   Path get centrePath => _path;
+
+  /// Radius of curvature at sample [index], in metres (infinity on a straight).
+  double radiusAt(int index) => _radius[index % _radius.length];
+
+  /// `1` when the inside of the corner at [index] is the `+normal` side,
+  /// `-1` when it is the other one.
+  int turnAt(int index) => _turn[index % _turn.length];
 
   /// Distance from [p] to the centreline, plus the arc length of the nearest
   /// point and that point itself.
@@ -382,6 +403,30 @@ class Track {
           _cumulative[i] + points[i].distanceTo(points[(i + 1) % n]);
     }
     length = _cumulative[n];
+  }
+
+  void _buildCurvature() {
+    final points = centreline;
+    final n = points.length;
+    _radius = List<double>.filled(n, double.infinity);
+    _turn = List<int>.filled(n, 0);
+
+    // 7 samples = 10.5 m of arc on each side: long enough to measure a corner,
+    // short enough not to blend two of them into one.
+    const k = 7;
+    for (var i = 0; i < n; i++) {
+      final a = points[(i - k + n) % n];
+      final b = points[i];
+      final c = points[(i + k) % n];
+      final ab = a.distanceTo(b);
+      final bc = b.distanceTo(c);
+      final ca = c.distanceTo(a);
+      final cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      final area = cross.abs() / 2;
+      if (area < 1e-6) continue;
+      _radius[i] = ab * bc * ca / (4 * area) / pxPerMetre;
+      _turn[i] = cross >= 0 ? 1 : -1;
+    }
   }
 
   static List<Vector2> _chaikin(List<Vector2> source, int iterations) {
