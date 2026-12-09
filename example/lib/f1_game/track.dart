@@ -290,20 +290,26 @@ class Track {
     // Blend through direction changes, then relax: every smoothing pass can
     // lift a value above the fold cap, so pull it back and repeat. Three passes
     // take the sharpest step from ~15 px to ~3 px per sample.
-    _barrierPlus = _smoothed(plus, 4);
-    _barrierMinus = _smoothed(minus, 4);
+    //
+    // Keep the result in locals and publish it once: these fields are
+    // `late final`, so assigning them inside the loop throws
+    // LateInitializationError and takes the whole screen down.
+    var plusBlended = _smoothed(plus, 4);
+    var minusBlended = _smoothed(minus, 4);
     for (var pass = 0; pass < 3; pass++) {
-      _barrierPlus = _smoothed(_barrierPlus, 4, passes: 1);
-      _barrierMinus = _smoothed(_barrierMinus, 4, passes: 1);
+      plusBlended = _smoothed(plusBlended, 4, passes: 1);
+      minusBlended = _smoothed(minusBlended, 4, passes: 1);
       for (var i = 0; i < n; i++) {
         final cap = 0.85 * capRadius[i] * pxPerMetre;
         if (_turn[i] >= 0) {
-          if (_barrierPlus[i] > cap) _barrierPlus[i] = cap;
+          if (plusBlended[i] > cap) plusBlended[i] = cap;
         } else {
-          if (_barrierMinus[i] > cap) _barrierMinus[i] = cap;
+          if (minusBlended[i] > cap) minusBlended[i] = cap;
         }
       }
     }
+    _barrierPlus = plusBlended;
+    _barrierMinus = minusBlended;
   }
 
   /// Distance from sample [index] to the closest part of the circuit that is
