@@ -19,6 +19,7 @@ description: SpriteStack, SpriteStackPainter, SpriteStackAnimation and SpriteSta
 | `SpriteStack.defaultPitch` | `asin(0.75)` rad (~49°) |
 | `dispose()` | Releases the decoded image |
 | `SpriteStackPainter(...)` | `CustomPainter` for plain Flutter |
+| `SpriteStackWidget(stack:, scale:, spin:, ...)` | Centred, optionally spinning widget for plain Flutter |
 | `BakedSpriteStack` | A recorded frame; `draw(canvas, ground)` + `dispose()` |
 | `SpriteStackTurntable(stack, buckets:, ...)` | Lazily baked frames per yaw bucket |
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
@@ -51,6 +52,28 @@ collapses to nothing.
 | `time` | `0` | Clock fed to `motion`, in seconds |
 | `cut` | `null` | `SliceCut` hiding slices above/below a frontier |
 | `sliceStep` | `1` | Draws every `N`th cross-section (always keeping the ground and top slices); the scene derives it from distance |
+
+## Widget
+
+`SpriteStackWidget` wraps `SpriteStackPainter` with the two things every caller
+ends up writing by hand: vertical centring and an optional spin.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `stack` | required | Stack to draw. The caller owns and disposes it |
+| `scale` | `1` | Logical pixels per art pixel |
+| `spin` | `0` | Radians per second; `0` keeps it still, negative spins the other way |
+| `yaw` | `0` | Base rotation, added to the spun angle |
+| `center` | `true` | Lifts the body into the middle of the box; `false` keeps the ground slice on the bottom edge |
+| `size` | `null` | Fixed box; when omitted the widget fills its parent (and falls back to the stack footprint when unconstrained) |
+| `offset` | `Offset.zero` | Extra nudge, applied after centring |
+| `pitch`, `spacing`, `frame`, `motion`, `time`, `cut`, `outline`, `shadow`, `pixelSnap`, `roll`, `rollPivot`, `stackPaint`, `sliceStep`, `outlineColor`, `shadowColor` | painter defaults | Forwarded to `SpriteStackPainter` |
+
+Centring is based on the **rendered silhouette**: the widget draws the stack
+offscreen once, reads the alpha rows back and averages the height over six
+angles. That removes the transparent padding of the strip from the calculation
+and keeps a spinning prop from bobbing. If measuring is unavailable the slice
+box from `heightFor` is used instead, which is close enough to look right.
 
 ## Scene
 

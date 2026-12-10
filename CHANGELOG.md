@@ -9,6 +9,11 @@
 
 ### Added
 
+- **`SpriteStackWidget`.** A drop-in widget for plain Flutter. It centres the
+  stack in whatever box it is given (measuring the rendered silhouette, not the
+  slice box), can spin on its own ticker through `spin` (radians per second) and
+  forwards every render parameter. The caller keeps ownership of the stack, so
+  one stack can feed several widgets.
 - **Perspective ground texture.** `SpriteStackGround.textureMode:
   SpriteStackGroundTextureMode.perspective` draws the whole floor as **one
   textured mesh** built from the ground plane's projection, so the texels land

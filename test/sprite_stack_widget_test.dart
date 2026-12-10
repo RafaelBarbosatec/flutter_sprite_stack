@@ -1,0 +1,168 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Strip where every slice carries a white notch at a different place, so the
+/// render changes when the stack rotates (a solid block would look identical at
+/// every angle).
+Future<ui.Image> _notchedStrip({int slices = 8, int w = 10, int h = 10}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  final slab = Paint()..color = const Color(0xFF2255AA);
+  final notch = Paint()..color = const Color(0xFFFFFFFF);
+
+  for (var i = 0; i < slices; i++) {
+    canvas.drawRect(
+      Rect.fromLTWH(i * w.toDouble(), 0, w.toDouble(), h.toDouble()),
+      slab,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(i * w + (i % 8).toDouble(), 2, 2, 2),
+      notch,
+    );
+  }
+
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(slices * w, h);
+  picture.dispose();
+  return image;
+}
+
+/// Bounding box of the non-transparent pixels of a captured frame.
+Rect _opaqueBounds(Uint8List bytes, int width, int height) {
+  var minX = width;
+  var minY = height;
+  var maxX = -1;
+  var maxY = -1;
+
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      if (bytes[(y * width + x) * 4 + 3] > 8) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return Rect.fromLTRB(
+    minX.toDouble(),
+    minY.toDouble(),
+    maxX.toDouble(),
+    maxY.toDouble(),
+  );
+}
+
+Future<Uint8List> _capture(WidgetTester tester, GlobalKey key) async {
+  final boundary =
+      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await tester.runAsync(() => boundary.toImage());
+  final data = await tester.runAsync(
+    () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+  );
+  return data!.buffer.asUint8List();
+}
+
+Widget _host(GlobalKey key, Widget child) {
+  return MaterialApp(
+    home: Center(
+      child: RepaintBoundary(
+        key: key,
+        child: SizedBox(width: 200, height: 200, child: child),
+      ),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('centres the body in its box', (tester) async {
+    final image = await tester.runAsync(() => _notchedStrip());
+    final stack = SpriteStack.fromImage(image!, sliceCount: 8);
+    addTearDown(stack.dispose);
+
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      _host(
+        key,
+        SpriteStackWidget(stack: stack, scale: 4, shadow: false),
+      ),
+    );
+    await tester.pump();
+    // Give the silhouette measurement (a real `toImage`) a chance to land.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+
+    final bounds = _opaqueBounds(await _capture(tester, key), 200, 200);
+    expect(bounds.isEmpty, isFalse, reason: 'nothing was painted');
+    expect(bounds.center.dy, closeTo(100, 8));
+    expect(bounds.center.dx, closeTo(100, 8));
+  });
+
+  testWidgets('spin rotates the stack, and zero spin keeps it still',
+      (tester) async {
+    final image = await tester.runAsync(() => _notchedStrip());
+    final stack = SpriteStack.fromImage(image!, sliceCount: 8);
+    addTearDown(stack.dispose);
+
+    final spinning = GlobalKey();
+    await tester.pumpWidget(
+      _host(
+        spinning,
+        SpriteStackWidget(stack: stack, scale: 4, spin: 2, shadow: false),
+      ),
+    );
+    await tester.pump();
+    final first = await _capture(tester, spinning);
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    final second = await _capture(tester, spinning);
+
+    expect(first, isNot(equals(second)), reason: 'the stack did not spin');
+
+    final still = GlobalKey();
+    await tester.pumpWidget(
+      _host(
+        still,
+        SpriteStackWidget(stack: stack, scale: 4, shadow: false),
+      ),
+    );
+    await tester.pump();
+    final before = await _capture(tester, still);
+    await tester.pump(const Duration(milliseconds: 400));
+    final after = await _capture(tester, still);
+
+    expect(before, equals(after), reason: 'a still stack should not change');
+  });
+
+  testWidgets('center: false keeps the natural bottom anchor', (tester) async {
+    final image = await tester.runAsync(() => _notchedStrip());
+    final stack = SpriteStack.fromImage(image!, sliceCount: 8);
+    addTearDown(stack.dispose);
+
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      _host(
+        key,
+        SpriteStackWidget(
+          stack: stack,
+          scale: 4,
+          shadow: false,
+          center: false,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final bounds = _opaqueBounds(await _capture(tester, key), 200, 200);
+    expect(bounds.bottom, closeTo(200, 2));
+  });
+}
