@@ -106,16 +106,19 @@ does change how world-aligned props are oriented — see **Fixed**.
 ### Fixed
 
 - **Props no longer spin as the camera travels past them.** A world-aligned
-  prop's sprite yaw/pitch used to come from the eye-to-prop ray. A follow
-  camera that only *moves* changes that ray continuously, so scenery rotated
-  even when the camera was not turning — a house visibly spun as the subject
-  drove past it, and a prop slipping behind the subject (close to the eye)
-  swept through nearly a right angle, with every cross-section opening at once.
-  The sprite now shares the camera's orientation (`yaw = camera.yaw -
-  object.yaw + π`, `pitch = camera.pitch`), so translating the camera moves
-  props across the screen without turning them, while orbiting still turns
-  them with the ground plane. This replaces the old footprint-fit nudge as
-  well: it was the same per-prop ray in disguise.
+  prop's sprite yaw used to come from the eye-to-prop ray. A follow camera that
+  only *moves* changes that ray continuously, so scenery rotated even when the
+  camera was not turning — a house visibly spun as the subject drove past it,
+  and a prop slipping behind the subject (close to the eye) swept through nearly
+  a right angle. The yaw now comes from the camera's orientation
+  (`camera.yaw - object.yaw + π`): translating the camera moves props across the
+  screen without turning them, while orbiting still turns them with the ground
+  plane. This replaces the old footprint-fit nudge as well: it was the same
+  per-prop ray in disguise.
+- **Distant props foreshorten with distance.** Sharing the camera's pitch kept a
+  house across the map showing its whole roof. A world-aligned prop now takes
+  its pitch from its own elevation to the eye, so it closes up as the camera
+  pulls away; a billboard keeps the camera's pitch, since it faces the screen.
 
 ## 0.6.0 — 2026-11-29
 
