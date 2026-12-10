@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'f1_car.dart';
 import 'race_state.dart';
+import 'car_spec.dart';
 import 'scenery.dart';
 import 'skid_marks.dart';
 import 'touch_controls.dart';
@@ -14,7 +15,10 @@ import 'track_tileset.dart';
 /// The race itself: a Bonfire game with the sprite-stacked car around
 /// Interlagos.
 class RaceScreen extends StatefulWidget {
-  const RaceScreen({super.key});
+  const RaceScreen({super.key, this.car = CarSpec.scarlet});
+
+  /// The car the player picked in the garage.
+  final CarSpec car;
 
   @override
   State<RaceScreen> createState() => _RaceScreenState();
@@ -71,6 +75,7 @@ class _RaceScreenState extends State<RaceScreen> {
 
   Widget _buildGame() {
     final car = F1Car(
+      spec: widget.car,
       center: _track.startPosition,
       heading: _track.startHeading,
       track: _track,

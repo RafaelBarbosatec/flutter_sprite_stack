@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'cached_stack.dart';
+import 'car_spec.dart';
 import 'race_state.dart';
 import 'skid_marks.dart';
 import 'smoke.dart';
@@ -17,6 +18,7 @@ import 'track.dart';
 class F1Car extends Player with WithCollision {
   F1Car({
     required Vector2 center,
+    required this.spec,
     required this.track,
     required this.race,
     required this.touch,
@@ -32,14 +34,10 @@ class F1Car extends Player with WithCollision {
     setupMovementByJoystick(enabled: false);
   }
 
+  /// Collision box and everything the car's looks and physics come from.
   static const double _bodySize = 36;
-  static const double _maxSpeed = 480;
-  static const double _maxGrassSpeed = 150;
-  static const double _maxReverse = 120;
-  static const double _acceleration = 260;
-  static const double _brake = 650;
-  static const double _turnRate = 2.8;
 
+  final CarSpec spec;
   final Track track;
   final RaceState race;
 
@@ -75,11 +73,8 @@ class F1Car extends Player with WithCollision {
   @override
   Future<void> onLoad() async {
     try {
-      _stack = await SpriteStack.load(
-        'sprites/car/slices.png',
-        sliceCount: 15,
-      );
-      _visual = CachedStack(_stack!, scale: 0.8, buckets: 90)..warmUp();
+      _stack = await SpriteStack.load(spec.asset, sliceCount: spec.slices);
+      _visual = CachedStack(_stack!, scale: spec.scale, buckets: 90)..warmUp();
     } catch (e) {
       onError?.call(e);
     }
@@ -115,7 +110,7 @@ class F1Car extends Player with WithCollision {
     final speed = _speed.abs();
     if (speed < 25 || !hasGameRef) return;
 
-    final load = (speed / _maxSpeed).clamp(0.0, 1.0);
+    final load = (speed / spec.maxSpeed).clamp(0.0, 1.0);
     _smokeClock += dt;
     final interval = 0.11 - 0.07 * load;
     if (_smokeClock < interval) return;
@@ -208,28 +203,28 @@ class F1Car extends Player with WithCollision {
 
     // Kerb, run-off and grass all scrub speed; only full asphalt is fast.
     final offTrack = track.cellAt(center) != TrackCell.asphalt;
-    final topSpeed = offTrack ? _maxGrassSpeed : _maxSpeed;
+    final topSpeed = offTrack ? spec.maxGrassSpeed : spec.maxSpeed;
 
     if (throttle > 0) {
-      _speed += _acceleration * dt * (_speed < 0 ? 3 : 1);
+      _speed += spec.accelRate * dt * (_speed < 0 ? 3 : 1);
     } else if (throttle < 0) {
-      _speed -= (_speed > 5 ? _brake : _acceleration * 0.6) * dt;
+      _speed -= (_speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) * dt;
     } else {
       // Coasting drag.
       _speed -= _speed * (offTrack ? 2.5 : 0.45) * dt;
     }
     if (handbrake) {
-      _speed -= _speed.sign * math.min(_speed.abs(), _brake * dt);
+      _speed -= _speed.sign * math.min(_speed.abs(), spec.brakeRate * dt);
     }
     if (_speed > topSpeed) {
       _speed = math.max(topSpeed, _speed - 700 * dt);
     }
-    _speed = _speed.clamp(-_maxReverse, _maxSpeed * 1.0);
+    _speed = _speed.clamp(-spec.maxReverse, spec.maxSpeed);
 
     final grip = (_speed / 140).clamp(-1.0, 1.0);
     // Less steering lock at high speed.
-    final lock = 1 - 0.55 * (_speed.abs() / _maxSpeed);
-    _heading += steer * _turnRate * lock * grip * dt;
+    final lock = 1 - 0.55 * (_speed.abs() / spec.maxSpeed);
+    _heading += steer * spec.turnRate * lock * grip * dt;
 
     if (_speed.abs() < 1) {
       _speed = 0;

@@ -26,10 +26,23 @@ picked up by this project without publishing anything.
 | `lib/race/scenery.dart` | Trees and houses placed behind the barriers |
 | `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
 
+## Cars
+
+The garage shows three stats per car; everything else is derived from them
+(`lib/race/car_spec.dart`). A 10 in a stat is exactly the hand-tuned value the
+single car used before the garage existed.
+
+| Car | Aceleração | Curvas | Velocidade | Slices |
+| --- | :---: | :---: | :---: | :---: |
+| Scarlet (vermelho/prata) | 9 | 6 | 9 | 18 |
+| Azure (azul/branco) | 6 | 9 | 8 | 15 |
+
+Adding a car is one const in `CarSpec.roster` plus
+`sprites/cars/<id>/slices.png` (a horizontal strip, one cell per slice).
+
 ## Roadmap
 
 - [x] Drivable Interlagos with variable run-off and kerbs only at corners
 - [x] Tyre marks under braking
-- [ ] Car selection screen: each car with its own acceleration, cornering and
-      top speed
+- [x] Garage: rotating preview and acceleration / cornering / top speed per car
 - [ ] Race weekend (grid, laps, best lap)

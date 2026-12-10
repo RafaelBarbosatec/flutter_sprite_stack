@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../cars/car_select_screen.dart';
+import '../race/car_spec.dart';
 import '../race/race_screen.dart';
 
 /// Race poster of a home screen: title, the primary "race" action and a card
@@ -10,28 +12,34 @@ import '../race/race_screen.dart';
 ///
 /// The whole content is a [ListView] on phones (so a short window scrolls
 /// instead of overflowing) and a two-column row on wide screens.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
   /// Below this width the hero and the circuit card stack vertically.
   static const double _wideBreakpoint = 820;
 
+  /// The car picked in the garage; Scarlet until the player changes it.
+  CarSpec _car = CarSpec.roster.first;
+
   void _openRace(BuildContext context) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const RaceScreen()),
+      MaterialPageRoute<void>(builder: (_) => RaceScreen(car: _car)),
     );
   }
 
-  void _comingSoon(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          backgroundColor: RaceColors.surfaceHigh,
-          behavior: SnackBarBehavior.floating,
-          content: Text('$feature chega na próxima atualização.'),
-        ),
-      );
+  Future<void> _openGarage(BuildContext context) async {
+    final picked = await Navigator.of(context).push<CarSpec>(
+      MaterialPageRoute<CarSpec>(
+        builder: (_) => CarSelectScreen(selected: _car),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _car = picked);
   }
 
   Future<void> _howToPlay(BuildContext context) {
@@ -143,7 +151,31 @@ class HomeScreen extends StatelessWidget {
             style: TextStyle(fontSize: 15, height: 1.45, color: Colors.white70),
           ),
         ),
-        const SizedBox(height: 26),
+        const SizedBox(height: 22),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(
+                color: RaceColors.accent,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'CARRO ATUAL · ${_car.name.toUpperCase()}',
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.6,
+                color: Colors.white54,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
         SizedBox(
           width: wide ? null : double.infinity,
           child: FilledButton.icon(
@@ -158,9 +190,9 @@ class HomeScreen extends StatelessWidget {
           runSpacing: 12,
           children: [
             OutlinedButton.icon(
-              onPressed: () => _comingSoon(context, 'A seleção de carros'),
+              onPressed: () => _openGarage(context),
               icon: const Icon(Icons.directions_car_filled, size: 18),
-              label: const Text('Carros'),
+              label: Text('Carros · ${_car.name}'),
             ),
             OutlinedButton.icon(
               onPressed: () => _howToPlay(context),
