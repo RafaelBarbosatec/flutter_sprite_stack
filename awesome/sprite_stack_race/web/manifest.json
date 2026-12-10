@@ -1,0 +1,11 @@
+{
+  "name": "Sprite Stack Race",
+  "short_name": "Stack Race",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0A0D12",
+  "theme_color": "#0A0D12",
+  "description": "Sprite stacking racing game",
+  "orientation": "landscape-primary",
+  "prefer_related_applications": false
+}

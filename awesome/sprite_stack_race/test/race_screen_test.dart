@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:flutter_sprite_stack_example/f1_game/f1_game_screen.dart';
+import 'package:sprite_stack_race/race/race_screen.dart';
 
 void main() {
-  testWidgets('F1GameScreen mounts without throwing', (tester) async {
+  testWidgets('RaceScreen mounts without throwing', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: F1GameScreen()),
+      const MaterialApp(home: RaceScreen()),
     );
 
     // Let the game load assets and run several frames.
@@ -15,6 +15,6 @@ void main() {
     }
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(F1GameScreen), findsOneWidget);
+    expect(find.byType(RaceScreen), findsOneWidget);
   });
 }

@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'cached_stack.dart';
+import 'car_spec.dart';
 import 'race_state.dart';
+import 'skid_marks.dart';
 import 'smoke.dart';
 import 'touch_controls.dart';
 import 'track.dart';
@@ -16,9 +18,11 @@ import 'track.dart';
 class F1Car extends Player with WithCollision {
   F1Car({
     required Vector2 center,
+    required this.spec,
     required this.track,
     required this.race,
     required this.touch,
+    this.skids,
     this.onError,
     double heading = 0,
   })  : _heading = heading,
@@ -30,19 +34,18 @@ class F1Car extends Player with WithCollision {
     setupMovementByJoystick(enabled: false);
   }
 
-  static const double _bodySize = 44;
-  static const double _maxSpeed = 480;
-  static const double _maxGrassSpeed = 150;
-  static const double _maxReverse = 120;
-  static const double _acceleration = 260;
-  static const double _brake = 650;
-  static const double _turnRate = 2.8;
+  /// Collision box and everything the car's looks and physics come from.
+  static const double _bodySize = 36;
 
+  final CarSpec spec;
   final Track track;
   final RaceState race;
 
   /// On-screen controls (steering buttons and pedals).
   final DriveInput touch;
+
+  /// Marks left on the asphalt while braking.
+  final SkidMarks? skids;
 
   /// Called if the car's sprite stack fails to load, instead of rethrowing.
   final void Function(Object error)? onError;
@@ -52,6 +55,11 @@ class F1Car extends Player with WithCollision {
 
   double _heading;
   double _speed = 0;
+  bool _braking = false;
+
+  /// Rear-wheel positions of the previous frame, for the next skid segment.
+  Vector2? _lastSkidLeft;
+  Vector2? _lastSkidRight;
 
   JoystickMoveDirectional _keyDirectional = JoystickMoveDirectional.IDLE;
   bool _handbrake = false;
@@ -59,17 +67,14 @@ class F1Car extends Player with WithCollision {
   final math.Random _random = math.Random();
   double _smokeClock = 0;
 
-  bool _checkpoint = false;
-  double? _lastX;
+  /// Lap progress (pixels from the start/finish line) on the previous frame.
+  double? _progress;
 
   @override
   Future<void> onLoad() async {
     try {
-      _stack = await SpriteStack.load(
-        'sprites/car/slices.png',
-        sliceCount: 15,
-      );
-      _visual = CachedStack(_stack!, buckets: 90)..warmUp();
+      _stack = await SpriteStack.load(spec.asset, sliceCount: spec.slices);
+      _visual = CachedStack(_stack!, scale: spec.scale, buckets: 90)..warmUp();
     } catch (e) {
       onError?.call(e);
     }
@@ -95,6 +100,7 @@ class F1Car extends Player with WithCollision {
   void update(double dt) {
     _drive(dt);
     super.update(dt);
+    _emitSkids();
     _emitSmoke(dt);
     _trackRace(dt);
   }
@@ -104,17 +110,17 @@ class F1Car extends Player with WithCollision {
     final speed = _speed.abs();
     if (speed < 25 || !hasGameRef) return;
 
-    final load = (speed / _maxSpeed).clamp(0.0, 1.0);
+    final load = (speed / spec.maxSpeed).clamp(0.0, 1.0);
     _smokeClock += dt;
     final interval = 0.11 - 0.07 * load;
     if (_smokeClock < interval) return;
     _smokeClock = 0;
 
-    // Rear of the car along the heading (the exhaust sits ~25 px behind the
-    // centre and ~5 px above the ground in the stack).
+    // Rear of the car along the heading (the exhaust sits ~21 px behind the
+    // centre and ~4 px above the ground in the stack).
     final dir = Vector2(math.cos(_heading), math.sin(_heading));
     final back = _speed >= 0 ? -dir : dir;
-    final origin = center + back * 26 + Vector2(0, -5);
+    final origin = center + back * 21 + Vector2(0, -4);
     final jitter = Vector2(
       (_random.nextDouble() - 0.5) * 8,
       (_random.nextDouble() - 0.5) * 8,
@@ -192,29 +198,33 @@ class F1Car extends Player with WithCollision {
     throttle = throttle.clamp(-1.0, 1.0);
     steer = steer.clamp(-1.0, 1.0);
 
-    final onGrass = track.cellAt(center) == TrackCell.grass;
-    final topSpeed = onGrass ? _maxGrassSpeed : _maxSpeed;
+    // Braking hard enough to leave a mark (the handbrake always does).
+    _braking = (throttle < 0 && _speed > 20) || handbrake;
+
+    // Kerb, run-off and grass all scrub speed; only full asphalt is fast.
+    final offTrack = track.cellAt(center) != TrackCell.asphalt;
+    final topSpeed = offTrack ? spec.maxGrassSpeed : spec.maxSpeed;
 
     if (throttle > 0) {
-      _speed += _acceleration * dt * (_speed < 0 ? 3 : 1);
+      _speed += spec.accelRate * dt * (_speed < 0 ? 3 : 1);
     } else if (throttle < 0) {
-      _speed -= (_speed > 5 ? _brake : _acceleration * 0.6) * dt;
+      _speed -= (_speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) * dt;
     } else {
       // Coasting drag.
-      _speed -= _speed * (onGrass ? 2.5 : 0.45) * dt;
+      _speed -= _speed * (offTrack ? 2.5 : 0.45) * dt;
     }
     if (handbrake) {
-      _speed -= _speed.sign * math.min(_speed.abs(), _brake * dt);
+      _speed -= _speed.sign * math.min(_speed.abs(), spec.brakeRate * dt);
     }
     if (_speed > topSpeed) {
       _speed = math.max(topSpeed, _speed - 700 * dt);
     }
-    _speed = _speed.clamp(-_maxReverse, _maxSpeed * 1.0);
+    _speed = _speed.clamp(-spec.maxReverse, spec.maxSpeed);
 
     final grip = (_speed / 140).clamp(-1.0, 1.0);
     // Less steering lock at high speed.
-    final lock = 1 - 0.55 * (_speed.abs() / _maxSpeed);
-    _heading += steer * _turnRate * lock * grip * dt;
+    final lock = 1 - 0.55 * (_speed.abs() / spec.maxSpeed);
+    _heading += steer * spec.turnRate * lock * grip * dt;
 
     if (_speed.abs() < 1) {
       _speed = 0;
@@ -222,29 +232,67 @@ class F1Car extends Player with WithCollision {
     } else {
       moveByAngle(_speed >= 0 ? _heading : _heading + math.pi,
           speed: _speed.abs());
+
+      // The barriers are analytic: the tile map is flat grass, so Bonfire has
+      // nothing to collide against out there. Clamping the centre instead of
+      // using tile collision keeps the barrier smooth on corners instead of
+      // following a 64 px staircase.
+      final fixed = track.constrain(center, _bodySize / 2);
+      if (fixed != null) {
+        position = fixed - Vector2.all(_bodySize / 2);
+        _speed *= 0.6;
+      }
     }
   }
 
+  /// Leaves two black strips behind the rear wheels while the brake is on.
+  void _emitSkids() {
+    final marks = skids;
+    if (marks == null) return;
+
+    final leaving = _braking &&
+        _speed.abs() > 40 &&
+        track.cellAt(center) == TrackCell.asphalt;
+    if (!leaving) {
+      _lastSkidLeft = null;
+      _lastSkidRight = null;
+      return;
+    }
+
+    final forward = Vector2(math.cos(_heading), math.sin(_heading));
+    final side = Vector2(-forward.y, forward.x);
+    final rear = center - forward * 11;
+    final left = rear - side * 9;
+    final right = rear + side * 9;
+
+    final lastLeft = _lastSkidLeft;
+    final lastRight = _lastSkidRight;
+    if (lastLeft != null && lastRight != null) {
+      marks.addMark(lastLeft, left);
+      marks.addMark(lastRight, right);
+    }
+
+    _lastSkidLeft = left;
+    _lastSkidRight = right;
+  }
+
   void _trackRace(double dt) {
-    race.tick(dt, _speed.abs() * 0.6);
+    race.tick(dt, _speed.abs() / Track.pxPerMetre * 3.6);
     if (!race.started && _speed.abs() > 10) {
       // Timer starts on the first throttle press.
       race.startRace();
     }
 
-    final c = center;
-    final lineX = track.startLineX;
-    final lastX = _lastX;
-    _lastX = c.x;
-    if (lastX == null) return;
+    final progress = track.progressAt(center);
+    final previous = _progress;
+    _progress = progress;
+    if (previous == null) return;
 
-    final onTopHalf = c.y < track.midY;
-    // The car runs clockwise-backwards: bottom straight left→right,
-    // top straight right→left.
-    if (onTopHalf && lastX > lineX && c.x <= lineX) {
-      _checkpoint = true;
-    } else if (!onTopHalf && lastX < lineX && c.x >= lineX && _checkpoint) {
-      _checkpoint = false;
+    // The lap ticks when progress wraps past the start/finish line. Crossing it
+    // the other way (0.1 -> 0.9) does not match, so driving backwards never
+    // scores a lap.
+    final lap = track.length;
+    if (previous > lap * 0.75 && progress < lap * 0.25) {
       if (race.started) race.completeLap();
     }
   }
