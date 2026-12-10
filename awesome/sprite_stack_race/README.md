@@ -1,8 +1,9 @@
 # Sprite Stack Race
 
 A racing game built on top of [`flutter_sprite_stack`](../../) and
-[Bonfire](https://pub.dev/packages/bonfire). The car, the trees and the houses
-are sprite stacks: dozens of 2D slices drawn back to front to fake a 3D volume.
+[Bonfire](https://pub.dev/packages/bonfire). The car, the trees, the houses and
+the helicopter are sprite stacks: dozens of 2D slices drawn back to front to
+fake a 3D volume.
 
 ## Running
 
@@ -24,6 +25,7 @@ picked up by this project without publishing anything.
 | `lib/race/f1_car.dart` | Player component: physics, brake, skid emission |
 | `lib/race/track_ground.dart` | The whole circuit painted once into a `Picture` |
 | `lib/race/scenery.dart` | Trees and houses placed behind the barriers |
+| `lib/race/helicopter.dart` | Animated helicopter: pad, flight cycle, cached rotor frames |
 | `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
 
 ## Cars
@@ -44,4 +46,5 @@ Adding a car is one const in `CarSpec.roster` plus a horizontal slice strip
 - [x] Drivable Interlagos with variable run-off and kerbs only at corners
 - [x] Tyre marks under braking
 - [x] Garage: rotating preview and acceleration / cornering / top speed per car
+- [x] Helicopter that takes off from a trackside pad, patrols and lands again
 - [ ] Race weekend (grid, laps, best lap)

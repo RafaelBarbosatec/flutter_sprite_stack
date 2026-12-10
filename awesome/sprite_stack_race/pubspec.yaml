@@ -23,5 +23,6 @@ flutter:
   uses-material-design: true
   assets:
     - sprites/car/slices.png
+    - sprites/helicopter/frames.png
     - sprites/house/slices.png
     - sprites/tree/slices.png

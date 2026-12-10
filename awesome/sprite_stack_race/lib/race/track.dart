@@ -28,6 +28,7 @@ class Track {
     _startS = nearest(_startPoint).s;
     cols = (worldWidth / tileSize).ceil();
     rows = (worldHeight / tileSize).ceil();
+    _buildHelipad();
   }
 
   /// World pixels per metre. 4 px/m keeps the car, the 34 m track and the
@@ -121,6 +122,15 @@ class Track {
   late final List<double> _barrierMinus;
 
   Vector2 get mapSize => Vector2(cols * tileSize, rows * tileSize);
+
+  /// Radius of the helicopter pad (14 m).
+  static const double helipadRadius = 14 * pxPerMetre;
+
+  /// Flat apron in the grass where the helicopter parks, next to a corner.
+  late final Vector2 helipad;
+
+  /// Heading (radians) of the parked helicopter: nose towards the circuit.
+  late final double helipadHeading;
 
   /// Where the car is placed at the start of a session.
   Vector2 get startPosition => pointAt(_startS);
@@ -310,6 +320,78 @@ class Track {
     }
     _barrierPlus = plusBlended;
     _barrierMinus = minusBlended;
+  }
+
+  /// Places the helicopter pad outside a medium-speed corner.
+  ///
+  /// `_barrier[i]` is the distance from the centreline to the wall, so the pad
+  /// sits `radius + margin` past it. The spot is validated against the whole
+  /// circuit — `areaIs` looks at the nearest section, not just this one — so a
+  /// corner that runs close to another part of the lap is skipped and the next
+  /// best corner is tried.
+  void _buildHelipad() {
+    final n = centreline.length;
+    const margin = 24.0;
+    final mapRight = cols * tileSize;
+    final mapBottom = rows * tileSize;
+
+    // Medium corners: wide enough for the apron, tight enough not to be the
+    // hairpin where the barrier ring folds.
+    final candidates = <int>[
+      for (var i = 0; i < n; i++)
+        if (_radius[i].isFinite && _radius[i] >= 35 && _radius[i] <= 110) i,
+    ];
+    double score(int i) {
+      final s = _cumulative[i];
+      final fromStart = math.min(s, length - s);
+      return (_radius[i] - 60).abs() * 2 +
+          (fromStart - length * 0.32).abs() * 0.01;
+    }
+
+    candidates.sort((a, b) => score(a).compareTo(score(b)));
+
+    for (final i in candidates) {
+      final t = _tangent(i);
+      final centre = centreline[i];
+      // The inside of the corner is the `+normal` side when `_turn[i] >= 0`
+      // (the same convention the kerbs use); the pad goes on the outside.
+      final outside = _turn[i] >= 0 ? -1.0 : 1.0;
+      for (final extra in const [0.0, 16.0, 32.0, 48.0, 64.0]) {
+        final lateral =
+            outside * (_barrier[i] + helipadRadius + margin + extra);
+        final p = Vector2(
+          centre.x - t.y * lateral,
+          centre.y + t.x * lateral,
+        );
+        if (p.x < helipadRadius + 40 ||
+            p.y < helipadRadius + 40 ||
+            p.x > mapRight - helipadRadius - 40 ||
+            p.y > mapBottom - helipadRadius - 40) {
+          continue;
+        }
+        if (!areaIs(p, helipadRadius, helipadRadius, TrackCell.scenery)) {
+          continue;
+        }
+        if (distanceToWall(p) < helipadRadius + 8) continue;
+
+        helipad = p;
+        final trackPoint = nearest(p);
+        helipadHeading = math.atan2(
+          trackPoint.y - p.y,
+          trackPoint.x - p.x,
+        );
+        return;
+      }
+    }
+
+    // A circuit always has an outside. This only guards a degenerate route, so
+    // a bad track can never take the screen down.
+    final index = candidates.isEmpty ? 0 : candidates.first;
+    final t = _tangent(index);
+    final centre = centreline[index];
+    final lateral = _barrier[index] + helipadRadius + margin;
+    helipad = Vector2(centre.x - t.y * lateral, centre.y + t.x * lateral);
+    helipadHeading = math.atan2(centre.y - helipad.y, centre.x - helipad.x);
   }
 
   /// Distance from sample [index] to the closest part of the circuit that is
