@@ -9,11 +9,15 @@ import 'package:sprite_stack_race/race/car_spec.dart';
 void main() {
   testWidgets('every car in the roster has a loadable slice strip',
       (tester) async {
-    for (final car in CarSpec.roster) {
-      final stack = await SpriteStack.load(car.asset, sliceCount: car.slices);
-      expect(stack.sliceCount, car.slices);
-      stack.dispose();
-    }
+    // Asset loading does real I/O, which never completes inside the fake async
+    // zone of `testWidgets` unless it is wrapped in `runAsync`.
+    await tester.runAsync(() async {
+      for (final car in CarSpec.roster) {
+        final stack = await SpriteStack.load(car.asset, sliceCount: car.slices);
+        expect(stack.sliceCount, car.slices);
+        stack.dispose();
+      }
+    });
   });
 
   testWidgets('the garage lists the roster and pops the picked car',
