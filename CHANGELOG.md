@@ -1,5 +1,19 @@
 ## Unreleased
 
+### Fixed
+
+- **Props no longer spin as the camera travels past them.** A world-aligned
+  prop's sprite yaw/pitch used to come from the eye-to-prop ray. A follow
+  camera that only *moves* changes that ray continuously, so scenery rotated
+  even when the camera was not turning — a house visibly spun as the subject
+  drove past it, and a prop slipping behind the subject (close to the eye)
+  swept through nearly a right angle, with every cross-section opening at once.
+  The sprite now shares the camera's orientation (`yaw = camera.yaw -
+  object.yaw + π`, `pitch = camera.pitch`), so translating the camera moves
+  props across the screen without turning them, while orbiting still turns
+  them with the ground plane. This replaces the old footprint-fit nudge as
+  well: it was the same per-prop ray in disguise.
+
 ### Changed
 
 - `SpriteStackGround.colorAt` may now return `null`, meaning "use the texture

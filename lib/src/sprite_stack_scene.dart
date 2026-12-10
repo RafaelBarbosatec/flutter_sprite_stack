@@ -172,9 +172,10 @@ class SpriteStackGround {
 /// [SpriteStackAnchor.footprintCentre], so the prop turns in place while the
 /// camera orbits and its pixels stay inside its collision box.
 /// [yaw] is the prop's world rotation. By default the scene derives the visible
-/// sprite yaw from the camera basis, so the prop stays aligned with the
-/// projected ground plane and reads as a fixed object on the map while the
-/// camera moves.
+/// sprite yaw and pitch from the camera's orientation, so the prop stays
+/// aligned with the projected ground plane and reads as a fixed object on the
+/// map while the camera moves: orbiting turns it with the world, while a
+/// camera that only travels past it does not rotate it.
 ///
 /// Set [billboard] to `true` for a true billboard: the prop is drawn with its
 /// [yaw] as a fixed screen-space angle, so it always keeps one facing on screen
@@ -333,13 +334,12 @@ class SpriteStackSceneProjection {
   /// Art-pixel scale the stack is drawn with.
   final double scale;
 
-  /// Prop yaw passed to `SpriteStack.render`: derived from the camera-to-prop
-  /// vector for world-aligned props, or the fixed screen-space yaw for
-  /// billboards.
+  /// Prop yaw passed to `SpriteStack.render`: derived from the camera's yaw for
+  /// world-aligned props, or the fixed screen-space yaw for billboards.
   final double yaw;
 
-  /// Prop pitch passed to `SpriteStack.render`: the camera's elevation above
-  /// the prop, derived from the camera-to-prop vector.
+  /// Prop pitch passed to `SpriteStack.render`: the camera's pitch, shared by
+  /// every prop so travelling past one does not change its cross-sections.
   final double pitch;
 
   /// Projected bounds of the stack at [position].
@@ -929,123 +929,23 @@ class SpriteStackScene {
     );
     final scale = perspective * object.scale;
 
-    // The camera direction from the prop to the eye drives the sprite's own
-    // yaw/pitch. Using the global camera yaw/pitch for every prop is only
-    // exact at the orbit target; deriving per-prop values keeps off-centre
-    // props glued to the ground as a follow camera moves past them.
-    final toCamera = basis.eye - object.position;
-    final horizontal =
-        math.sqrt(toCamera.x * toCamera.x + toCamera.y * toCamera.y);
-    final pitch =
-        horizontal < 1e-9 ? math.pi / 2 : math.atan2(toCamera.z, horizontal);
-
-    var yaw = object.yaw;
-    if (!object.billboard) {
-      // World-aligned: express the camera direction in the prop's local
-      // horizontal axes (right = source +X, forward = source +Y) and take its
-      // azimuth. At the orbit target this reduces to
-      // `camera.yaw - object.yaw + π`.
-      final cosY = math.cos(object.yaw);
-      final sinY = math.sin(object.yaw);
-      yaw = math.atan2(
-        -(toCamera.x * cosY + toCamera.y * sinY),
-        -toCamera.x * sinY + toCamera.y * cosY,
-      );
-
-      // The ray azimuth is exact on the optical axis, but a perspective
-      // ground plane does not keep its lines parallel: away from the centre of
-      // the frame the projected footprint turns towards its vanishing point,
-      // and a sprite drawn with the ray yaw sits slightly rotated against its
-      // own collider.
-      //
-      // Only the yaw is corrected. The squash has to stay the physical
-      // `sin(elevation)`, because the renderer applies it to the whole body,
-      // not just to the footprint: solving for the squash that makes **both**
-      // edges exactly parallel forces it to `0.05x..2.5x` of the physical
-      // value as the camera orbits, and has no solution at all for roughly a
-      // tenth of the angles. That reads as props breathing and snapping, which
-      // is far worse than the few degrees it removes.
-      //
-      // So the squash stays put and the yaw splits the residual between the
-      // two edges: the least-squares fit of the footprint parallelogram to the
-      // projected quad, in closed form, taking the branch nearest the ray
-      // azimuth so the sprite never flips its facing.
-      final focal = zoom * camera.distance;
-      final depthSquared = depth * depth;
-      final eyeRight = relative.dot(basis.right);
-      final eyeUp = relative.dot(basis.up);
-      Offset groundDerivative(double wx, double wy) {
-        // Derivative of the projection along the horizontal world direction
-        // `(wx, wy, 0)`.
-        final dRight = wx * basis.right.x + wy * basis.right.y;
-        final dUp = wx * basis.up.x + wy * basis.up.y;
-        final dForward = wx * basis.forward.x + wy * basis.forward.y;
-        return Offset(
-          focal * (dRight * depth - eyeRight * dForward) / depthSquared,
-          -focal * (dUp * depth - eyeUp * dForward) / depthSquared,
-        );
-      }
-
-      // The renderer turns the source `x` axis the other way round from the
-      // prop's world `x` axis, and keeps `y` pointing the same way.
-      final along = groundDerivative(-cosY, -sinY);
-      final across = groundDerivative(-sinY, cosY);
-      final squash = SpriteStack.squashFor(pitch);
-      final rayYaw = yaw;
-      final alongX = along.dx;
-      final alongY = along.dy;
-      final acrossX = across.dx;
-      final acrossY = across.dy;
-      final alongLengthSquared = alongX * alongX + alongY * alongY;
-      final acrossLengthSquared = acrossX * acrossX + acrossY * acrossY;
-      // With the camera at ground level the two footprint axes project onto
-      // almost the same screen line: the quad has collapsed, any yaw fits it
-      // equally badly, and the fit is ill-conditioned. Keep the ray there.
-      final opening = alongLengthSquared > 1e-12 && acrossLengthSquared > 1e-12
-          ? (alongX * acrossY - alongY * acrossX).abs() /
-              math.sqrt(alongLengthSquared * acrossLengthSquared)
-          : 0.0;
-      if (opening > 0.02) {
-        final squashSquared = squash * squash;
-        // `J(theta) = k1 cos^2 + k2 sin^2 + k3 cos sin` is the squared
-        // cross-product residual of the two drawn edges against the projected
-        // ones; its minimum is a closed-form `atan2`, and the function has
-        // period pi so the candidates are pi/2 apart.
-        final k1 = alongY * alongY / alongLengthSquared +
-            squashSquared * acrossX * acrossX / acrossLengthSquared;
-        final k2 = squashSquared * alongX * alongX / alongLengthSquared +
-            acrossY * acrossY / acrossLengthSquared;
-        final k3 = 2 *
-            squash *
-            (-alongY * alongX / alongLengthSquared +
-                acrossY * acrossX / acrossLengthSquared);
-        var bestYaw = rayYaw;
-        var bestCost = double.infinity;
-        for (var quadrant = 0; quadrant < 4; quadrant++) {
-          final candidate =
-              0.5 * math.atan2(k3, k1 - k2) + quadrant * math.pi / 2;
-          final cosCandidate = math.cos(candidate);
-          final sinCandidate = math.sin(candidate);
-          final cost = k1 * cosCandidate * cosCandidate +
-              k2 * sinCandidate * sinCandidate +
-              k3 * cosCandidate * sinCandidate;
-          if (cost < bestCost) {
-            bestCost = cost;
-            bestYaw = candidate;
-          }
-        }
-        // A yaw is a facing, not a line, and the cost has period pi: reduce
-        // modulo pi, then take the branch nearest the ray azimuth so the
-        // sprite never swaps front for back.
-        var correction = bestYaw - rayYaw;
-        correction -= math.pi * (correction / math.pi).roundToDouble();
-        // A prop seen almost edge-on can beg for a wild correction; capping it
-        // keeps the sprite sane and still follows the projected edges.
-        const maxCorrection = 0.35; // ~20 degrees
-        yaw =
-            rayYaw + correction.clamp(-maxCorrection, maxCorrection).toDouble();
-      }
-    }
+    // The sprite's view angles come from the camera's own orientation, not
+    // from the ray to the prop.
+    //
+    // A follow camera that only *travels* changes the eye-to-prop ray
+    // continuously, so the old per-prop derivation rotated every prop as the
+    // subject drove past it — and a prop slipping behind the subject (close to
+    // the eye) swept through nearly a right angle. The sprite turned even
+    // though the camera had not turned at all.
+    //
+    // Sharing the camera's yaw and pitch keeps props still while the camera
+    // translates, and still turns them with the ground plane when the camera
+    // orbits. It is also the only view a flat-slice renderer can hold steady:
+    // a per-prop elevation opens every cross-section at once as the prop
+    // passes under the eye, which reads as the sprite standing up.
+    final pitch = camera.pitch;
+    final yaw =
+        object.billboard ? object.yaw : camera.yaw - object.yaw + math.pi;
 
     final bounds = object.stack.boundsFor(
       yaw: yaw,

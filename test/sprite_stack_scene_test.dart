@@ -378,28 +378,24 @@ void main() {
 
       stack.dispose();
     });
-    test('the off-centre yaw splits the footprint twist, and the squash stays',
+    test('every prop shares the camera orientation, wherever it stands',
         () async {
-      // The ray yaw is only exact on the optical axis: a perspective ground
-      // plane turns its lines towards their vanishing point, so away from the
-      // centre of the frame the footprint's projected edges rotate by a few
-      // degrees. The scene follows that rotation with the yaw.
+      // Regression: the sprite yaw and pitch used to come from the eye-to-prop
+      // ray. A camera that only travelled rotated every prop as the subject
+      // drove past it — a house visibly spun, and a prop slipping behind the
+      // subject (close to the eye) swept through nearly a right angle.
       //
-      // The squash, however, must stay the physical sin(elevation): the
-      // renderer applies it to the whole body, so letting it follow the edges
-      // too makes props breathe (and snap when the exact solve has no
-      // solution) as the camera orbits.
+      // The view now comes from the camera's own orientation, so position
+      // changes where the prop lands on screen but not how it is turned.
       final stack = await _solidStack(0xFFFF0000);
       final scene = SpriteStackScene(
         camera: SpriteStackCamera.orbit(yaw: 0.85, pitch: 0.6, distance: 900),
         zoom: 2.4,
       );
       const size = ui.Size(900, 600);
-      const step = 25.0;
 
       for (final yaw in <double>[0.5, 2.3]) {
-        final uAxis = SpriteStackPoint(math.cos(yaw), math.sin(yaw), 0) * step;
-        final vAxis = SpriteStackPoint(-math.sin(yaw), math.cos(yaw), 0) * step;
+        final expectedYaw = 0.85 - yaw + math.pi;
         for (final position in <SpriteStackPoint>[
           const SpriteStackPoint(0, 0, 0),
           const SpriteStackPoint(-230, -40, 0),
@@ -412,41 +408,15 @@ void main() {
             yaw: yaw,
           );
           final projection = scene.projectObject(object, size)!;
-          final origin = scene.projectPoint(position, size)!;
-          final along = scene.projectPoint(position + uAxis, size)!;
-          final across = scene.projectPoint(position + vAxis, size)!;
-
-          final toCamera = scene.camera.eye - position;
-          final elevation = math.atan2(
-            toCamera.z,
-            math.sqrt(toCamera.x * toCamera.x + toCamera.y * toCamera.y),
+          expect(
+            projection.yaw,
+            closeTo(expectedYaw, 1e-12),
+            reason: 'yaw $yaw at $position: the prop turned with its position',
           );
           expect(
             projection.pitch,
-            closeTo(elevation, 1e-12),
-            reason: 'yaw $yaw at $position: the squash left the camera '
-                'elevation, which is what made props breathe',
-          );
-
-          final squash = SpriteStack.squashFor(projection.pitch);
-          final spriteU = ui.Offset(
-            math.cos(projection.yaw),
-            math.sin(projection.yaw) * squash,
-          );
-          final spriteV = ui.Offset(
-            -math.sin(projection.yaw),
-            math.cos(projection.yaw) * squash,
-          );
-          // 5.61 with the ray yaw at this camera; under 5.1 with the fit.
-          expect(
-            _lineAngle(spriteU, along - origin),
-            lessThan(8),
-            reason: 'yaw $yaw at $position: the footprint width is twisted',
-          );
-          expect(
-            _lineAngle(spriteV, across - origin),
-            lessThan(8),
-            reason: 'yaw $yaw at $position: the footprint depth is twisted',
+            closeTo(0.6, 1e-12),
+            reason: 'yaw $yaw at $position: the squash left the camera pitch',
           );
         }
       }
@@ -487,6 +457,48 @@ void main() {
         }
         previous = yaw;
       }
+
+      stack.dispose();
+    });
+
+    test('a travelling camera does not rotate props', () async {
+      // Regression: the world-bounds chase camera moves the eye past the
+      // scenery while it circles the car. Deriving the sprite yaw from the
+      // eye-to-prop ray made a house spin as the car drove by — worst when it
+      // slipped behind the car, close to the eye, where the ray swings
+      // fastest. The view now comes from the camera's orientation.
+      final stack = await _solidStack(0xFFFF0000);
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0.4, pitch: 1.1, distance: 480),
+        zoom: 1.2,
+      );
+      const size = ui.Size(900, 600);
+      const objectYaw = 0.7;
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(0, 0, 0),
+        yaw: objectYaw,
+      );
+      const expectedYaw = 0.4 - objectYaw + math.pi;
+
+      // The target travels from far south to far north, so the camera passes
+      // the prop; the prop's own angles must not move at all.
+      for (var i = 0; i <= 240; i++) {
+        scene.camera.target = SpriteStackPoint(0, -600 + i * 4.0, 26);
+        final projection = scene.projectObject(object, size)!;
+        expect(projection.yaw, closeTo(expectedYaw, 1e-12), reason: 'step $i');
+        expect(projection.pitch, closeTo(1.1, 1e-12), reason: 'step $i');
+      }
+
+      // Turning the camera does turn the prop, one for one with the world:
+      // that is what keeps it aligned with the projected ground.
+      scene.camera
+        ..target = SpriteStackPoint.zero
+        ..yaw = 0.9;
+      expect(
+        scene.projectObject(object, size)!.yaw,
+        closeTo(0.9 - objectYaw + math.pi, 1e-12),
+      );
 
       stack.dispose();
     });
@@ -1038,14 +1050,6 @@ void main() {
       expect(_pixelAt(pixels, 200, 0, 0), 0xFF445566);
     });
   });
-}
-
-/// Smallest angle between two screen lines, in degrees (`0..90`).
-double _lineAngle(ui.Offset a, ui.Offset b) {
-  final difference =
-      (math.atan2(a.dy, a.dx) - math.atan2(b.dy, b.dx)) * 180 / math.pi;
-  final wrapped = difference % 180;
-  return (wrapped > 90 ? 180 - wrapped : wrapped).abs();
 }
 
 Future<SpriteStack> _solidStack(int argb, {int sliceCount = 1}) async {
