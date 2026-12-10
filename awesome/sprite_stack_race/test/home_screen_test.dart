@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/main.dart';
+import 'package:sprite_stack_race/race/race_screen.dart';
 
 void main() {
   testWidgets('home fits a phone and a desktop without overflow',
@@ -36,8 +37,8 @@ void main() {
 
     await tester.tap(find.text('CORRER AGORA'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.text('CORRER AGORA'), findsNothing);
+    expect(find.byType(RaceScreen), findsOneWidget);
   });
 }
