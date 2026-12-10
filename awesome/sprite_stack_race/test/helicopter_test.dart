@@ -26,14 +26,16 @@ void main() {
     var wasAirborne = false;
     final frames = <int>{};
 
-    // 20 s at 60 Hz: two full cycles with the short timings above.
-    for (var i = 0; i < 60 * 20; i++) {
+    // Run until the first flight has landed again (the cycle length follows
+    // the patrol distance, so the loop is bounded by the state, not a guess).
+    for (var i = 0; i < 60 * 40; i++) {
       flight.update(1 / 60);
       maxAltitude = math.max(maxAltitude, flight.altitude);
       frames.add(flight.frame);
       if (flight.phase == HelicopterPhase.patrol) sawPatrol = true;
       if (flight.phase == HelicopterPhase.approach) sawApproach = true;
       if (flight.altitude > 1) wasAirborne = true;
+      if (sawPatrol && flight.phase == HelicopterPhase.parked) break;
     }
 
     expect(sawPatrol, isTrue, reason: 'the flight never patrolled the track');
