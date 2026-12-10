@@ -172,10 +172,11 @@ class SpriteStackGround {
 /// [SpriteStackAnchor.footprintCentre], so the prop turns in place while the
 /// camera orbits and its pixels stay inside its collision box.
 /// [yaw] is the prop's world rotation. By default the scene derives the visible
-/// sprite yaw and pitch from the camera's orientation, so the prop stays
-/// aligned with the projected ground plane and reads as a fixed object on the
-/// map while the camera moves: orbiting turns it with the world, while a
-/// camera that only travels past it does not rotate it.
+/// sprite yaw from the camera's orientation and the pitch from the prop's own
+/// elevation to the eye, so the prop stays aligned with the projected ground
+/// plane and reads as a fixed object on the map while the camera moves: orbiting
+/// turns it with the world, travelling past it does not rotate it, and distance
+/// closes it up towards edge-on.
 ///
 /// Set [billboard] to `true` for a true billboard: the prop is drawn with its
 /// [yaw] as a fixed screen-space angle, so it always keeps one facing on screen
@@ -338,8 +339,9 @@ class SpriteStackSceneProjection {
   /// world-aligned props, or the fixed screen-space yaw for billboards.
   final double yaw;
 
-  /// Prop pitch passed to `SpriteStack.render`: the camera's pitch, shared by
-  /// every prop so travelling past one does not change its cross-sections.
+  /// Prop pitch passed to `SpriteStack.render`: the elevation from the prop to
+  /// the eye for world-aligned props, so a distant prop is seen more edge-on,
+  /// or the camera's pitch for billboards.
   final double pitch;
 
   /// Projected bounds of the stack at [position].
@@ -929,21 +931,27 @@ class SpriteStackScene {
     );
     final scale = perspective * object.scale;
 
-    // The sprite's view angles come from the camera's own orientation, not
-    // from the ray to the prop.
+    // The yaw comes from the camera's orientation, not from the ray to the
+    // prop: a follow camera that only *travels* changes that ray continuously,
+    // so a per-prop yaw rotated every prop as the subject drove past it — worst
+    // when the prop slipped behind the subject, close to the eye.
     //
-    // A follow camera that only *travels* changes the eye-to-prop ray
-    // continuously, so the old per-prop derivation rotated every prop as the
-    // subject drove past it — and a prop slipping behind the subject (close to
-    // the eye) swept through nearly a right angle. The sprite turned even
-    // though the camera had not turned at all.
+    // The pitch is the opposite case. It is what makes distance readable: a
+    // prop far from the eye is seen almost edge-on, so its roof has to close up
+    // as the camera pulls away. A single camera pitch drew the whole roof of a
+    // house across the map. Every world-aligned prop therefore takes the
+    // elevation to the eye at its own position; only the yaw stays shared.
     //
-    // Sharing the camera's yaw and pitch keeps props still while the camera
-    // translates, and still turns them with the ground plane when the camera
-    // orbits. It is also the only view a flat-slice renderer can hold steady:
-    // a per-prop elevation opens every cross-section at once as the prop
-    // passes under the eye, which reads as the sprite standing up.
-    final pitch = camera.pitch;
+    // Billboards face the screen, so they keep the camera's pitch: tilting the
+    // camera tilts them with the frame.
+    final toCamera = basis.eye - object.position;
+    final horizontal =
+        math.sqrt(toCamera.x * toCamera.x + toCamera.y * toCamera.y);
+    final pitch = object.billboard
+        ? camera.pitch
+        : (horizontal < 1e-9
+            ? math.pi / 2
+            : math.atan2(toCamera.z, horizontal));
     final yaw =
         object.billboard ? object.yaw : camera.yaw - object.yaw + math.pi;
 

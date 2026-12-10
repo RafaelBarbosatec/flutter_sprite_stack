@@ -378,15 +378,16 @@ void main() {
 
       stack.dispose();
     });
-    test('every prop shares the camera orientation, wherever it stands',
+    test('every prop shares the camera yaw, and keeps its own elevation',
         () async {
-      // Regression: the sprite yaw and pitch used to come from the eye-to-prop
-      // ray. A camera that only travelled rotated every prop as the subject
-      // drove past it — a house visibly spun, and a prop slipping behind the
-      // subject (close to the eye) swept through nearly a right angle.
+      // Regression: the sprite yaw used to come from the eye-to-prop ray. A
+      // camera that only travelled rotated every prop as the subject drove
+      // past it — a house visibly spun, and a prop slipping behind the subject
+      // (close to the eye) swept through nearly a right angle.
       //
-      // The view now comes from the camera's own orientation, so position
-      // changes where the prop lands on screen but not how it is turned.
+      // The yaw now comes from the camera's orientation, so position changes
+      // where the prop lands on screen but not how it is turned. The pitch is
+      // still per prop, because it is what makes distance readable.
       final stack = await _solidStack(0xFFFF0000);
       final scene = SpriteStackScene(
         camera: SpriteStackCamera.orbit(yaw: 0.85, pitch: 0.6, distance: 900),
@@ -413,13 +414,45 @@ void main() {
             closeTo(expectedYaw, 1e-12),
             reason: 'yaw $yaw at $position: the prop turned with its position',
           );
+
+          final toCamera = scene.camera.eye - position;
+          final elevation = math.atan2(
+            toCamera.z,
+            math.sqrt(toCamera.x * toCamera.x + toCamera.y * toCamera.y),
+          );
           expect(
             projection.pitch,
-            closeTo(0.6, 1e-12),
-            reason: 'yaw $yaw at $position: the squash left the camera pitch',
+            closeTo(elevation, 1e-12),
+            reason: 'yaw $yaw at $position: the pitch left the elevation',
           );
         }
       }
+
+      stack.dispose();
+    });
+
+    test('a prop farther away is seen more edge-on', () async {
+      // A single camera pitch kept a house across the map showing its whole
+      // roof. The elevation to the eye closes with distance, so the far prop
+      // must be squashed harder than the near one.
+      final stack = await _solidStack(0xFFFF0000);
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0.4, pitch: 1.1, distance: 480),
+        zoom: 1.2,
+      );
+      const size = ui.Size(900, 600);
+      final near = SpriteStackSceneObject(stack: stack);
+      final far = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(0, 1200, 0),
+      );
+
+      final nearPitch = scene.projectObject(near, size)!.pitch;
+      final farPitch = scene.projectObject(far, size)!.pitch;
+
+      expect(nearPitch, closeTo(1.1, 1e-9));
+      expect(farPitch, lessThan(nearPitch));
+      expect(farPitch, lessThan(0.6));
 
       stack.dispose();
     });
@@ -482,12 +515,19 @@ void main() {
       const expectedYaw = 0.4 - objectYaw + math.pi;
 
       // The target travels from far south to far north, so the camera passes
-      // the prop; the prop's own angles must not move at all.
+      // the prop; the yaw must not move at all. The pitch does change with the
+      // distance — that is the point of it — but must track the elevation.
       for (var i = 0; i <= 240; i++) {
         scene.camera.target = SpriteStackPoint(0, -600 + i * 4.0, 26);
         final projection = scene.projectObject(object, size)!;
         expect(projection.yaw, closeTo(expectedYaw, 1e-12), reason: 'step $i');
-        expect(projection.pitch, closeTo(1.1, 1e-12), reason: 'step $i');
+
+        final toCamera = scene.camera.eye - object.position;
+        final elevation = math.atan2(
+          toCamera.z,
+          math.sqrt(toCamera.x * toCamera.x + toCamera.y * toCamera.y),
+        );
+        expect(projection.pitch, closeTo(elevation, 1e-12), reason: 'step $i');
       }
 
       // Turning the camera does turn the prop, one for one with the world:
