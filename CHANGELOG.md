@@ -1,25 +1,7 @@
-## Unreleased
+## 0.7.0 — 2026-12-10
 
-### Fixed
-
-- **Props no longer spin as the camera travels past them.** A world-aligned
-  prop's sprite yaw/pitch used to come from the eye-to-prop ray. A follow
-  camera that only *moves* changes that ray continuously, so scenery rotated
-  even when the camera was not turning — a house visibly spun as the subject
-  drove past it, and a prop slipping behind the subject (close to the eye)
-  swept through nearly a right angle, with every cross-section opening at once.
-  The sprite now shares the camera's orientation (`yaw = camera.yaw -
-  object.yaw + π`, `pitch = camera.pitch`), so translating the camera moves
-  props across the screen without turning them, while orbiting still turns
-  them with the ground plane. This replaces the old footprint-fit nudge as
-  well: it was the same per-prop ray in disguise.
-
-### Changed
-
-- `SpriteStackGround.colorAt` may now return `null`, meaning "use the texture
-  (or `fill`/`checker`) for this cell". A function that always returns a colour
-  is still assignable, so existing code is unaffected; the return type merely
-  widened from `Color` to `Color?`.
+No breaking API changes: existing code keeps compiling. The scene fix below
+does change how world-aligned props are oriented — see **Fixed**.
 
 ### Added
 
@@ -46,7 +28,6 @@
 - `SpriteStackGroundTexture.filterQuality` (nearest keeps hard pixel edges, low
   smooths and mipmaps) and `SpriteStackGroundTexture.image(...)` for a texture
   decoded elsewhere.
-
 - **World bounds.** `SpriteStackWorldBounds.rect(rect, softMargin:)` and
   `.circle(centre, radius, softMargin:)` describe a playable region, and
   `scene.move(..., bounds:)` keeps the body inside it — without turning the edge
@@ -114,6 +95,27 @@
   `SpriteStackSceneObject.animation`, copying the current frame into
   `object.frame`. Screens no longer have to wire a ticker just to keep sway and
   frame playback running.
+
+### Changed
+
+- `SpriteStackGround.colorAt` may now return `null`, meaning "use the texture
+  (or `fill`/`checker`) for this cell". A function that always returns a colour
+  is still assignable, so existing code is unaffected; the return type merely
+  widened from `Color` to `Color?`.
+
+### Fixed
+
+- **Props no longer spin as the camera travels past them.** A world-aligned
+  prop's sprite yaw/pitch used to come from the eye-to-prop ray. A follow
+  camera that only *moves* changes that ray continuously, so scenery rotated
+  even when the camera was not turning — a house visibly spun as the subject
+  drove past it, and a prop slipping behind the subject (close to the eye)
+  swept through nearly a right angle, with every cross-section opening at once.
+  The sprite now shares the camera's orientation (`yaw = camera.yaw -
+  object.yaw + π`, `pitch = camera.pitch`), so translating the camera moves
+  props across the screen without turning them, while orbiting still turns
+  them with the ground plane. This replaces the old footprint-fit nudge as
+  well: it was the same per-prop ray in disguise.
 
 ## 0.6.0 — 2026-11-29
 

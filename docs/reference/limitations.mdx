@@ -53,14 +53,13 @@ description: What flutter_sprite_stack does not do.
 - **`SpriteStack.fromImage` cannot derive a footprint**, because it has no raw
   pixels to read. Give it an explicit `SpriteStackCollider.size` (and `height`
   if `stepHeight` matters) instead.
-- **A sprite is a flat billboard.** The scene rotates each prop so its footprint
-  splits the twist between the projected edges, but keeps the squash at
-  `sin(elevation)` from the ray. Forcing both edges exactly parallel would need
-  a squash of `0.05x..2.5x` the physical one depending on where the prop sits,
-  which the renderer would apply to the whole body — props would breathe as the
-  camera orbits, and the exact solve has no answer for part of the orbit. So a
-  perspective quad is approximated, not matched: expect a couple of degrees of
-  residual twist near the corners. A footprint viewed nearly edge-on (camera at
-  ground level) keeps the ray yaw, because the projected quad collapses and the
-  fit is ill-conditioned. Closing the gap would need the ground slice
-  rasterised with a per-row perspective scale.
+- **A sprite is a flat billboard.** Every prop is drawn with the camera's own
+  view angles (`yaw = camera.yaw - object.yaw + π`, `pitch = camera.pitch`), not
+  with the exact perspective at its own position. That is what keeps props
+  still while a follow camera travels past them: deriving the angles from the
+  eye-to-prop ray instead makes them spin as the camera moves, and opens every
+  cross-section at once when a prop passes under the eye. The cost is that away
+  from the centre of the frame the footprint does not follow the projected
+  ground lines exactly: expect several degrees of residual twist near the
+  corners. Closing that gap would need the ground slice rasterised with a
+  per-row perspective scale.
