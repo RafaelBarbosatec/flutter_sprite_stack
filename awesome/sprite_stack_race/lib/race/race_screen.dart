@@ -4,24 +4,31 @@ import 'package:flutter/material.dart';
 
 import 'f1_car.dart';
 import 'race_state.dart';
+import 'car_spec.dart';
 import 'scenery.dart';
+import 'skid_marks.dart';
 import 'touch_controls.dart';
 import 'track.dart';
-import 'track_lines.dart';
+import 'track_ground.dart';
 import 'track_tileset.dart';
 
-/// A small Bonfire game: drive the sprite-stacked F1 car around a circuit.
-class F1GameScreen extends StatefulWidget {
-  const F1GameScreen({super.key});
+/// The race itself: a Bonfire game with the sprite-stacked car around
+/// Interlagos.
+class RaceScreen extends StatefulWidget {
+  const RaceScreen({super.key, this.car = CarSpec.f1});
+
+  /// The car the player picked in the garage.
+  final CarSpec car;
 
   @override
-  State<F1GameScreen> createState() => _F1GameScreenState();
+  State<RaceScreen> createState() => _RaceScreenState();
 }
 
-class _F1GameScreenState extends State<F1GameScreen> {
+class _RaceScreenState extends State<RaceScreen> {
   final Track _track = Track();
   final RaceState _race = RaceState();
   final DriveInput _input = DriveInput();
+  late final SkidMarks _skids = SkidMarks(_track);
   Widget? _game;
   bool _ready = false;
   Object? _error;
@@ -68,10 +75,13 @@ class _F1GameScreenState extends State<F1GameScreen> {
 
   Widget _buildGame() {
     final car = F1Car(
+      spec: widget.car,
       center: _track.startPosition,
+      heading: _track.startHeading,
       track: _track,
       race: _race,
       touch: _input,
+      skids: _skids,
       onError: _onLoadError,
     );
 
@@ -79,7 +89,8 @@ class _F1GameScreenState extends State<F1GameScreen> {
       map: TrackTileset(_track).buildWorldMap(),
       player: car,
       components: [
-        TrackLines(_track),
+        TrackGround(_track),
+        _skids,
         Scenery(track: _track, onError: _onLoadError),
       ],
       playerControllers: [
@@ -93,8 +104,15 @@ class _F1GameScreenState extends State<F1GameScreen> {
         ),
       ],
       cameraConfig: CameraConfig(
-        zoom: 2,
-        speed: 8,
+        // Phones have a much narrower field of view than a desktop window, so
+        // the same zoom feels claustrophobic: pull back there.
+        zoom: _isTouch ? 1.35 : 2,
+        // `speed` is how hard the follow lerps towards the car each second.
+        // The default dead zone (16 px) plus a soft follow used to leave the
+        // car ~76 world px ahead of the camera at top speed, which on a phone
+        // put it near the bottom edge. This keeps it within a few dozen pixels
+        // of the centre, so there is always road visible ahead.
+        speed: _isTouch ? 24 : 14,
         moveOnlyMapArea: true,
       ),
       onReady: (_) => _oLoaded(),

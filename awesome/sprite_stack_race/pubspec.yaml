@@ -1,0 +1,27 @@
+name: sprite_stack_race
+description: A racing game built with flutter_sprite_stack and Bonfire.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+  flutter: '>=3.27.0'
+
+dependencies:
+  bonfire: ^4.2.2
+  flutter:
+    sdk: flutter
+  flutter_sprite_stack:
+    path: ../../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: '>=4.0.0 <7.0.0'
+
+flutter:
+  uses-material-design: true
+  assets:
+    - sprites/car/slices.png
+    - sprites/house/slices.png
+    - sprites/tree/slices.png

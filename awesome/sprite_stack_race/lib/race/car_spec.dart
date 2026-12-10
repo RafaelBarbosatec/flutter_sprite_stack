@@ -1,0 +1,79 @@
+import 'package:flutter/foundation.dart';
+
+/// One playable car.
+///
+/// The three ratings are the numbers the garage shows and the only thing that
+/// changes between cars: everything else (acceleration, braking, top speed,
+/// steering lock) is derived from them, so a new car is one literal in
+/// [CarSpec.roster] plus its slice strip.
+@immutable
+class CarSpec {
+  const CarSpec({
+    required this.id,
+    required this.name,
+    required this.team,
+    required this.asset,
+    required this.slices,
+    required this.scale,
+    required this.acceleration,
+    required this.cornering,
+    required this.topSpeed,
+  });
+
+  /// Stable id, used by tests and by the saved selection later on.
+  final String id;
+
+  /// Shown in the garage and on the home screen.
+  final String name;
+
+  /// Livery name under the car name.
+  final String team;
+
+  /// Slice strip, relative to the assets root.
+  final String asset;
+
+  /// Number of slices in [asset] (the strip is split evenly).
+  final int slices;
+
+  /// Sprite scale that puts every car at roughly the same on-track width.
+  final double scale;
+
+  /// 0..10 ratings.
+  final double acceleration;
+  final double cornering;
+  final double topSpeed;
+
+  // Physics, in world pixels and seconds (4 px = 1 m). The ratings map onto the
+  // old hand-tuned constants: a 10 in a stat is exactly what the single car
+  // used before the garage existed, so the handling still feels the same.
+  double get accelRate => 120 + 14 * acceleration;
+  double get brakeRate => 450 + 20 * cornering;
+  double get maxSpeed => 300 + 18 * topSpeed;
+  double get maxGrassSpeed => maxSpeed * 0.31;
+  double get maxReverse => maxSpeed * 0.25;
+
+  /// Steering lock, in radians per second.
+  double get turnRate => 1.8 + 0.1 * cornering;
+
+  /// The car the project shipped with: red and white, 15 slices.
+  ///
+  /// Its ratings are all 10, so the derived physics is exactly the set of
+  /// constants the car used before the garage existed.
+  static const CarSpec f1 = CarSpec(
+    id: 'f1',
+    name: 'F1',
+    team: 'Vermelho · Prata',
+    asset: 'sprites/car/slices.png',
+    slices: 15,
+    scale: 0.8,
+    acceleration: 10,
+    cornering: 10,
+    topSpeed: 10,
+  );
+
+  /// Every car the garage offers. New cars go here plus their slice strip.
+  static const List<CarSpec> roster = [f1];
+
+  static CarSpec byId(String id) =>
+      roster.firstWhere((car) => car.id == id, orElse: () => f1);
+}
