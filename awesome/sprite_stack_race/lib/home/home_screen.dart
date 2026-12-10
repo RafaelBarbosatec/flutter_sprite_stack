@@ -135,9 +135,9 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
-        const ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 430),
-          child: Text(
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 430),
+          child: const Text(
             'Pilote o carro empilhado em fatias por Interlagos. Freie forte, '
             'use a grama para escapar largo e deixe marca preta no asfalto.',
             style: TextStyle(fontSize: 15, height: 1.45, color: Colors.white70),
