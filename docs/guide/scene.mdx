@@ -11,7 +11,7 @@ engine-free: it only needs a `Canvas`, and it draws every prop with the same
 position derived from the camera.
 
 The scene does **not** draw a mesh. It projects each prop's footprint centre,
-derives the sprite yaw and pitch from the camera-to-prop vector, scales by depth
+derives the sprite yaw and pitch from the camera's orientation, scales by depth
 and paints far to near. Props are **world-aligned by default**, so they follow
 the projected ground grid and read as fixed objects on the map while the camera
 moves — orbiting reveals every side of their cross-sections.
@@ -23,19 +23,17 @@ what keeps the pixels inside the collision box when the camera orbits. The
 `anchor` option on `SpriteStack.render` itself still defaults to the classic
 `bottomCentre`, so a plain sprite outside a scene is unaffected.
 
-**The yaw comes from the projection, not just from the ray to the prop.**
-A perspective ground plane does not keep its lines parallel: away from the
-centre of the frame they turn towards their vanishing points. The scene fits the
-projection at each prop and rotates the sprite so its footprint splits the
-remaining twist between the two edges — otherwise a house in the corner of the
-view sits a few degrees twisted inside its own collision box.
+**Props share the camera's view angles.** A world-aligned sprite is drawn with
+`yaw = camera.yaw - object.yaw + π` and `pitch = camera.pitch`, for every prop.
+A camera that only **travels** therefore never rotates a prop: it moves on
+screen, but keeps its facing. Orbiting the camera turns every prop with the
+ground plane, which is what keeps them consistent with the painted cells.
 
-The **squash** stays `sin(elevation)` from the camera-to-prop ray. It would be
-possible to choose a squash that makes both edges exactly parallel, but the
-renderer applies that squash to the whole body, and the value it would need
-swings between `0.05x` and `2.5x` of the physical one as the camera orbits —
-props visibly breathe, and the exact solve has no answer at all for part of the
-orbit. On the optical axis the fit reduces to the camera-to-prop azimuth.
+Deriving those angles from the eye-to-prop ray instead is closer to a true
+perspective view, but it makes props spin as the camera drives past them —
+worst when one slips behind the subject, close to the eye, where the ray swings
+fastest — and it opens every cross-section at once as a prop passes under the
+camera. The scene keeps them fixed to the camera orientation instead.
 
 ## A minimal scene
 
@@ -86,7 +84,7 @@ want crisp pixels.
 
 | `billboard` | `yaw` means | Use for |
 | --- | --- | --- |
-| `false` (default) | A rotation **in the world**. The scene derives the visible sprite yaw and pitch from the camera-to-prop vector, so the prop turns with the ground plane as the camera orbits or follows | Houses, trees, vehicles that turn with their heading |
+| `false` (default) | A rotation **in the world**. The scene derives the visible sprite yaw and pitch from the camera's orientation, so the prop turns with the ground plane when the camera orbits — and stays put when the camera only travels past it | Houses, trees, vehicles that turn with their heading |
 | `true` | A fixed **screen-space** angle. The camera orbit does not rotate the prop at all | Stylised scenery that must keep one facing in a fly-over |
 
 World-aligned is the safe default: it keeps props consistent with the painted
@@ -698,11 +696,11 @@ follow.update(scene.camera, subject: car.position, yaw: car.yaw,
 ```
 
 The lag is the point. The subject is world-aligned (the default), so the scene
-derives its sprite yaw from the camera-to-prop vector: a camera that copied the
-car's yaw instantly would keep that difference at zero and the car would never
-appear to rotate — the world would just spin around a locked sprite. Trailing
-the subject by a fraction of a second exposes the turn. `distance` and `pitch`
-stay in the caller's hands.
+derives its sprite yaw from the camera's yaw relative to the subject's own: a
+camera that copied the car's yaw instantly would keep that difference at zero
+and the car would never appear to rotate — the world would just spin around a
+locked sprite. Trailing the subject by a fraction of a second exposes the turn.
+`distance` and `pitch` stay in the caller's hands.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |

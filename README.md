@@ -149,10 +149,11 @@ drawing stays anchored by its feet while the bounds change.
 `SpriteStackScene` places stacks in a world with an orbiting camera — no engine
 required. It projects each prop's ground point with perspective and draws far
 to near. By default props stay **world-aligned**: the scene derives each prop's
-visible yaw and pitch from the camera-to-prop vector, so every prop follows the
+visible yaw and pitch from the camera's orientation, so every prop follows the
 projected ground grid and reads as a fixed object on the map while the camera
-moves (orbit **or** follow). Set `billboard: true` for a true billboard that
-keeps a fixed screen-space facing instead.
+moves — orbiting turns it with the world, while a camera that only travels past
+it does not rotate it. Set `billboard: true` for a true billboard that keeps a
+fixed screen-space facing instead.
 
 ```dart
 final scene = SpriteStackScene(
@@ -243,11 +244,11 @@ follow.update(scene.camera, subject: car.position, yaw: car.yaw,
 ```
 
 The lag is the point. The subject is world-aligned (the default), so the scene
-derives its sprite yaw from the camera-to-prop vector: a camera that copied the
-car's yaw instantly would keep that difference at zero and the car would never
-appear to rotate — the world would just spin around a locked sprite. Trailing
-the subject by a fraction of a second exposes the turn. `distance` and `pitch`
-stay in the caller's hands.
+derives its sprite yaw from the camera's yaw relative to the subject's own: a
+camera that copied the car's yaw instantly would keep that difference at zero
+and the car would never appear to rotate — the world would just spin around a
+locked sprite. Trailing the subject by a fraction of a second exposes the turn.
+`distance` and `pitch` stay in the caller's hands.
 
 **Culling.** Props behind the near plane, props whose projected bounds miss the
 canvas and props smaller than `minimumProjectedPixels` (default `0.5`) never
