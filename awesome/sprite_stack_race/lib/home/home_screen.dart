@@ -23,7 +23,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Below this width the hero and the circuit card stack vertically.
   static const double _wideBreakpoint = 820;
 
-  /// The car picked in the garage; Scarlet until the player changes it.
+  /// The car picked in the garage; the F1 until the player changes it.
   CarSpec _car = CarSpec.roster.first;
 
   void _openRace(BuildContext context) {

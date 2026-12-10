@@ -22,7 +22,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - sprites/cars/azure/slices.png
-    - sprites/cars/scarlet/slices.png
+    - sprites/car/slices.png
     - sprites/house/slices.png
     - sprites/tree/slices.png

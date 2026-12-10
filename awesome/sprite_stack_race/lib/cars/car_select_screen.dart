@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
@@ -43,13 +41,13 @@ class CarSelectScreen extends StatelessWidget {
             ];
 
             if (wide) {
-              return Padding(
+              return SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(padding, 8, padding, padding),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (final card in cards) ...[
-                      Expanded(child: card),
+                      SizedBox(width: 430, child: card),
                       const SizedBox(width: 24),
                     ],
                   ],
@@ -176,7 +174,11 @@ class _CarCard extends StatelessWidget {
   }
 }
 
-/// Slowly rotating sprite stack of the car.
+/// The car rendered from its own slice strip.
+///
+/// The picture is baked once — one yaw bucket, one software render — and then
+/// replayed. A spinning preview had to rasterise 36 buckets on load and repaint
+/// every frame, which is what made this screen feel heavy on a phone.
 class _CarPreview extends StatefulWidget {
   const _CarPreview({required this.spec});
 
@@ -186,12 +188,9 @@ class _CarPreview extends StatefulWidget {
   State<_CarPreview> createState() => _CarPreviewState();
 }
 
-class _CarPreviewState extends State<_CarPreview>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 8),
-  )..repeat();
+class _CarPreviewState extends State<_CarPreview> {
+  /// Shows the nose slightly turned so the car reads as a volume, not a decal.
+  static const double _yaw = 0.65;
 
   SpriteStack? _stack;
   CachedStack? _visual;
@@ -213,9 +212,12 @@ class _CarPreviewState extends State<_CarPreview>
         stack.dispose();
         return;
       }
+      // No warm-up: the preview never spins, so only the bucket it paints is
+      // rasterised, once, and then cached.
+      final visual = CachedStack(stack, scale: 2.0, buckets: 8);
       setState(() {
         _stack = stack;
-        _visual = CachedStack(stack, scale: 2.0, buckets: 36)..warmUp();
+        _visual = visual;
       });
     } catch (error) {
       if (mounted) setState(() => _error = error);
@@ -224,7 +226,6 @@ class _CarPreviewState extends State<_CarPreview>
 
   @override
   void dispose() {
-    _spin.dispose();
     _visual?.dispose();
     _stack?.dispose();
     super.dispose();
@@ -232,6 +233,8 @@ class _CarPreviewState extends State<_CarPreview>
 
   @override
   Widget build(BuildContext context) {
+    final visual = _visual;
+
     return SizedBox(
       height: 168,
       child: DecoratedBox(
@@ -243,35 +246,27 @@ class _CarPreviewState extends State<_CarPreview>
           ),
           borderRadius: BorderRadius.all(Radius.circular(14)),
         ),
-        child: _error != null
-            ? const Center(
-                child: Text(
-                  'Falha ao carregar o carro',
-                  style: TextStyle(fontSize: 12, color: Colors.white54),
-                ),
-              )
-            : AnimatedBuilder(
-                animation: _spin,
-                builder: (context, _) {
-                  final visual = _visual;
-                  if (visual == null) {
-                    return const Center(
+        child: RepaintBoundary(
+          child: _error != null
+              ? const Center(
+                  child: Text(
+                    'Falha ao carregar o carro',
+                    style: TextStyle(fontSize: 12, color: Colors.white54),
+                  ),
+                )
+              : visual == null
+                  ? const Center(
                       child: SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                    );
-                  }
-                  return CustomPaint(
-                    painter: _StackPainter(
-                      visual: visual,
-                      yaw: _spin.value * 2 * math.pi,
+                    )
+                  : CustomPaint(
+                      painter: _StackPainter(visual: visual, yaw: _yaw),
+                      size: Size.infinite,
                     ),
-                    size: Size.infinite,
-                  );
-                },
-              ),
+        ),
       ),
     );
   }

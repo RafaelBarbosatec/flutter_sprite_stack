@@ -55,34 +55,25 @@ class CarSpec {
   /// Steering lock, in radians per second.
   double get turnRate => 1.8 + 0.1 * cornering;
 
-  /// Red and white, quick in a straight line and a handful in the twisty bits.
-  static const CarSpec scarlet = CarSpec(
-    id: 'scarlet',
-    name: 'Scarlet',
+  /// The car the project shipped with: red and white, 15 slices.
+  ///
+  /// Its ratings are all 10, so the derived physics is exactly the set of
+  /// constants the car used before the garage existed.
+  static const CarSpec f1 = CarSpec(
+    id: 'f1',
+    name: 'F1',
     team: 'Vermelho · Prata',
-    asset: 'sprites/cars/scarlet/slices.png',
-    slices: 18,
-    scale: 1.11,
-    acceleration: 9,
-    cornering: 6,
-    topSpeed: 9,
-  );
-
-  /// Blue and white, slower on the straights and much happier in a corner.
-  static const CarSpec azure = CarSpec(
-    id: 'azure',
-    name: 'Azure',
-    team: 'Azul · Branco',
-    asset: 'sprites/cars/azure/slices.png',
+    asset: 'sprites/car/slices.png',
     slices: 15,
-    scale: 1.25,
-    acceleration: 6,
-    cornering: 9,
-    topSpeed: 8,
+    scale: 0.8,
+    acceleration: 10,
+    cornering: 10,
+    topSpeed: 10,
   );
 
-  static const List<CarSpec> roster = [scarlet, azure];
+  /// Every car the garage offers. New cars go here plus their slice strip.
+  static const List<CarSpec> roster = [f1];
 
   static CarSpec byId(String id) =>
-      roster.firstWhere((car) => car.id == id, orElse: () => scarlet);
+      roster.firstWhere((car) => car.id == id, orElse: () => f1);
 }

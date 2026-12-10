@@ -15,7 +15,7 @@ import 'track_tileset.dart';
 /// The race itself: a Bonfire game with the sprite-stacked car around
 /// Interlagos.
 class RaceScreen extends StatefulWidget {
-  const RaceScreen({super.key, this.car = CarSpec.scarlet});
+  const RaceScreen({super.key, this.car = CarSpec.f1});
 
   /// The car the player picked in the garage.
   final CarSpec car;

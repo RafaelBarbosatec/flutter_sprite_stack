@@ -39,7 +39,7 @@ void main() {
                   picked = await Navigator.of(context).push<CarSpec>(
                     MaterialPageRoute<CarSpec>(
                       builder: (_) =>
-                          const CarSelectScreen(selected: CarSpec.scarlet),
+                          const CarSelectScreen(selected: CarSpec.f1),
                     ),
                   );
                 },
@@ -57,15 +57,13 @@ void main() {
     }
 
     expect(tester.takeException(), isNull);
-    expect(find.text('SCARLET'), findsOneWidget);
-    expect(find.text('AZURE'), findsOneWidget);
+    expect(find.text('F1'), findsOneWidget);
 
-    // Scarlet is the current car, so Azure is the only one with "ESCOLHER".
-    await tester.tap(find.text('ESCOLHER'));
+    await tester.tap(find.text('CORRER COM ESTE'));
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    expect(picked?.id, 'azure');
+    expect(picked?.id, 'f1');
   });
 }
