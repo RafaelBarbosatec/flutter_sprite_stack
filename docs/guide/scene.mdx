@@ -23,17 +23,22 @@ what keeps the pixels inside the collision box when the camera orbits. The
 `anchor` option on `SpriteStack.render` itself still defaults to the classic
 `bottomCentre`, so a plain sprite outside a scene is unaffected.
 
-**Props share the camera's view angles.** A world-aligned sprite is drawn with
-`yaw = camera.yaw - object.yaw + π` and `pitch = camera.pitch`, for every prop.
-A camera that only **travels** therefore never rotates a prop: it moves on
-screen, but keeps its facing. Orbiting the camera turns every prop with the
-ground plane, which is what keeps them consistent with the painted cells.
+**Props share the camera's yaw, not its pitch.** A world-aligned sprite is
+drawn with `yaw = camera.yaw - object.yaw + π`, so a camera that only
+**travels** never rotates a prop: it moves on screen, but keeps its facing.
+Orbiting the camera turns every prop with the ground plane, which is what keeps
+them consistent with the painted cells.
 
-Deriving those angles from the eye-to-prop ray instead is closer to a true
-perspective view, but it makes props spin as the camera drives past them —
-worst when one slips behind the subject, close to the eye, where the ray swings
-fastest — and it opens every cross-section at once as a prop passes under the
-camera. The scene keeps them fixed to the camera orientation instead.
+The pitch follows each prop's own elevation to the eye
+(`atan2(eye.z - prop.z, horizontal distance)`). That is what makes distance
+readable: a house across the map is seen almost edge-on, so it shows its walls
+instead of its whole roof, while one next to the camera opens up. Billboards
+keep the camera's pitch instead, because they face the screen.
+
+Deriving the **yaw** from the eye-to-prop ray is closer to a true perspective
+view, but it makes props spin as the camera drives past them — worst when one
+slips behind the subject, close to the eye, where the ray swings fastest. The
+scene takes only the yaw from the camera orientation.
 
 ## A minimal scene
 

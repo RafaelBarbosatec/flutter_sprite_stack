@@ -55,7 +55,7 @@ Or add it manually:
 
 ```yaml
 dependencies:
-  flutter_sprite_stack: ^0.6.0
+  flutter_sprite_stack: ^0.7.0
 ```
 
 Requires Flutter 3.22+ and Dart 3.5+. Works on every platform Flutter supports,
@@ -784,7 +784,7 @@ whether to keep your version or take the upstream one.
 #### Version note
 
 The skills travel with the package version, so `-p flutter_sprite_stack` needs a
-published `0.6.0` or newer. To track the repository's `main` instead, install
+published `0.7.0` or newer. To track the repository's `main` instead, install
 them straight from the repository:
 
 ```bash
@@ -960,8 +960,8 @@ off and walk through them for comparison.
 ## Roadmap
 
 The 3D scene work is ordered in [ROADMAP.md](ROADMAP.md): the environment, then
-walking around it, then collision. The first three are shipped; camera helpers,
-world bounds and grouping are next.
+walking around it, then collision. The scene, collision, world bounds and the
+follow camera are shipped; camera helpers, grouping and occlusion are next.
 
 ## Contributing
 
