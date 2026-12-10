@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import '../app_theme.dart';
-import '../race/cached_stack.dart';
 import '../race/car_spec.dart';
 
 /// Garage: the car roster with the three stats that make each car different.
@@ -174,11 +173,8 @@ class _CarCard extends StatelessWidget {
   }
 }
 
-/// The car rendered from its own slice strip.
-///
-/// The picture is baked once — one yaw bucket, one software render — and then
-/// replayed. A spinning preview had to rasterise 36 buckets on load and repaint
-/// every frame, which is what made this screen feel heavy on a phone.
+/// The car rendered from its own slice strip with the package widget, so it
+/// spins and stays centred without any layout maths here.
 class _CarPreview extends StatefulWidget {
   const _CarPreview({required this.spec});
 
@@ -189,11 +185,7 @@ class _CarPreview extends StatefulWidget {
 }
 
 class _CarPreviewState extends State<_CarPreview> {
-  /// Shows the nose slightly turned so the car reads as a volume, not a decal.
-  static const double _yaw = 0.65;
-
   SpriteStack? _stack;
-  CachedStack? _visual;
   Object? _error;
 
   @override
@@ -212,13 +204,7 @@ class _CarPreviewState extends State<_CarPreview> {
         stack.dispose();
         return;
       }
-      // No warm-up: the preview never spins, so only the bucket it paints is
-      // rasterised, once, and then cached.
-      final visual = CachedStack(stack, scale: 2.0, buckets: 8);
-      setState(() {
-        _stack = stack;
-        _visual = visual;
-      });
+      setState(() => _stack = stack);
     } catch (error) {
       if (mounted) setState(() => _error = error);
     }
@@ -226,14 +212,13 @@ class _CarPreviewState extends State<_CarPreview> {
 
   @override
   void dispose() {
-    _visual?.dispose();
     _stack?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final visual = _visual;
+    final stack = _stack;
 
     return SizedBox(
       height: 168,
@@ -246,49 +231,32 @@ class _CarPreviewState extends State<_CarPreview> {
           ),
           borderRadius: BorderRadius.all(Radius.circular(14)),
         ),
-        child: RepaintBoundary(
-          child: _error != null
-              ? const Center(
-                  child: Text(
-                    'Falha ao carregar o carro',
-                    style: TextStyle(fontSize: 12, color: Colors.white54),
-                  ),
-                )
-              : visual == null
-                  ? const Center(
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : CustomPaint(
-                      painter: _StackPainter(visual: visual, yaw: _yaw),
-                      size: Size.infinite,
+        child: _error != null
+            ? const Center(
+                child: Text(
+                  'Falha ao carregar o carro',
+                  style: TextStyle(fontSize: 12, color: Colors.white54),
+                ),
+              )
+            : stack == null
+                ? const Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-        ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: SpriteStackWidget(
+                      stack: stack,
+                      scale: 2,
+                      spin: 0.55,
+                    ),
+                  ),
       ),
     );
   }
-}
-
-class _StackPainter extends CustomPainter {
-  const _StackPainter({required this.visual, required this.yaw});
-
-  final CachedStack visual;
-  final double yaw;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.translate(size.width / 2, size.height * 0.82);
-    visual.paint(canvas, yaw);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _StackPainter oldDelegate) =>
-      oldDelegate.yaw != yaw || oldDelegate.visual != visual;
 }
 
 class _StatBar extends StatelessWidget {

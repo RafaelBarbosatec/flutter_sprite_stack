@@ -1,11 +1,54 @@
 ---
 title: Plain Flutter
-description: Render a SpriteStack with CustomPaint and SpriteStackPainter.
+description: Drop a SpriteStack into a widget tree, or paint it yourself.
 ---
 
 # Plain Flutter
 
-Wrap a `SpriteStack` in a `CustomPaint` using `SpriteStackPainter`:
+## The widget
+
+`SpriteStackWidget` is the shortest path: it centres the stack in whatever box
+you give it and can spin it on its own.
+
+```dart
+final robot = await SpriteStack.load('props/robot/slices.png', sliceCount: 24);
+
+SizedBox(
+  width: 240,
+  height: 240,
+  child: SpriteStackWidget(stack: robot, scale: 5, spin: 0.6),
+)
+```
+
+| Parameter | What it does |
+| --- | --- |
+| `scale` | logical pixels per art pixel |
+| `spin` | radians per second; `0` keeps it still, negative spins the other way |
+| `yaw` | base rotation, added to the spun angle |
+| `center` | lifts the body into the middle of the box (default `true`) |
+| `size` | fixed box; when omitted the widget fills its parent |
+| `pitch`, `spacing`, `frame`, `motion`, `cut`, `outline`, `shadow`, `stackPaint` | passed straight to the painter |
+
+### Why centring needs a widget
+
+The renderer anchors the **ground slice** at `position`, so a plain `CustomPaint`
+puts the prop on the bottom edge of the canvas. That is right for a prop standing
+on a floor, but wrong for a preview: once the slices overlap, the body also sits
+visibly low — up to ~12% of its height, because the strip has transparent padding
+and the projected slices stack upwards from the anchor.
+
+`SpriteStackWidget` renders the stack offscreen once, measures the **silhouette**
+(not the slice box) and lifts the drawing by half the leftover space. It averages
+over six angles on purpose: measuring every frame is what makes a spinning prop
+bob up and down.
+
+The widget does **not** own the stack. Dispose it yourself, and share one stack
+between as many widgets as you like — the measurement is cached per stack.
+
+## The painter
+
+If you need full control, wrap the stack in a `CustomPaint` with
+`SpriteStackPainter`:
 
 ```dart
 CustomPaint(
@@ -20,7 +63,18 @@ CustomPaint(
 
 `SpriteStackPainter` anchors the stack at the bottom centre of the canvas and
 re-paints when `yaw`, `pitch`, `scale`, `spacing`, `offset`, `outline`, `shadow`,
-their colors or `stackPaint` change.
+their colors or `stackPaint` change. Because of that anchor, pass an `offset` if
+you want the body centred:
+
+```dart
+final height = robot.heightFor(pitch: pitch, spacing: 1) * scale;
+SpriteStackPainter(
+  stack: robot,
+  offset: Offset(0, (height - size.height) / 2),
+)
+```
+
+## Raw canvas
 
 You can also call `render` directly on any `Canvas`:
 
