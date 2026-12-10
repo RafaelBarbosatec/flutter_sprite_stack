@@ -56,9 +56,10 @@ Polish that makes the environment read as a place (still no gameplay):
       fade (`step: 0` hides the lines).
 - [x] textured ground, mosaic: `SpriteStackGround.texture` samples a tiled image
       once per cell, so the mapping is exact without subdivision or a shader.
-- [ ] smooth textured ground: one quad with an `ImageShader` driven by the
-      plane's homography. Exact and one draw, but `Matrix4` perspective support
-      in Impeller has to be proven on a device first.
+- [x] smooth textured ground: `SpriteStackGround.textureMode:
+      SpriteStackGroundTextureMode.perspective` draws the floor as one quad with
+      the plane's homography in the `ImageShader` — texel density independent of
+      `cellSize`, one draw. Still to prove on Impeller.
 - [x] screen-space `roll` in the renderer (`render(roll:, rollPivot:)`,
       `boundsFor`, `bake`, painter, turntable) for banking and leaning props.
       A true 3D roll needs the volume re-sliced along tilted planes — out of

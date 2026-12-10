@@ -176,9 +176,54 @@ ground: SpriteStackGround(
 a track: paint asphalt from the texture, then return kerbs and grass from
 `colorAt` and let `null` fall through to the texture where the asphalt is.
 
-For a *smooth*, perspective-correct texture, a single quad with an
-`ImageShader` driven by the plane's homography is the exact approach — it is on
-the roadmap, and it carries an Impeller risk the mosaic does not.
+### Perspective texture
+
+The mosaic is exact but blocky, and its detail is capped by `cellSize`. For a
+continuous floor — asphalt grain, painted lines, tiles — switch the same texture
+to a single quad with the plane's homography in the shader:
+
+```dart
+final map = await SpriteStackGroundTexture.decode(
+  asphaltImage,          // 128 x 128 px
+  tileSize: 128,         // one texel per world unit: 1 art pixel
+);
+
+ground: SpriteStackGround(
+  extent: 900,
+  texture: map,
+  textureMode: SpriteStackGroundTextureMode.perspective,
+)
+```
+
+Now `cellSize` is ignored: the floor is **one draw call**, and the GPU divides
+by depth per pixel, so the mapping stays correct all the way to the horizon.
+
+**Matching the sprite pixel grid.** This is the mode to use when the floor has
+to feel like the same artwork as the props. One world unit is one art pixel
+(`SpriteStackPoint`), `zoom` screen pixels at the target plane, and a sprite
+slice is drawn one art pixel per unit — so a texture with **one texel per world
+unit** has exactly the same pixel size as the sprites, at every depth. For
+comparison, at `zoom: 1.2` a 24-unit mosaic block is 29 px, while the sprite's
+art pixel is 1.2 px: 24× coarser. With the perspective texture both are 1.2 px.
+
+Two consequences worth planning for:
+
+- **The tile has to be big.** At one texel per unit a 16 px tile repeats every
+  16 units, which under a car reads as obvious wallpaper. A floor wants a
+  256–1024 px map, or a small tile plus a low-frequency overlay.
+- **Integer zoom looks sharper.** `zoom: 1.2` makes every art pixel 1.2 screen
+  pixels. Both the floor and the props blur *equally*, which is consistent, but
+  for crisp pixel art pick an integer `zoom` (or one where `zoom × dpr` is an
+  integer on the target device).
+
+Limits of the mode: `colorAt` and `fadeColor`/`fadeDistance` are per cell and do
+not run here — bake what you need into the image, and do distance fog in your
+own overlay. The floor is drawn as a subdivided mesh whose vertices carry the
+texel of their world position; `drawVertices` interpolates those affinely, so the
+cells are kept small enough that the error inside one is under a pixel. That is
+the portable path: a single quad with a projective `ImageShader` matrix is exact
+on Skia but some backends (Impeller) sample it from the wrong place and the
+floor comes out as noise.
 
 ### Fade and steep cameras
 

@@ -9,6 +9,25 @@
 
 ### Added
 
+- **Perspective ground texture.** `SpriteStackGround.textureMode:
+  SpriteStackGroundTextureMode.perspective` draws the whole floor as **one
+  textured mesh** built from the ground plane's projection, so the texels land
+  perspective-correct while the shader itself stays affine. Detail now comes
+  from the image rather than the cell grid: `cellSize` stops mattering, the cost
+  is one draw call, and the floor can reach the same texel density as the sprite
+  art. It needs `SpriteStackGroundTexture.image` (built by `.image(...)` or
+  `decode(...)`, which keeps the image); a texture with pixels only falls back
+  to the mosaic. `fadeColor`/`fadeDistance` are per-cell and do not apply here.
+- `SpriteStackScene.groundHomography(size)` exposes the same projective mapping
+  as a `SpriteStackHomography` — useful for decals, shadows and anything that
+  has to lie on the floor with the right skew. It agrees with `projectPoint` by
+  construction (there is a test for it).
+- `SpriteStackHomography`: a small 3×3 projective transform with `apply`,
+  `inverse`, `multiplied` and `toMatrix4` for `ui.ImageShader`.
+- `SpriteStackGroundTexture.filterQuality` (nearest keeps hard pixel edges, low
+  smooths and mipmaps) and `SpriteStackGroundTexture.image(...)` for a texture
+  decoded elsewhere.
+
 - **World bounds.** `SpriteStackWorldBounds.rect(rect, softMargin:)` and
   `.circle(centre, radius, softMargin:)` describe a playable region, and
   `scene.move(..., bounds:)` keeps the body inside it — without turning the edge

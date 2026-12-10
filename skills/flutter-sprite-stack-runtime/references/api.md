@@ -341,6 +341,15 @@ followCamera = false, texture})`
   RGBA bytes so it is testable without an image. `tileSize` is how many world
   units one tile covers, and a transparent texel returns `null`, so the base
   colour shows through.
+- `textureMode: SpriteStackGroundTextureMode.perspective` turns the same texture
+  into **one textured mesh** built from the plane's projection: detail
+  independent of `cellSize`, one draw call. Needs `texture.image` (from
+  `.image(...)` or `decode(...)`), ignores `colorAt` and the fade. The mesh keeps
+  it portable — no projective `ImageShader` matrix, which Impeller has sampled
+  from the wrong place. Use one texel per world unit to match the sprite pixel
+  grid.
+- `scene.groundHomography(size)` exposes that mapping as a
+  `SpriteStackHomography` for decals and overlays.
 - `fadeColor` + `fadeDistance`: mix distant cells towards `fadeColor`; `0`
   disables the fade.
 - `step: 0` hides the grid lines; `cellSize: 0` disables cell painting.

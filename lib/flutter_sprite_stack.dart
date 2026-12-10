@@ -9,6 +9,7 @@ export 'src/sprite_stack_collision.dart';
 export 'src/sprite_stack_collision_events.dart';
 export 'src/sprite_stack_follow_camera.dart';
 export 'src/sprite_stack_ground_texture.dart';
+export 'src/sprite_stack_homography.dart';
 export 'src/sprite_stack_mesher.dart';
 export 'src/sprite_stack_motion.dart';
 export 'src/sprite_stack_painter.dart';

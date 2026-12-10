@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'dart:ui' show Color, Offset, Size;
@@ -171,6 +172,91 @@ void main() {
       expect(_count(painted, 0xFF0000), 0);
     });
   });
+
+  group('perspective mode', () {
+    test('each texel lands on its own world position', () async {
+      final image = await _image(const [
+        [0xFFFF0000, 0xFF00FF00],
+        [0xFF0000FF, 0xFFFFFFFF],
+      ]);
+      // 2x2 over 400 world units: every texel covers 200 units, so the centres
+      // are at (100,100), (300,100), (100,300) and (300,300).
+      final texture = SpriteStackGroundTexture.image(
+        image,
+        tileSize: 400,
+        filterQuality: ui.FilterQuality.none,
+      );
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0,
+          pitch: 1.1,
+          distance: 600,
+          target: const SpriteStackPoint(200, 200, 0),
+        ),
+        background: const ui.Color(0xFFFF00FF),
+        ground: SpriteStackGround(
+          extent: 600,
+          step: 0,
+          // Ignored by this mode, on purpose: the grid no longer limits detail.
+          cellSize: 100,
+          texture: texture,
+          textureMode: SpriteStackGroundTextureMode.perspective,
+        ),
+      );
+
+      final painted = await _render(scene, canvas);
+
+      for (final (world, argb) in const [
+        (Offset(100, 100), 0xFF0000),
+        (Offset(300, 100), 0x00FF00),
+        (Offset(100, 300), 0x0000FF),
+        (Offset(300, 300), 0xFFFFFF),
+      ]) {
+        final screen = scene.projectPoint(
+          SpriteStackPoint(world.dx, world.dy, 0),
+          canvas,
+        );
+        expect(screen, isNotNull, reason: 'texel centre off screen: $world');
+        expect(
+          _pixelAt(painted, screen!),
+          argb,
+          reason: 'wrong colour at $world (screen $screen)',
+        );
+      }
+    });
+
+    test('without an image it falls back to the mosaic', () async {
+      // A texture built from raw bytes has no `image`, so the perspective path
+      // cannot sample it; the floor must still be painted, by the cells.
+      final texture = _texture(
+        const [
+          [0xFFFF0000],
+        ],
+        tileSize: 200,
+      );
+      final painted = await _render(
+        SpriteStackScene(
+          camera: SpriteStackCamera.orbit(
+            yaw: 0,
+            pitch: 1.1,
+            distance: 600,
+            target: const SpriteStackPoint(0, 0, 0),
+          ),
+          background: const ui.Color(0xFFFF00FF),
+          ground: SpriteStackGround(
+            extent: 600,
+            step: 0,
+            cellSize: 100,
+            texture: texture,
+            textureMode: SpriteStackGroundTextureMode.perspective,
+          ),
+        ),
+        canvas,
+      );
+
+      expect(_count(painted, 0xFF0000), greaterThan(0));
+    });
+  });
 }
 
 const canvas = Size(400, 300);
@@ -213,6 +299,43 @@ int _count(Uint8List rgba, int argb) {
     if (rgba[i] == r && rgba[i + 1] == g && rgba[i + 2] == b) count++;
   }
   return count;
+}
+
+int _pixelAt(Uint8List rgba, Offset at) {
+  final x = at.dx.round().clamp(0, canvas.width.toInt() - 1);
+  final y = at.dy.round().clamp(0, canvas.height.toInt() - 1);
+  final offset = (y * canvas.width.toInt() + x) * 4;
+  return (rgba[offset] << 16) | (rgba[offset + 1] << 8) | rgba[offset + 2];
+}
+
+Uint8List _bytes(List<List<int>> argb) {
+  final height = argb.length;
+  final width = argb.first.length;
+  final bytes = Uint8List(width * height * 4);
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final value = argb[y][x];
+      final index = (y * width + x) * 4;
+      bytes[index] = (value >> 16) & 0xFF;
+      bytes[index + 1] = (value >> 8) & 0xFF;
+      bytes[index + 2] = value & 0xFF;
+      bytes[index + 3] = (value >> 24) & 0xFF;
+    }
+  }
+  return bytes;
+}
+
+Future<ui.Image> _image(List<List<int>> argb) {
+  final pixels = _bytes(argb);
+  final completer = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    pixels,
+    argb.first.length,
+    argb.length,
+    ui.PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
 }
 
 Future<Uint8List> _render(SpriteStackScene scene, Size size) async {

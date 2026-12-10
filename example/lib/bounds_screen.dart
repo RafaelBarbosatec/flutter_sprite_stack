@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -57,9 +59,36 @@ class _BoundsScreenState extends State<BoundsScreen>
   double _penetration = 0;
   bool _clamped = false;
 
+  /// Which ground mode the demo is showing. Toggled from the app bar.
+  bool _perspective = false;
+  SpriteStackGroundTexture? _mosaicTexture;
+  SpriteStackGroundTexture? _perspectiveTexture;
+
+  /// The floor, built for the current mode.
+  ///
+  /// Both modes share the same camera, extent and colours, so toggling compares
+  /// the surface treatment and nothing else. The window has to outrun what this
+  /// camera can see: at pitch 1.1 the far ground is ~600 units past the eye.
+  /// There is no fade on purpose — a steep camera keeps `depth` nearly constant
+  /// across the floor, so a depth fade only fogs everything.
+  SpriteStackGround _ground() => SpriteStackGround(
+        extent: 900,
+        step: 0,
+        cellSize: 24,
+        followCamera: true,
+        texture: _perspective ? _perspectiveTexture : _mosaicTexture,
+        textureMode: _perspective
+            ? SpriteStackGroundTextureMode.perspective
+            : SpriteStackGroundTextureMode.mosaic,
+        // The perspective shader covers the whole plane, so per-cell colours do
+        // not exist there; the whole map is baked into the texture instead.
+        colorAt: _perspective ? null : _groundColor,
+      );
+
   @override
   void initState() {
     super.initState();
+    _mosaicTexture = _asphaltTexture();
     _scene = SpriteStackScene(
       camera: SpriteStackCamera.orbit(
         // Behind the car: the follow camera expects the sprite's yaw.
@@ -74,19 +103,7 @@ class _BoundsScreenState extends State<BoundsScreen>
         horizon: Color(0xFF27435E),
         bottom: Color(0xFF16232F),
       ),
-      ground: SpriteStackGround(
-        // The window has to outrun what this camera can see: at pitch 1.1 the
-        // far ground is ~600 units past the eye. There is no fade on purpose —
-        // a steep camera keeps `depth` nearly constant across the floor, so a
-        // depth fade only fogs everything and leaves the slightly closer cells
-        // as a visible patchwork of squares behind the car.
-        extent: 900,
-        step: 0,
-        cellSize: 24,
-        followCamera: true,
-        texture: _asphaltTexture(),
-        colorAt: _groundColor,
-      ),
+      ground: _ground(),
     );
     _follow = SpriteStackFollowCamera(
       lookAhead: 70,
@@ -122,6 +139,72 @@ class _BoundsScreenState extends State<BoundsScreen>
       // cell samples its own texel instead of skipping some.
       tileSize: 384,
     );
+  }
+
+  /// Bakes the whole floor — track, kerbs, grass — into one image.
+  ///
+  /// 1024 px over the 1800-unit window is ~1.8 world units per texel: thirteen
+  /// times finer than the 24-unit mosaic, for one draw call. A shipped game
+  /// would bake at **one texel per world unit** (1800 x 1800) so the ground
+  /// pixel grid matches the sprite art exactly; the demo keeps 1024 to stay
+  /// light.
+  static Future<SpriteStackGroundTexture> _bakeMap() async {
+    const size = 1024;
+    const extent = 900.0;
+    final bytes = Uint8List(size * size * 4);
+    for (var py = 0; py < size; py++) {
+      final y = -extent + (py + 0.5) / size * extent * 2;
+      for (var px = 0; px < size; px++) {
+        final x = -extent + (px + 0.5) / size * extent * 2;
+        // The grain is generated per texel, not per world unit: sampling a
+        // 1-unit noise with a 1.8-unit texel turns the asphalt into white noise.
+        final argb =
+            (_groundColor(x, y) ?? Color(_asphaltAt(px, py))).toARGB32();
+        final index = (py * size + px) * 4;
+        bytes[index] = (argb >> 16) & 0xFF;
+        bytes[index + 1] = (argb >> 8) & 0xFF;
+        bytes[index + 2] = argb & 0xFF;
+        bytes[index + 3] = (argb >> 24) & 0xFF;
+      }
+    }
+    final image = await _decode(bytes, size, size);
+    return SpriteStackGroundTexture(
+      width: size,
+      height: size,
+      rgba: bytes,
+      image: image,
+      // The map covers -900..900 and repeats beyond it, so the window never
+      // runs off the texture when the follow camera approaches the world edge.
+      offset: const Offset(-900, -900),
+      tileSize: extent * 2,
+      repeat: true,
+      // Mipmaps: the map is minified hard towards the horizon, and bilinear
+      // sampling without them turns the asphalt grain back into shimmer.
+      filterQuality: ui.FilterQuality.medium,
+    );
+  }
+
+  /// Asphalt grain for the baked map, in the same tonal range as the mosaic
+  /// tile. [px] and [py] are texel coordinates: the grain has to be generated
+  /// at the resolution of the image, otherwise the bake undersamples it and the
+  /// road comes out as white noise.
+  static int _asphaltAt(int px, int py) {
+    final noise = math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
+    final tone = 54 + (noise - noise.floorToDouble()) * 34;
+    final v = tone.floor();
+    return 0xFF000000 | (v << 16) | ((v + 4) << 8) | (v + 9);
+  }
+
+  static Future<ui.Image> _decode(Uint8List pixels, int width, int height) {
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      pixels,
+      width,
+      height,
+      ui.PixelFormat.rgba8888,
+      completer.complete,
+    );
+    return completer.future;
   }
 
   /// Distance from the track centreline, unsigned.
@@ -186,6 +269,10 @@ class _BoundsScreenState extends State<BoundsScreen>
           collider: const SpriteStackCollider(size: Size(70, 60), height: 90),
         ),
       ]);
+      _perspectiveTexture = await _bakeMap();
+      if (!mounted) return;
+      // Start showing the freshly baked map; the toggle switches back.
+      if (_perspective) _scene.ground = _ground();
       setState(() => _loading = false);
     } catch (error) {
       if (!mounted) return;
@@ -330,10 +417,30 @@ class _BoundsScreenState extends State<BoundsScreen>
     super.dispose();
   }
 
+  void _toggleGround() {
+    // The baked map is ready only after loading; before that, stay on mosaic.
+    if (!_perspective && _perspectiveTexture == null) return;
+    setState(() {
+      _perspective = !_perspective;
+      _scene.ground = _ground();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('World bounds + mosaic ground')),
+      appBar: AppBar(
+        title: const Text('World bounds + ground'),
+        actions: [
+          IconButton(
+            tooltip: _perspective
+                ? 'Ground: perspective · tap for mosaic'
+                : 'Ground: mosaic · tap for perspective',
+            icon: Icon(_perspective ? Icons.texture : Icons.grid_on),
+            onPressed: _toggleGround,
+          ),
+        ],
+      ),
       body: Focus(
         focusNode: _focus,
         autofocus: true,
@@ -420,6 +527,13 @@ class _BoundsScreenState extends State<BoundsScreen>
           Text(
             'bounds: $state',
             style: TextStyle(fontSize: 11, color: stateColor),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _perspective
+                ? 'ground: perspective · 1.8 u/texel · 1 draw'
+                : 'ground: mosaic · 24 u/cell · 5625 cells',
+            style: const TextStyle(fontSize: 10, color: Colors.white54),
           ),
         ],
       ),
