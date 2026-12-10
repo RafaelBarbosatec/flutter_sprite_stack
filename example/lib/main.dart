@@ -7,7 +7,6 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'chase_camera_screen.dart';
 import 'collision_screen.dart';
 import 'bounds_screen.dart';
-import 'f1_game/f1_game_screen.dart';
 import 'flight_screen.dart';
 import 'helicopter_screen.dart';
 import 'orbit_scene_screen.dart';
@@ -35,7 +34,6 @@ const _demos = <_Demo>[
   _Demo(Icons.flight, 'Banked flight (roll)', FlightScreen()),
   _Demo(Icons.airplanemode_active, 'Helicopter demo (animated)',
       HelicopterScreen()),
-  _Demo(Icons.sports_score, 'F1 Game', F1GameScreen()),
 ];
 
 enum _SpriteKind { car, spaceship, helicopter, house, tree, palm, robot }

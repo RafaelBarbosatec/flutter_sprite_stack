@@ -11,15 +11,16 @@ import 'track.dart';
 import 'track_ground.dart';
 import 'track_tileset.dart';
 
-/// A small Bonfire game: drive the sprite-stacked F1 car around a circuit.
-class F1GameScreen extends StatefulWidget {
-  const F1GameScreen({super.key});
+/// The race itself: a Bonfire game with the sprite-stacked car around
+/// Interlagos.
+class RaceScreen extends StatefulWidget {
+  const RaceScreen({super.key});
 
   @override
-  State<F1GameScreen> createState() => _F1GameScreenState();
+  State<RaceScreen> createState() => _RaceScreenState();
 }
 
-class _F1GameScreenState extends State<F1GameScreen> {
+class _RaceScreenState extends State<RaceScreen> {
   final Track _track = Track();
   final RaceState _race = RaceState();
   final DriveInput _input = DriveInput();
