@@ -24,6 +24,8 @@ class HelicopterFlight {
     this.speed = 320,
     this.frameCount = 8,
     this.frameDuration = 0.055,
+    this.rotorIdleRate = 0.12,
+    this.rotorFlightRate = 2.2,
   }) {
     position = track.helipad.clone();
     heading = track.helipadHeading;
@@ -53,6 +55,16 @@ class HelicopterFlight {
   /// Seconds per rotor frame at full speed.
   final double frameDuration;
 
+  /// Rotor speed multiplier while the aircraft sits on the pad (idle).
+  final double rotorIdleRate;
+
+  /// Rotor speed multiplier once airborne.
+  ///
+  /// Kept in the 2–3 range on purpose: at 60 Hz a frame is ~0.055 s, so much
+  /// above ~3 the atlas would advance more than one frame per tick and the
+  /// blades would appear to spin backwards.
+  final double rotorFlightRate;
+
   /// Ground point under the aircraft; [altitude] is separate.
   late Vector2 position;
 
@@ -65,6 +77,16 @@ class HelicopterFlight {
   /// Rotor frame to draw (`0..frameCount-1`).
   int frame = 0;
 
+  /// Rotor speed multiplier currently being applied.
+  double get rotorRate => _rotorRate;
+
+  /// Yaw to hand the stack renderer for the current [heading].
+  ///
+  /// The atlas faces *down* at yaw 0, exactly like the car's, so the heading
+  /// becomes a sprite yaw with a negative quarter turn. Adding the turn instead
+  /// (the mirror case) drew the aircraft flying tail-first.
+  double get spriteYaw => heading - math.pi / 2;
+
   /// Seconds since the cycle started, used for the hover bob.
   double time = 0;
 
@@ -74,6 +96,7 @@ class HelicopterFlight {
   double _phaseTime = 0;
   double _s = 0;
   double _rotorFrames = 0;
+  double _rotorRate = 0;
 
   Vector2 _approachFrom = Vector2.zero();
   double _approachAltitude = 0;
@@ -93,7 +116,7 @@ class HelicopterFlight {
           track.helipadHeading,
           1 - math.exp(-2 * dt),
         );
-        _spinRotor(dt, 0.12);
+        _spinRotor(dt, rotorIdleRate);
         if (_phaseTime >= parkedSeconds) {
           _enter(HelicopterPhase.takeoff);
         }
@@ -112,7 +135,10 @@ class HelicopterFlight {
           math.atan2(target.y - track.helipad.y, target.x - track.helipad.x),
           1 - math.exp(-6 * dt),
         );
-        _spinRotor(dt, 0.3 + 0.7 * t);
+        _spinRotor(
+          dt,
+          rotorIdleRate + (rotorFlightRate - rotorIdleRate) * t,
+        );
         if (t >= 1) _enter(HelicopterPhase.patrol);
 
       case HelicopterPhase.patrol:
@@ -121,7 +147,7 @@ class HelicopterFlight {
         final tangent = track.tangentAtS(_s);
         heading = math.atan2(tangent.y, tangent.x);
         altitude = cruiseAltitude + math.sin(time * 2.2) * 5;
-        _spinRotor(dt, 1);
+        _spinRotor(dt, rotorFlightRate);
         if (_phaseTime >= patrolDistance / speed) {
           _enter(HelicopterPhase.approach);
         }
@@ -142,7 +168,7 @@ class HelicopterFlight {
           ),
           1 - math.exp(-4 * dt),
         );
-        _spinRotor(dt, 0.85);
+        _spinRotor(dt, rotorFlightRate * 0.9);
         if (t >= 1) {
           position = track.helipad.clone();
           altitude = 0;
@@ -170,6 +196,7 @@ class HelicopterFlight {
   }
 
   void _spinRotor(double dt, double rate) {
+    _rotorRate = rate;
     _rotorFrames += dt * rate / frameDuration;
     frame = _rotorFrames.floor() % frameCount;
   }
@@ -256,10 +283,11 @@ class Helicopter extends GameComponent {
       );
     }
 
-    // The art faces up at yaw 0, so the heading turns into the sprite yaw with
-    // a quarter turn (the car is the mirror case: it faces down).
+    // The art faces *down* at yaw 0, like the car's; [HelicopterFlight.spriteYaw]
+    // applies the negative quarter turn. (Adding it left the aircraft flying
+    // tail-first.)
     canvas.translate(0, -altitude);
-    visual.paint(canvas, _flight.heading + math.pi / 2, _flight.frame);
+    visual.paint(canvas, _flight.spriteYaw, _flight.frame);
     canvas.restore();
   }
 

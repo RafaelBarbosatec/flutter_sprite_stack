@@ -51,6 +51,53 @@ void main() {
     expect(flight.position.distanceTo(track.helipad), lessThan(0.5));
   });
 
+  test('the nose points along the direction of travel', () {
+    final track = Track();
+    final flight = HelicopterFlight(
+      track: track,
+      parkedSeconds: 0,
+      takeoffSeconds: 0.2,
+    );
+
+    for (var i = 0; i < 120 && flight.phase != HelicopterPhase.patrol; i++) {
+      flight.update(1 / 60);
+    }
+    expect(flight.phase, HelicopterPhase.patrol);
+
+    // Same convention as the car: the atlas faces down at yaw 0, so the sprite
+    // gets the heading minus a quarter turn. The mapping that drew the aircraft
+    // tail-first is exactly half a turn from this one.
+    expect(flight.spriteYaw, closeTo(flight.heading - math.pi / 2, 1e-9));
+    final tailFirst = flight.heading + math.pi / 2;
+    final delta = (flight.spriteYaw - tailFirst).abs() % (2 * math.pi);
+    expect(
+      math.min(delta, 2 * math.pi - delta),
+      closeTo(math.pi, 1e-9),
+      reason: 'the nose must be half a turn away from the old mirrored yaw',
+    );
+  });
+
+  test('the rotor spins faster in the air than on the pad', () {
+    final flight = HelicopterFlight(
+      track: Track(),
+      parkedSeconds: 5,
+      takeoffSeconds: 0.2,
+    );
+
+    flight.update(1 / 60);
+    final parkedRate = flight.rotorRate;
+    expect(flight.phase, HelicopterPhase.parked);
+
+    for (var i = 0; i < 120 && flight.phase != HelicopterPhase.patrol; i++) {
+      flight.update(1 / 60);
+    }
+    expect(flight.phase, HelicopterPhase.patrol);
+
+    // The blades visibly speed up once the aircraft leaves the pad.
+    expect(flight.rotorRate, greaterThan(parkedRate * 5));
+    expect(flight.rotorRate, greaterThanOrEqualTo(2));
+  });
+
   test('the pad is clear of the track and of the map edge', () {
     final track = Track();
 
