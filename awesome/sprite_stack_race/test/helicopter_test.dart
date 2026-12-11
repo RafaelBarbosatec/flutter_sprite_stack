@@ -80,7 +80,7 @@ void main() {
   test('the rotor spins faster in the air than on the pad', () {
     final flight = HelicopterFlight(
       track: Track(),
-      parkedSeconds: 5,
+      parkedSeconds: 1,
       takeoffSeconds: 0.2,
     );
 
@@ -88,7 +88,8 @@ void main() {
     final parkedRate = flight.rotorRate;
     expect(flight.phase, HelicopterPhase.parked);
 
-    for (var i = 0; i < 120 && flight.phase != HelicopterPhase.patrol; i++) {
+    // 3 s is enough for the 1 s wait plus the 0.2 s climb.
+    for (var i = 0; i < 180 && flight.phase != HelicopterPhase.patrol; i++) {
       flight.update(1 / 60);
     }
     expect(flight.phase, HelicopterPhase.patrol);
