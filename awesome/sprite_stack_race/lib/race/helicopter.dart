@@ -25,7 +25,7 @@ class HelicopterFlight {
     this.frameCount = 8,
     this.frameDuration = 0.055,
     this.rotorIdleRate = 0.12,
-    this.rotorFlightRate = 2.2,
+    this.rotorFlightRate = 5.5,
   }) {
     position = track.helipad.clone();
     heading = track.helipadHeading;
@@ -60,9 +60,10 @@ class HelicopterFlight {
 
   /// Rotor speed multiplier once airborne.
   ///
-  /// Kept in the 2–3 range on purpose: at 60 Hz a frame is ~0.055 s, so much
-  /// above ~3 the atlas would advance more than one frame per tick and the
-  /// blades would appear to spin backwards.
+  /// The atlas has eight frames per **quarter turn**: four identical blades
+  /// make the visual cycle 90°. At `5.5` a full revolution takes ~0.32 s, which
+  /// reads as a spinning rotor instead of a slowly waving one. The step is
+  /// capped in [_spinRotor] so a slow frame rate cannot strobe it backwards.
   final double rotorFlightRate;
 
   /// Ground point under the aircraft; [altitude] is separate.
@@ -79,6 +80,10 @@ class HelicopterFlight {
 
   /// Rotor speed multiplier currently being applied.
   double get rotorRate => _rotorRate;
+
+  /// Rotor angle in turns (`1` = a full revolution). Exposed for tests and
+  /// debug overlays; the renderer only needs [frame].
+  double get rotorTurns => _rotorFrames / (frameCount * 4);
 
   /// Yaw to hand the stack renderer for the current [heading].
   ///
@@ -195,9 +200,18 @@ class HelicopterFlight {
     }
   }
 
+  /// Largest advance, in atlas frames, that still reads as forward motion.
+  ///
+  /// The four identical blades make the visual cycle 90° long, which is eight
+  /// atlas frames. Half of that is the Nyquist limit: beyond it the eye reads
+  /// the jump as a rotation the other way. Capping the per-tick step means a
+  /// device running at 20 fps sees slower blades, never reversed ones.
+  double get _maxRotorStep => frameCount / 2 * 0.875;
+
   void _spinRotor(double dt, double rate) {
     _rotorRate = rate;
-    _rotorFrames += dt * rate / frameDuration;
+    final step = math.min(dt * rate / frameDuration, _maxRotorStep);
+    _rotorFrames += step;
     frame = _rotorFrames.floor() % frameCount;
   }
 

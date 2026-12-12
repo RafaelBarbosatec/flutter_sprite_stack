@@ -96,7 +96,28 @@ void main() {
 
     // The blades visibly speed up once the aircraft leaves the pad.
     expect(flight.rotorRate, greaterThan(parkedRate * 5));
-    expect(flight.rotorRate, greaterThanOrEqualTo(2));
+    expect(flight.rotorRate, greaterThanOrEqualTo(4));
+  });
+
+  test('a long frame never strobes the rotor backwards', () {
+    final flight = HelicopterFlight(
+      track: Track(),
+      parkedSeconds: 0,
+      takeoffSeconds: 0.2,
+    );
+    for (var i = 0; i < 180 && flight.phase != HelicopterPhase.patrol; i++) {
+      flight.update(1 / 60);
+    }
+    expect(flight.phase, HelicopterPhase.patrol);
+
+    final before = flight.rotorTurns;
+    flight.update(0.2); // a 5 fps hitch
+    final advance = flight.rotorTurns - before;
+
+    // The visual cycle is a quarter turn; less than half of it always reads as
+    // forward motion, however slow the device is.
+    expect(advance, greaterThan(0));
+    expect(advance, lessThan(0.125));
   });
 
   test('the pad is clear of the track and of the map edge', () {
