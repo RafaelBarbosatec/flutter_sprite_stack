@@ -8,6 +8,7 @@ import 'race_state.dart';
 import 'car_spec.dart';
 import 'scenery.dart';
 import 'skid_marks.dart';
+import 'telemetry.dart';
 import 'touch_controls.dart';
 import 'track.dart';
 import 'track_ground.dart';
@@ -27,7 +28,7 @@ class RaceScreen extends StatefulWidget {
 
 class _RaceScreenState extends State<RaceScreen> {
   final Track _track = Track();
-  final RaceState _race = RaceState();
+  late final RaceState _race = RaceState(maxSpeed: widget.car.maxSpeed);
   final DriveInput _input = DriveInput();
   late final SkidMarks _skids = SkidMarks(_track);
   Widget? _game;
@@ -225,6 +226,14 @@ class _Hud extends StatelessWidget {
                     style: style),
                 Text('LAST ${_fmt(race.lastLap)}', style: style),
                 Text('BEST ${_fmt(race.bestLap)}', style: style),
+                const SizedBox(height: 8),
+                Container(
+                  width: 176,
+                  height: 1,
+                  color: Colors.white.withValues(alpha: 0.18),
+                ),
+                const SizedBox(height: 6),
+                _TelemetryPanel(telemetry: race.telemetry),
               ],
             ),
           ),
@@ -232,6 +241,147 @@ class _Hud extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TelemetryPanel extends StatelessWidget {
+  const _TelemetryPanel({required this.telemetry});
+
+  final DriveTelemetry telemetry;
+
+  static const _label = TextStyle(
+    color: Colors.white60,
+    fontSize: 9,
+    letterSpacing: 1.2,
+    fontWeight: FontWeight.w600,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    // Amber right after a shift, fading back to white over half a second.
+    final flash = (telemetry.sinceShift / 0.5).clamp(0.0, 1.0);
+    final gearColor = Color.lerp(
+      const Color(0xFFFFC24B),
+      Colors.white,
+      flash,
+    )!;
+
+    return SizedBox(
+      width: 176,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Text('ACCEL', style: _label),
+              Spacer(),
+              Text('GEAR', style: _label),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Row(
+            children: [
+              Expanded(
+                child: RepaintBoundary(
+                  child: SizedBox(
+                    height: 42,
+                    child: CustomPaint(
+                      painter: _AccelPainter(telemetry: telemetry),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 28,
+                child: Text(
+                  telemetry.reverse ? 'R' : '${telemetry.gear}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: gearColor,
+                    fontSize: 26,
+                    height: 1,
+                    fontWeight: FontWeight.bold,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The acceleration trace and the gear-change marks.
+///
+/// Values above the zero line accelerate (green), below it brake (red); a thin
+/// amber tick marks every sample where the gearbox changed gear. The panel is
+/// rebuilt by the HUD at 10 Hz, so `shouldRepaint` can simply return true.
+class _AccelPainter extends CustomPainter {
+  _AccelPainter({required this.telemetry});
+
+  final DriveTelemetry telemetry;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    if (w <= 0 || h <= 0) return;
+
+    final zeroY = h * (1 - telemetry.fraction(0));
+    canvas.drawLine(
+      Offset(0, zeroY),
+      Offset(w, zeroY),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.18)
+        ..strokeWidth = 1,
+    );
+
+    final values = telemetry.samples;
+    if (values.length >= 2) {
+      final path = Path();
+      for (var i = 0; i < values.length; i++) {
+        final x = i / (values.length - 1) * w;
+        final y = (1 - telemetry.fraction(values[i])) * h;
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+
+      Paint stroke(Color color) => Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeJoin = StrokeJoin.round
+        ..color = color;
+
+      final above = stroke(const Color(0xFF6BE38A));
+      final below = stroke(const Color(0xFFFF6B5E));
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(0, 0, w, zeroY));
+      canvas.drawPath(path, above);
+      canvas.restore();
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(0, zeroY, w, h));
+      canvas.drawPath(path, below);
+      canvas.restore();
+    }
+
+    final marks = telemetry.shiftMarks;
+    final tick = Paint()
+      ..color = const Color(0xFFFFC24B).withValues(alpha: 0.5)
+      ..strokeWidth = 1;
+    for (var i = 0; i < marks.length && i < values.length; i++) {
+      if (!marks[i]) continue;
+      final x = values.length <= 1 ? 0.0 : i / (values.length - 1) * w;
+      canvas.drawLine(Offset(x, 0), Offset(x, h), tick);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AccelPainter oldDelegate) => true;
 }
 
 class _Controls extends StatelessWidget {

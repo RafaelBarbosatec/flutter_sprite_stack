@@ -145,6 +145,10 @@ class TrackGround extends GameComponent {
   /// on the **inside** of a corner (entry through apex) and on the **outside**
   /// of the exit. The local radius decides whether a 9 m block is painted at
   /// all; the turn direction decides which side is the inside.
+  ///
+  /// The stripe phase is anchored to the apex block, so every corner starts on
+  /// the same colour at the apex. Before, the phase came from the block's index
+  /// on the lap, which gave each corner a different red/white offset.
   void _paintKerbs(Canvas canvas) {
     final n = track.centreline.length;
     if (n < 2) return;
@@ -184,7 +188,7 @@ class TrackGround extends GameComponent {
     final red = Path();
     final white = Path();
 
-    void paintBlock(int block, int side) {
+    void paintBlock(int block, int side, {required int phase}) {
       final index = block % blocks;
       // A kerb band is 68..82 px wide; below this radius the offset ring would
       // fold over itself and paint stripes across the grass.
@@ -199,7 +203,9 @@ class TrackGround extends GameComponent {
         ..lineTo(ring.$2[j].x, ring.$2[j].y)
         ..lineTo(ring.$2[i].x, ring.$2[i].y)
         ..close();
-      (index.isEven ? red : white).addPath(quad, Offset.zero);
+      // The phase is the apex block, so every corner starts its stripes on the
+      // same colour instead of inheriting wherever the lap happened to be.
+      ((index - phase) % 2 == 0 ? red : white).addPath(quad, Offset.zero);
     }
 
     for (final (start, end) in runs) {
@@ -214,11 +220,11 @@ class TrackGround extends GameComponent {
 
       // Inside kerb: one block before the entry, through the apex, one past.
       for (var b = start - 1; b <= end + 1; b++) {
-        paintBlock(b, inside);
+        paintBlock(b, inside, phase: apex);
       }
       // Outside kerb: the exit kerb, from the apex out.
       for (var b = apex; b <= end + 3; b++) {
-        paintBlock(b, outside);
+        paintBlock(b, outside, phase: apex);
       }
     }
 
