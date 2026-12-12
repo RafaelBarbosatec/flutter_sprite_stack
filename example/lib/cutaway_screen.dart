@@ -167,7 +167,10 @@ class _CutawayScreenState extends State<CutawayScreen>
       appBar: AppBar(
         backgroundColor: const Color(0xFF10141A),
         foregroundColor: Colors.white,
-        title: Text(isPhone ? 'Roof cutaway' : 'Roof cutaway / SliceCut'),
+        title: Text(
+          isPhone ? 'Roof cutaway' : 'Roof cutaway / SliceCut',
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           IconButton(
             tooltip: _spinning ? 'Stop spinning' : 'Auto spin',
@@ -386,14 +389,15 @@ class _CutawayScreenState extends State<CutawayScreen>
               ],
             ),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 20,
+              runSpacing: 4,
               children: [
                 _toggle(
                   label: 'Outline',
                   value: _outline,
                   onChanged: (value) => setState(() => _outline = value),
                 ),
-                const SizedBox(width: 20),
                 _toggle(
                   label: 'Shadow',
                   value: _shadow,
