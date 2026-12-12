@@ -35,6 +35,10 @@ slices (ground slice on the left)
 
 - **Free rotation**, not 8 or 16 baked directions: any `yaw` at runtime.
 - **Cheap**: one texture, a 1x art-pixel software rasterizer, nearest-neighbour filtering.
+- **Cheap to repeat**: bake a prop into a texture and draw it with one
+  `drawImageRect`, or bake a turntable of textures for a spinning prop.
+- **Runtime recolouring**: swap exact ARGB marker colours or rotate a hue
+  window, once per variant.
 - **Pixel-art finish**: crisp 1 px ink outline and a projected ground shadow,
   matching the reference `viewer.html` look.
 - **Tiny API**: load a strip, call `render`.
@@ -55,7 +59,7 @@ Or add it manually:
 
 ```yaml
 dependencies:
-  flutter_sprite_stack: ^0.7.0
+  flutter_sprite_stack: ^0.8.0
 ```
 
 Requires Flutter 3.22+ and Dart 3.5+. Works on every platform Flutter supports,
@@ -540,6 +544,10 @@ final bounds = house.boundsFor(yaw: yaw, scale: 4, cut: cut);
 The slice sitting at the cut is dissolved with a 4×4 Bayer dither, so the pixel
 grid stays intact instead of blending the whole prop. Bounds follow the cut.
 
+See `example/lib/cutaway_screen.dart` — the **Roof cutaway** demo in the example
+app — for the house strip with presets at 29 (closed), 17 (roof off) and 7
+(floor plan) slices, a free slider and a slice meter.
+
 ## Baking and spinning
 
 The software rasterizer is CPU-bound: it rebuilds a 1x art-pixel buffer on
@@ -573,6 +581,57 @@ final stacks = SpriteStackCache();
 final tree = await stacks.load('sprites/tree.png', sliceCount: 43);
 final house = await stacks.load('sprites/house.png', sliceCount: 29);
 ```
+
+### Textures, not display lists
+
+A `Picture` is a **display list**: replaying it re-executes one op per palette
+colour, so a row of buildings multiplies the work every frame. When the same
+prop appears many times, rasterise it once into a texture instead. `bakeImage`
+returns a `BakedSpriteStackImage`, and drawing it is a single `drawImageRect`
+regardless of slice or colour count:
+
+```dart
+final frame = await house.bakeImage(yaw: 0.6, scale: 4);
+frame.draw(canvas, groundPosition); // one drawImageRect
+// ...
+frame.dispose();
+```
+
+`SpriteStackImageTurntable` is the texture counterpart of
+`SpriteStackTurntable`: one image per yaw bucket, baked in `warmUp()`, and a
+live-render fallback until a bucket is ready.
+
+```dart
+final turntable = SpriteStackImageTurntable(tree, buckets: 72, scale: 4);
+await turntable.warmUp();
+
+// Per frame: a texture lookup, one drawImageRect.
+turntable.draw(canvas, groundPosition, yaw);
+```
+
+## Palette swap
+
+Sprite-stack art can reserve colours as **keys**. `withPalette` replaces exact
+`0xAARRGGBB` values, so one strip yields every paint job, team colour or season
+without re-exporting anything:
+
+```dart
+final repainted = await car.withPalette({
+  0xFFFF00FF: 0xFF1E90FF, // marker magenta -> dodger blue
+  0xFF00FFFF: 0xFFFFD700, // marker cyan    -> gold trim
+});
+```
+
+For art without marker colours, `withHueShift` rotates a hue window instead,
+keeping each pixel's saturation and brightness — highlights, shadows and panel
+lines survive instead of flattening into a sticker:
+
+```dart
+final blue = await car.withHueShift(fromHue: 0, toHue: 212);
+```
+
+Both return a **new** stack and leave the source untouched. Do it once per
+variant, at load time, and bake the result if the prop is drawn every frame.
 
 ## Projected bounds
 
@@ -706,7 +765,7 @@ package instead of a plausible guess.
 | Skill | What it teaches |
 | --- | --- |
 | `flutter-sprite-stack-assets` | turning four views into a strip, building frame atlases, and the `validate_atlas.py` / `make_atlas.py` scripts |
-| `flutter-sprite-stack-runtime` | `render`, `boundsFor`, components, animation, `StackMotion`, `SliceCut`, bake/turntable/cache |
+| `flutter-sprite-stack-runtime` | `render`, `boundsFor`, components, animation, `StackMotion`, `SliceCut`, bake/turntable/cache, image bake and palette swap |
 
 #### 1. Install them in your app
 
@@ -784,7 +843,7 @@ whether to keep your version or take the upstream one.
 #### Version note
 
 The skills travel with the package version, so `-p flutter_sprite_stack` needs a
-published `0.7.0` or newer. To track the repository's `main` instead, install
+published `0.8.0` or newer. To track the repository's `main` instead, install
 them straight from the repository:
 
 ```bash
@@ -839,8 +898,12 @@ produces.
 | `SpriteStackSky(top:, horizon:, bottom:, horizonFraction:)` | Gradient backdrop anchored to the horizon |
 | `SpriteStackGround(...)` | Optional ground plane and grid on `z = 0` |
 | `SpriteStackPoint` | World point/vector; one unit per art pixel and per slice |
-| `bake(yaw:, pitch:, scale:, spacing:, ...)` | Renders once into a `BakedSpriteStack` |
+| `bake(yaw:, pitch:, scale:, spacing:, ...)` | Renders once into a `BakedSpriteStack` (a `Picture`) |
+| `bakeImage(yaw:, pitch:, scale:, spacing:, ...)` | Rasterises once into a `BakedSpriteStackImage` (a `ui.Image` texture) |
+| `withPalette({argb: argb})` | New stack with exact ARGB colour substitutions |
+| `withHueShift(fromHue:, toHue:)` | New stack with a hue window rotated |
 | `SpriteStackTurntable(stack, buckets:, ...)` | Lazily baked yaw frames |
+| `SpriteStackImageTurntable(stack, buckets:, ...)` | Lazily baked yaw textures |
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads and plays a frame atlas |
 | `SpriteStackAnimation` | Timing, loop, ping-pong, `play`/`stop`/`reset` |

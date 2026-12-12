@@ -628,12 +628,130 @@ class SpriteStack {
         cut: cut,
         outline: outline,
         shadow: shadow,
+        roll: roll,
+        rollPivot: rollPivot,
         anchor: anchor,
         frame: frameIndex,
       ),
       yaw,
       frame: frameIndex,
     );
+  }
+
+  // ---------------------------------------------------------------------
+  // Palette swap
+  // ---------------------------------------------------------------------
+
+  /// Returns a new stack with exact ARGB colour substitutions applied.
+  ///
+  /// Keys and values are `0xAARRGGBB`, the same encoding as `Color.value`.
+  /// This is the **marker-colour** workflow: paint the swappable areas of the
+  /// art in reserved colours, then map those keys to a paint job, a team colour,
+  /// a damage state or a season — no re-export and no extra atlas.
+  ///
+  /// Only RGB is replaced: each pixel keeps its own alpha, and fully
+  /// transparent pixels are skipped. Colours that are not keys in [colors] are
+  /// left byte-identical, so shadows, outlines and glass stay untouched.
+  ///
+  /// Returns a **new** [SpriteStack] that owns its image; the source is not
+  /// modified and remains the caller's to dispose. The cost is one RGBA pass
+  /// plus one image decode, so do it at load time or when the variant changes —
+  /// never per frame. Bake the result with `bake` / `bakeImage` if it is drawn
+  /// every frame. See also [withHueShift] for art that has no marker colours.
+  Future<SpriteStack> withPalette(Map<int, int> colors) async {
+    final pixels = Uint8List.fromList(await _rgbaPixels());
+    for (var i = 0; i < pixels.length; i += 4) {
+      final alpha = pixels[i + 3];
+      if (alpha == 0) continue;
+
+      final key = (alpha << 24) |
+          (pixels[i] << 16) |
+          (pixels[i + 1] << 8) |
+          pixels[i + 2];
+      final replacement = colors[key];
+      if (replacement == null) continue;
+
+      pixels[i] = (replacement >> 16) & 0xFF;
+      pixels[i + 1] = (replacement >> 8) & 0xFF;
+      pixels[i + 2] = replacement & 0xFF;
+    }
+    return _withPixels(pixels);
+  }
+
+  /// Returns a new stack with the hues inside a window rotated.
+  ///
+  /// Unlike [withPalette], this needs no marker colours: every pixel whose hue
+  /// is within [window] degrees of [fromHue] has its hue shifted by the same
+  /// amount, so the result is [toHue]. Each pixel keeps its **saturation and
+  /// brightness**, which is what preserves highlights, shadows and panel lines
+  /// in the new colour instead of flattening the prop into a sticker.
+  ///
+  /// Pixels below [minSaturation] (greys, white, black, glass) are left alone,
+  /// as are pixels darker than [minValue]. Because the whole window rotates,
+  /// neighbouring shades stay neighbouring shades.
+  ///
+  /// Returns a **new** [SpriteStack]; the source is untouched and remains the
+  /// caller's to dispose. Same cost profile as [withPalette]: do it once per
+  /// variant, not per frame.
+  Future<SpriteStack> withHueShift({
+    required double fromHue,
+    required double toHue,
+    double window = 34,
+    double minSaturation = 0.35,
+    double minValue = 0.08,
+  }) async {
+    final pixels = Uint8List.fromList(await _rgbaPixels());
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+
+      final hsv = _rgbToHsv(
+        pixels[i] / 255.0,
+        pixels[i + 1] / 255.0,
+        pixels[i + 2] / 255.0,
+      );
+      if (hsv.saturation < minSaturation || hsv.value < minValue) continue;
+
+      final offset = _shortestHueDelta(hsv.hue, fromHue);
+      if (offset.abs() > window) continue;
+
+      final rgb = _hsvToRgb(
+        (toHue + offset + 360) % 360,
+        hsv.saturation,
+        hsv.value,
+      );
+      pixels[i] = rgb.$1;
+      pixels[i + 1] = rgb.$2;
+      pixels[i + 2] = rgb.$3;
+    }
+    return _withPixels(pixels);
+  }
+
+  /// Raw RGBA of the whole atlas, reading it back from the image if needed.
+  Future<Uint8List> _rgbaPixels() async {
+    final cached = _pixels;
+    if (cached != null) return cached;
+
+    final data = await image.toByteData(format: ImageByteFormat.rawRgba);
+    if (data == null) {
+      throw StateError('Could not read the pixels of this stack');
+    }
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
+  /// Builds a stack from modified RGBA, rebuilding the masks the rasterizer
+  /// needs so the result is a first-class stack, not a `fromImage` fallback.
+  Future<SpriteStack> _withPixels(Uint8List pixels) async {
+    final width = image.width;
+    final height = image.height;
+    final newImage = await _decodeRgba(pixels, width, height);
+    final masks = _buildFootprintMasks(
+      pixels,
+      sliceCount: sliceCount,
+      sliceWidth: sliceWidth,
+      sliceHeight: sliceHeight,
+      frameCount: frameCount,
+    );
+    return SpriteStack._(newImage, sliceCount, frameCount, pixels, masks);
   }
 
   // ---------------------------------------------------------------------
@@ -1198,4 +1316,88 @@ Uint8List _buildFootprintMasks(
     }
   }
   return mask;
+}
+
+/// Decodes raw RGBA into an image without an encode round-trip.
+Future<Image> _decodeRgba(Uint8List pixels, int width, int height) {
+  final completer = Completer<Image>();
+  decodeImageFromPixels(
+    pixels,
+    width,
+    height,
+    PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
+}
+
+typedef _Hsv = ({double hue, double saturation, double value});
+
+/// [r], [g] and [b] in `0..1`; hue in degrees, saturation and value in `0..1`.
+_Hsv _rgbToHsv(double r, double g, double b) {
+  final maxC = math.max(r, math.max(g, b));
+  final minC = math.min(r, math.min(g, b));
+  final delta = maxC - minC;
+
+  var hue = 0.0;
+  if (delta != 0) {
+    if (maxC == r) {
+      hue = 60 * (((g - b) / delta) % 6);
+    } else if (maxC == g) {
+      hue = 60 * ((b - r) / delta + 2);
+    } else {
+      hue = 60 * ((r - g) / delta + 4);
+    }
+    if (hue < 0) hue += 360;
+  }
+
+  return (
+    hue: hue,
+    saturation: maxC == 0 ? 0.0 : delta / maxC,
+    value: maxC,
+  );
+}
+
+/// Hue in degrees; returns 8-bit RGB channels.
+(int, int, int) _hsvToRgb(double h, double s, double v) {
+  final c = v * s;
+  final x = c * (1 - ((h / 60) % 2 - 1).abs());
+  final m = v - c;
+
+  double r = 0;
+  double g = 0;
+  double b = 0;
+  if (h < 60) {
+    r = c;
+    g = x;
+  } else if (h < 120) {
+    r = x;
+    g = c;
+  } else if (h < 180) {
+    g = c;
+    b = x;
+  } else if (h < 240) {
+    g = x;
+    b = c;
+  } else if (h < 300) {
+    r = x;
+    b = c;
+  } else {
+    r = c;
+    b = x;
+  }
+
+  return (
+    ((r + m) * 255).round().clamp(0, 255),
+    ((g + m) * 255).round().clamp(0, 255),
+    ((b + m) * 255).round().clamp(0, 255),
+  );
+}
+
+/// Signed distance between two hues, in degrees, in `(-180, 180]`.
+double _shortestHueDelta(double a, double b) {
+  var delta = (a - b) % 360;
+  if (delta > 180) delta -= 360;
+  if (delta <= -180) delta += 360;
+  return delta;
 }

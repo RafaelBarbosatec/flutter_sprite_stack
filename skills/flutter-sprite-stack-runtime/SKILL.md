@@ -4,7 +4,7 @@ description: Use the flutter_sprite_stack package in Flutter and any canvas-base
 license: MIT
 metadata:
   package: flutter_sprite_stack
-  version: "0.7.0"
+  version: "0.8.0"
 ---
 
 # Sprite-stack runtime
@@ -26,7 +26,9 @@ stack.render(canvas, position: groundPoint, yaw: 0.6, scale: 4);
 | prop inside a game loop (Flame, Bonfire, custom) | call `stack.render(...)` from your own component |
 | prop whose frames animate | `SpriteStackAnimation` + `render(frame:)` |
 | scenery drawn every frame, never deforms | `stack.bake(...)` → `BakedSpriteStack` |
-| prop spins constantly | `SpriteStackTurntable` |
+| the same prop repeated many times | `stack.bakeImage(...)` → `BakedSpriteStackImage` |
+| prop spins constantly | `SpriteStackTurntable` (Pictures) / `SpriteStackImageTurntable` (textures) |
+| recolour art at runtime (paint, team, damage) | `withPalette` / `withHueShift` |
 | many instances of the same asset | `SpriteStackCache` |
 | prop needs volume for a 3D scene or collision | `stack.toVolume()` + `SpriteStackMesher` |
 | rotating 3D diorama over a ground plane | `SpriteStackScene` + `SpriteStackCamera` |
@@ -266,6 +268,29 @@ Bake kills per-slice work but **freezes** camera, frame and motion: a baked prop
 cannot sway, animate or change `yaw` continuously. Use it for scenery; use
 `SpriteStackTurntable` when the scenery rotates.
 
+A `Picture` is a **display list**: every replay re-executes one op per palette
+colour. When a scene repeats a prop (a row of houses, traffic, trees), bake a
+**texture** instead — one `drawImageRect` per prop, whatever the slice count:
+
+```dart
+final frame = await house.bakeImage(yaw: 0.6, scale: 4);
+frame.draw(canvas, groundPoint);
+frame.dispose();
+
+final turntable = SpriteStackImageTurntable(tree, buckets: 72, scale: 4);
+await turntable.warmUp();
+turntable.draw(canvas, groundPoint, yaw); // one texture per draw
+```
+
+Palette variants are load-time work too. `withPalette` swaps exact ARGB marker
+colours; `withHueShift` rotates a hue window while keeping saturation and
+brightness. Both return a new stack (dispose it) and leave the source untouched:
+
+```dart
+final blueCar = await car.withPalette({0xFFFF00FF: 0xFF1E90FF});
+final red = await car.withHueShift(fromHue: 212, toHue: 0);
+```
+
 ## Bounds and hit testing
 
 Never size a prop as `sliceWidth × sliceCount × spacing`: that ignores `yaw`,
@@ -316,7 +341,10 @@ frame — never every game frame.
 | baked prop never animates | `bake()` freezes frame, yaw and motion — use live render |
 | bounds wrong after changing `cut` | recompute `boundsFor(cut: …)` whenever the cut moves |
 | memory grows per instance | share one `SpriteStack` via `SpriteStackCache`, do not `load` per entity |
+| many props and the frame drops | replaying `Picture`s re-executes per-colour ops — use `bakeImage` / `SpriteStackImageTurntable` |
+| recolouring stutters | `withPalette` / `withHueShift` per frame — do it once per variant and cache the stack |
 | `Picture` leaked | `BakedSpriteStack.dispose()` / `SpriteStackTurntable.dispose()` |
+| texture leaked | `BakedSpriteStackImage.dispose()` / `SpriteStackImageTurntable.dispose()` |
 
 ## More
 

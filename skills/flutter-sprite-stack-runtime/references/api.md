@@ -1,4 +1,4 @@
-# API reference (0.7.0)
+# API reference (0.8.0)
 
 Everything is exported from `package:flutter_sprite_stack/flutter_sprite_stack.dart`.
 
@@ -16,6 +16,9 @@ Everything is exported from `package:flutter_sprite_stack/flutter_sprite_stack.d
 | `render(...)` | Draw one frame (see below) |
 | `boundsFor(...)` | Projected `SpriteStackBounds` |
 | `bake(...)` | Record into a `BakedSpriteStack` |
+| `bakeImage({...})` | Rasterise into a `BakedSpriteStackImage` (a `ui.Image` texture) |
+| `withPalette({argb: argb})` | New stack with exact ARGB colour substitutions |
+| `withHueShift({fromHue:, toHue:, window:, minSaturation:})` | New stack with a hue window rotated |
 | `footprintFor({frame = 0})` | Union of the opaque art of a frame, or `null` — the pivot `footprintCentre` uses |
 | `anchorOffset(...)` | Screen-space shift the chosen `SpriteStackAnchor` applies |
 | `SpriteStackAnchor` | `bottomCentre` (default, historical) or `footprintCentre` |
@@ -153,6 +156,35 @@ are clamped by the renderer, so animating `top` past the ends is safe.
 `cut`, `pixelSnap`, `outline`, `shadow`, `outlineColor`, `shadowColor`. It
 freezes all of them.
 
+## BakedSpriteStackImage
+
+`await stack.bakeImage({...})` rasterises one frame into a `ui.Image` instead of
+a `Picture`. A `Picture` is a display list (one op per palette colour on every
+replay); a texture is one `drawImageRect` per prop. Use it when a scene repeats
+a prop. It accepts the same parameters as `BakedSpriteStack` plus `roll`,
+`rollPivot`, `anchor` and `sliceStep`.
+
+| Member | Meaning |
+| --- | --- |
+| `image` | The baked `ui.Image`, with a transparent 3 px bleed |
+| `bounds`, `yaw`, `frame`, `bleed` | What was baked |
+| `destinationAt(position)` | Rect the texture occupies, for culling |
+| `draw(canvas, position)` | One `drawImageRect` at the anchor point |
+| `dispose()` | Releases the texture; drawing afterwards asserts |
+| `isDisposed` | Guard for callers |
+
+## Palette swap
+
+```dart
+final repainted = await stack.withPalette({0xFFFF00FF: 0xFF1E90FF});
+final blue = await stack.withHueShift(fromHue: 0, toHue: 212);
+```
+
+Both return a **new** `SpriteStack` (dispose it) and leave the source untouched.
+`withPalette` matches the whole `0xAARRGGBB` value and replaces RGB only, keeping
+each pixel's alpha. `withHueShift` selects by hue window and keeps saturation and
+brightness. One RGBA pass plus one decode per variant: never per frame.
+
 ## SpriteStackTurntable
 
 ```dart
@@ -176,6 +208,30 @@ SpriteStackTurntable(stack, {
 
 Baking is quantised in Y only, so the prop jumps by `yawStep`; with 72 buckets
 that is 5° and invisible on pixel art.
+
+## SpriteStackImageTurntable
+
+The texture counterpart of `SpriteStackTurntable`: one `BakedSpriteStackImage`
+per yaw bucket.
+
+```dart
+SpriteStackImageTurntable(stack, {
+  int buckets = 72, double pitch = SpriteStack.defaultPitch,
+  double roll = 0, double rollPivot = 0,
+  double scale = 1, double spacing = 1,
+  bool outline = true, bool shadow = true,
+  Color outlineColor, Color shadowColor, bool pixelSnap = true,
+})
+```
+
+| Member | Meaning |
+| --- | --- |
+| `yawStep`, `bucketFor(yaw)` | Quantisation, same as the Picture turntable |
+| `frameFor(yaw)` | Baked texture for that bucket, or `null` |
+| `isReady` / `bakedFrameCount` | Whether every bucket is baked |
+| `warmUp()` | Bakes every bucket; repeated calls share the future |
+| `draw(canvas, position, yaw)` | Texture, or a live render until that bucket exists |
+| `dispose()` | Releases every texture |
 
 ## SpriteStackCache
 
@@ -489,6 +545,8 @@ one slice vertically; volume, mesh and scene share these units.
 | slice path (`paint != null`, or stacks built with `fromImage`) | 1 outline + 1 shadow + `sliceCount` `drawImageRect` |
 | `BakedSpriteStack.draw` | 1 `drawPicture` |
 | `SpriteStackTurntable.draw` | 1 `drawPicture` |
+| `BakedSpriteStackImage.draw` | **1 `drawImageRect`**, whatever the slice count or palette |
+| `SpriteStackImageTurntable.draw` | **1 `drawImageRect`** (live render until that bucket is baked) |
 
 The software path is what keeps rotation crisp, but its cost tracks the palette,
 not the slice count. See `performance.md` before putting hundreds of stacks on

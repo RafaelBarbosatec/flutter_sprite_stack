@@ -1,4 +1,5 @@
 export 'src/baked_sprite_stack.dart';
+export 'src/baked_sprite_stack_image.dart';
 export 'src/slice_cut.dart';
 export 'src/sprite_stack.dart';
 export 'src/sprite_stack_animation.dart';

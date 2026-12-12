@@ -14,14 +14,19 @@ description: SpriteStack, SpriteStackPainter, SpriteStackAnimation and SpriteSta
 | `sliceWidth`, `sliceHeight`, `sliceSize`, `sliceCount` | Strip geometry |
 | `heightFor(pitch:, spacing:)` | Rendered height in source pixels |
 | `boundsFor(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, outline:, shadow:)` | Projected bounds: `size` + `ground` point; the envelope is rotated by `roll` |
-| `bake(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, frame:, ...)` | Renders once into a `BakedSpriteStack` |
+| `bake(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, frame:, ...)` | Renders once into a `BakedSpriteStack` (a `Picture`: a display list) |
+| `bakeImage(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, frame:, ...)` | Rasterises once into a `BakedSpriteStackImage` (a `ui.Image` texture) |
+| `withPalette({argb: argb})` | New stack with exact ARGB colour substitutions |
+| `withHueShift(fromHue:, toHue:, window:, minSaturation:)` | New stack with a hue window rotated, keeping saturation and brightness |
 | `frameCount` | Frames stored in the atlas (vertical rows) |
 | `SpriteStack.defaultPitch` | `asin(0.75)` rad (~49°) |
 | `dispose()` | Releases the decoded image |
 | `SpriteStackPainter(...)` | `CustomPainter` for plain Flutter |
 | `SpriteStackWidget(stack:, scale:, spin:, ...)` | Centred, optionally spinning widget for plain Flutter |
 | `BakedSpriteStack` | A recorded frame; `draw(canvas, ground)` + `dispose()` |
-| `SpriteStackTurntable(stack, buckets:, ...)` | Lazily baked frames per yaw bucket |
+| `BakedSpriteStackImage` | A baked texture; `draw(canvas, ground)` + `dispose()` |
+| `SpriteStackTurntable(stack, buckets:, ...)` | Lazily baked `Picture` frames per yaw bucket |
+| `SpriteStackImageTurntable(stack, buckets:, ...)` | Lazily baked textures per yaw bucket |
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation(stack, frameDuration:, loop:, pingPong:, ...)` | Plays the atlas frames |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads an atlas and plays it |
@@ -212,16 +217,41 @@ stack.
 | `visibilityAt(slice)` | `0..1`, fractional at the frontier |
 | `visibleSliceCount(count)` | Surviving slices, used to shrink bounds |
 
+## Palette swap
+
+`withPalette` matches the **whole** `0xAARRGGBB` value, including alpha; only the
+RGB bytes are replaced, so a pixel keeps its own alpha. `withHueShift` selects
+pixels by hue window instead and rotates the hue, preserving each pixel's
+saturation and brightness. Both return a new `SpriteStack` that owns its image —
+dispose it when done; the source is untouched.
+
+```dart
+final repainted = await car.withPalette({0xFFFF00FF: 0xFF1E90FF});
+final blue = await car.withHueShift(fromHue: 0, toHue: 212);
+```
+
 ## Baked frames
+
+A `Picture` is a display list: every replay re-executes one op per palette
+colour. A `ui.Image` is a texture: one `drawImageRect` per prop, whatever the
+slice count. Use `bake` / `SpriteStackTurntable` for a few props and
+`bakeImage` / `SpriteStackImageTurntable` when the scene repeats them.
 
 | Member | Meaning |
 | --- | --- |
 | `BakedSpriteStack.draw(canvas, groundPosition)` | Replays the frame with a single `drawPicture` |
 | `BakedSpriteStack.bounds` | Projected bounds of that frame |
 | `BakedSpriteStack.dispose()` | Releases the picture |
+| `BakedSpriteStackImage.draw(canvas, groundPosition)` | Draws the texture with a single `drawImageRect` |
+| `BakedSpriteStackImage.destinationAt(groundPosition)` | Where the texture lands, for culling |
+| `BakedSpriteStackImage.dispose()` | Releases the texture |
 | `SpriteStackTurntable.buckets` | Number of baked yaw angles |
 | `SpriteStackTurntable.frameFor(yaw)` | Frame closest to `yaw`, baked on first use |
 | `SpriteStackTurntable.warmUp()` | Bakes every bucket up front |
 | `SpriteStackTurntable.draw(canvas, ground, yaw)` | Draws the closest bucket |
+| `SpriteStackImageTurntable.isReady` | Whether every bucket finished baking |
+| `SpriteStackImageTurntable.frameFor(yaw)` | Baked texture for that bucket, or `null` |
+| `SpriteStackImageTurntable.warmUp()` | Bakes every bucket; shared between callers |
+| `SpriteStackImageTurntable.draw(canvas, ground, yaw)` | Draws the texture, or a live render until that bucket is ready |
 | `SpriteStackCache.load(path, sliceCount:)` | Loads once, reuses afterwards |
 | `SpriteStackCache.evict(path)` / `clear()` | Drops and disposes cached stacks |
