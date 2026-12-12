@@ -3,14 +3,28 @@ import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
-/// Pre-renders a [SpriteStack] into [Picture]s, one per yaw bucket.
+import 'baked_stack_image.dart';
+
+/// Pre-renders a [SpriteStack], one frame per yaw bucket.
 ///
 /// The software rasterizer in [SpriteStack.render] is great for a single prop
 /// but too heavy to run every frame for a whole scene. In a game the yaw only
 /// has to be quantized (a few degrees is invisible with pixel art), so each
-/// bucket is rendered once and replayed with `drawPicture`.
+/// bucket is rendered once.
 ///
-/// Pictures are drawn around the **centre of the ground slice** (the origin).
+/// There are two caches:
+///
+/// - [_pictures], a recorded display list, used until [bake] runs;
+/// - [_images], one rasterised [BakedStackImage] per bucket, which is what the
+///   game draws.
+///
+/// The difference matters: replaying a picture re-executes every recorded op,
+/// and a stack records one `drawPoints` per palette colour. A row of buildings
+/// therefore costs hundreds of draw calls per frame. An image is a single
+/// texture, so the same prop costs one `drawImageRect`.
+///
+/// Both caches are drawn around the **centre of the ground slice** (the
+/// origin).
 class CachedStack {
   CachedStack(
     this.stack, {
@@ -28,7 +42,19 @@ class CachedStack {
   final double spacing;
   final Color shadowColor;
 
-  final Map<int, Picture> _cache = {};
+  final Map<int, Picture> _pictures = {};
+  final Map<int, BakedStackImage> _images = {};
+
+  /// Set when `Picture.toImage` is unavailable on the platform.
+  ///
+  /// The game then keeps using the picture path: slower, but it still runs.
+  bool _imagesUnavailable = false;
+
+  /// How many buckets have been rasterised into images.
+  int get bakedBuckets => _images.length;
+
+  /// Whether every bucket is an image.
+  bool get isBaked => _images.length == buckets;
 
   /// Size of the ground-slice footprint on screen.
   Size get footprint => Size(
@@ -41,8 +67,40 @@ class CachedStack {
     return (turn * buckets).round() % buckets;
   }
 
+  /// Rasterises every bucket now. Call once in `onLoad`.
+  Future<void> bake() async {
+    for (var i = 0; i < buckets; i++) {
+      await _bakeBucket(i);
+    }
+  }
+
+  /// Rasterises only the bucket [yaw] falls into.
+  ///
+  /// World-aligned props that never turn (a grandstand row on a straight) use
+  /// this: one image instead of the whole turntable.
+  Future<void> bakeYaw(double yaw) => _bakeBucket(_bucketFor(yaw));
+
+  Future<void> _bakeBucket(int bucket) async {
+    if (_images.containsKey(bucket) || _imagesUnavailable) return;
+    try {
+      _images[bucket] = await BakedStackImage.bake(
+        stack,
+        yaw: bucket * 2 * math.pi / buckets,
+        pitch: pitch,
+        scale: scale,
+        spacing: spacing,
+        shadowColor: shadowColor,
+      );
+    } catch (_) {
+      // Some platforms cannot rasterise a Picture into an Image. Keep the
+      // display-list path so the game still starts.
+      _imagesUnavailable = true;
+      _pictureFor(bucket);
+    }
+  }
+
   Picture _pictureFor(int bucket) {
-    return _cache.putIfAbsent(bucket, () {
+    return _pictures.putIfAbsent(bucket, () {
       final recorder = PictureRecorder();
       final canvas = Canvas(recorder);
       stack.render(
@@ -58,7 +116,10 @@ class CachedStack {
     });
   }
 
-  /// Renders every bucket now so the first turn does not hitch.
+  /// Records every bucket now, for callers that have not baked images.
+  ///
+  /// Prefer [bake]: this only avoids the first-render hitch, it does not turn
+  /// the prop into a texture.
   void warmUp() {
     for (var i = 0; i < buckets; i++) {
       _pictureFor(i);
@@ -67,13 +128,28 @@ class CachedStack {
 
   /// Draws the stack with its ground-slice centre at the canvas origin.
   void paint(Canvas canvas, double yaw) {
-    canvas.drawPicture(_pictureFor(_bucketFor(yaw)));
+    final bucket = _bucketFor(yaw);
+    final baked = _images[bucket];
+    if (baked != null) {
+      // The image is anchored on the ground contact point; shift it so the
+      // centre of the ground slice lands on the origin, like the pictures.
+      canvas.save();
+      canvas.translate(0, footprint.height / 2);
+      baked.paint(canvas);
+      canvas.restore();
+      return;
+    }
+    canvas.drawPicture(_pictureFor(bucket));
   }
 
   void dispose() {
-    for (final picture in _cache.values) {
+    for (final image in _images.values) {
+      image.dispose();
+    }
+    _images.clear();
+    for (final picture in _pictures.values) {
       picture.dispose();
     }
-    _cache.clear();
+    _pictures.clear();
   }
 }

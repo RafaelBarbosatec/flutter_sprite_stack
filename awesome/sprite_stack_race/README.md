@@ -24,7 +24,8 @@ picked up by this project without publishing anything.
 | `lib/race/race_screen.dart` | Bonfire game: camera, HUD, overlays, input |
 | `lib/race/f1_car.dart` | Player component: physics, brake, skid emission |
 | `lib/race/track_ground.dart` | The whole circuit painted once into a `Picture` |
-| `lib/race/scenery.dart` | Trees and houses placed behind the barriers |
+| `lib/race/scenery.dart` | Trees, houses and the grandstand row on the start straight |
+| `lib/race/baked_stack_image.dart` | Sprite stacks rasterised into textures: one draw call per prop |
 | `lib/race/helicopter.dart` | Animated helicopter: pad, flight cycle, cached rotor frames |
 | `lib/race/telemetry.dart` | Acceleration trace and automatic gearbox for the HUD |
 | `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
