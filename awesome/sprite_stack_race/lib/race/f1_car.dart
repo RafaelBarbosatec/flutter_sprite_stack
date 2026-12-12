@@ -74,7 +74,11 @@ class F1Car extends Player with WithCollision {
   Future<void> onLoad() async {
     try {
       _stack = await SpriteStack.load(spec.asset, sliceCount: spec.slices);
-      _visual = CachedStack(_stack!, scale: spec.scale, buckets: 90)..warmUp();
+      final visual = CachedStack(_stack!, scale: spec.scale, buckets: 90);
+      // Bake to a texture at load: the player car is drawn every frame, and a
+      // picture would replay its colour-grouped points each time.
+      await visual.bake();
+      _visual = visual;
     } catch (e) {
       onError?.call(e);
     }
