@@ -64,6 +64,10 @@ Future<double> measureProjectedHeight(SpriteStack stack) async {
 /// canvas, so the body has to be lifted by half of its height. Pass
 /// [projectedHeight] (from [measureProjectedHeight]) for exact centring;
 /// without it the slice box from [SpriteStack.heightFor] is used.
+///
+/// [visibleSlices] re-centres a stack that is being cut away: pass the number
+/// of slices still drawn (e.g. `SliceCut.visibleSliceCount`) so the remaining
+/// body, not the full prop, sits in the middle of the canvas.
 Offset stackCenterOffset(
   SpriteStack stack, {
   required Size canvas,
@@ -71,11 +75,18 @@ Offset stackCenterOffset(
   required double pitch,
   double spacing = 1,
   double? projectedHeight,
+  double? visibleSlices,
 }) {
-  final lift = (stack.sliceCount - 1) * spacing;
+  final total = stack.sliceCount.toDouble();
+  final visible = (visibleSlices ?? total).clamp(1.0, total).toDouble();
+  final fraction = visible / total;
+  final lift = math.max(0.0, visible - 1) * spacing;
   final height = projectedHeight == null
-      ? stack.heightFor(pitch: pitch, spacing: spacing)
+      ? stack.heightFor(pitch: pitch, spacing: spacing) * fraction
       : lift +
-          projectedHeight * SpriteStack.squashFor(pitch) / _referenceSquash;
+          projectedHeight *
+              fraction *
+              SpriteStack.squashFor(pitch) /
+              _referenceSquash;
   return Offset(0, canvas.height / 2 + height * scale / 2 - canvas.height);
 }

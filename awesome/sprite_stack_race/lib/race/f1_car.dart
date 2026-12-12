@@ -6,6 +6,7 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'cached_stack.dart';
 import 'car_spec.dart';
+import 'livery.dart';
 import 'race_state.dart';
 import 'skid_marks.dart';
 import 'smoke.dart';
@@ -73,8 +74,30 @@ class F1Car extends Player with WithCollision {
   @override
   Future<void> onLoad() async {
     try {
-      _stack = await SpriteStack.load(spec.asset, sliceCount: spec.slices);
-      final visual = CachedStack(_stack!, scale: spec.scale, buckets: 90);
+      var stack = await SpriteStack.load(
+        spec.asset,
+        sliceCount: spec.slices,
+      );
+
+      // Recolour the strip before baking: the palette swap only needs to run
+      // once per race, and every baked yaw inherits it.
+      final livery = spec.livery;
+      if (livery != null) {
+        final painted = await applyLivery(
+          stack,
+          fromHue: spec.liveryHue,
+          toHue: livery.hue,
+          window: livery.window,
+          minSaturation: livery.minSaturation,
+        );
+        if (!identical(painted, stack)) {
+          stack.dispose();
+          stack = painted;
+        }
+      }
+      _stack = stack;
+
+      final visual = CachedStack(stack, scale: spec.scale, buckets: 90);
       // Bake to a texture at load: the player car is drawn every frame, and a
       // picture would replay its colour-grouped points each time.
       await visual.bake();
