@@ -277,7 +277,11 @@ class F1Car extends Player with WithCollision {
   }
 
   void _trackRace(double dt) {
-    race.tick(dt, _speed.abs() / Track.pxPerMetre * 3.6);
+    race.tick(
+      dt,
+      _speed.abs() / Track.pxPerMetre * 3.6,
+      signedSpeedPx: _speed,
+    );
     if (!race.started && _speed.abs() > 10) {
       // Timer starts on the first throttle press.
       race.startRace();

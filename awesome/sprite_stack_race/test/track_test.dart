@@ -38,4 +38,34 @@ void main() {
     expect(track.cellAt(start), TrackCell.asphalt);
     expect(track.startHeading.isFinite, isTrue);
   });
+
+  // The run-off used to be a different width at every one of the ~2,900
+  // samples, so no two stretches of barrier ever matched. It now snaps to a
+  // small set of modules; smoothing still blends one module into the next.
+  test('the run-off is built from a few reusable modules', () {
+    final track = Track();
+    final modules = Track.runOffModules;
+    final used = <double>{};
+    final ceiling = modules.last + 0.01;
+
+    for (var i = 0; i < track.centreline.length; i++) {
+      final module = track.runOffModuleAt(i);
+      expect(modules, contains(module), reason: 'sample $i chose $module m');
+      used.add(module);
+
+      // The drawn wall can be pulled in by the fold cap and by clearance from
+      // another part of the circuit. The 2 m floor is measured to the wall
+      // centre, so the run-off itself bottoms out at 2 m minus half the wall.
+      final floor = 2 - Track.wallWidth / 2 / Track.pxPerMetre;
+      final drawn = track.runOffAt(i);
+      expect(drawn, greaterThanOrEqualTo(floor - 0.01), reason: 'sample $i');
+      expect(drawn, lessThanOrEqualTo(ceiling), reason: 'sample $i');
+    }
+
+    expect(
+      used.length,
+      greaterThanOrEqualTo(2),
+      reason: 'the circuit should use more than one module',
+    );
+  });
 }

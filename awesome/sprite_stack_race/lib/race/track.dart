@@ -51,9 +51,18 @@ class Track {
   static const double wallWidth = 1.5 * pxPerMetre;
 
   /// Grass run-off between the kerb and the barrier: 6 m in the tight stuff,
-  /// up to 20 m where the track opens up, with a smooth transition.
+  /// up to 20 m where the track opens up.
   static const double minRunOff = 6 * pxPerMetre;
   static const double maxRunOff = 20 * pxPerMetre;
+
+  /// The only run-off widths the circuit uses, in metres.
+  ///
+  /// A continuous width gave every sample of the lap its own wall distance, so
+  /// no stretch ever repeated. Snapping to three modules (tight, medium, open)
+  /// makes long sections share the same barrier pattern and keeps the
+  /// transitions short and predictable. The drawn wall can be pulled inside a
+  /// module by the corner fold cap or by another part of the circuit.
+  static const List<double> runOffModules = [6, 12, 20];
 
   /// Spacing of the centreline samples (1.5 m).
   static const double sampleStep = 1.5 * pxPerMetre;
@@ -121,6 +130,10 @@ class Track {
   late final List<double> _barrierPlus;
   late final List<double> _barrierMinus;
 
+  /// Snapped module width, in pixels, per sample — the barrier the circuit
+  /// asks for before the transition smoothing is applied.
+  late final List<double> _runOffTarget;
+
   Vector2 get mapSize => Vector2(cols * tileSize, rows * tileSize);
 
   /// Radius of the helicopter pad (14 m).
@@ -153,6 +166,24 @@ class Track {
   /// `1` when the inside of the corner at [index] is the `+normal` side,
   /// `-1` when it is the other one.
   int turnAt(int index) => _turn[index % _turn.length];
+
+  /// Run-off module (metres) chosen at sample [index], before smoothing.
+  ///
+  /// Always one of [runOffModules]; the smooth transitions between them are
+  /// what [runOffAt] reports.
+  double runOffModuleAt(int index) =>
+      _runOffTarget[index % _runOffTarget.length] / pxPerMetre;
+
+  /// Run-off width in metres at centreline sample [index].
+  ///
+  /// On a straight this is one of [runOffModules]; on a corner approach it
+  /// interpolates toward the next module. The *drawn* barrier can be narrower
+  /// still, because the fold cap and the clearance from another part of the
+  /// circuit pull it in near tight corners.
+  double runOffAt(int index) {
+    final i = index % _barrier.length;
+    return (_barrier[i] - halfWidth - kerbWidth - wallWidth / 2) / pxPerMetre;
+  }
 
   /// Distance from [p] to the centreline, plus the arc length of the nearest
   /// point and that point itself.
@@ -251,14 +282,18 @@ class Track {
     _barrier = List<double>.filled(n, 0);
 
     // Desired run-off from the local radius: tight corners keep the wall
-    // close, straights and fast sweepers open up to 20 m of grass.
+    // close, straights and fast sweepers open up to 20 m of grass. Snap to a
+    // module before smoothing so the width is a repeating pattern instead of a
+    // slightly different value at every sample.
     final target = List<double>.filled(n, 0);
     for (var i = 0; i < n; i++) {
       final open = (_radius[i] / 240).clamp(0.0, 1.0).toDouble();
-      target[i] = minRunOff + (maxRunOff - minRunOff) * open;
+      final wanted = minRunOff + (maxRunOff - minRunOff) * open;
+      target[i] = _runOffModule(wanted);
     }
 
     // Smooth over ~120 m of lap so the barrier bends instead of stepping.
+    _runOffTarget = target;
     final smoothed = _smoothed(target, 40);
 
     for (var i = 0; i < n; i++) {
@@ -420,6 +455,21 @@ class Track {
       if (distance < best) best = distance;
     }
 
+    return best;
+  }
+
+  /// Snaps a run-off width in pixels onto the nearest [runOffModules] value.
+  static double _runOffModule(double valuePx) {
+    var best = runOffModules.first * pxPerMetre;
+    var bestDelta = (valuePx - best).abs();
+    for (final metres in runOffModules.skip(1)) {
+      final candidate = metres * pxPerMetre;
+      final delta = (valuePx - candidate).abs();
+      if (delta < bestDelta) {
+        best = candidate;
+        bestDelta = delta;
+      }
+    }
     return best;
   }
 
