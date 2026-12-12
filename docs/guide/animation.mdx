@@ -211,5 +211,6 @@ final buildCut = SliceCut(top: currentProgress * stack.sliceCount);
 ## 3. Best Practices & Reference Examples
 
 - **Helicopter / Aircraft Rotors (`example/sprites/helicopter/`)**: Check out `HelicopterScreen` in the example app. It demonstrates controlling rotor RPM in real-time and hovering with dynamic shadows.
+- **Roof cutaway (`example/lib/cutaway_screen.dart`)**: `CutawayScreen` loads the example house (29 slices) and animates `SliceCut.top` between the full stack, `17` (roof off, furniture visible) and `7` (walls off, floor plan), with presets, a slider and a slice meter.
 - **Cutaway reference**: the `flutter-sprite-stack-runtime` skill covers `SliceCut` together with bounds, bake and turntable usage.
 - **Draw Order with Interiors**: A single sprite stack renders as one combined unit. To have a character walk behind one wall and in front of another, carve the prop as two stacks (back wall and front wall) and sort `back_wall -> character -> front_wall`.
