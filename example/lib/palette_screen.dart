@@ -12,6 +12,11 @@ import 'stack_metrics.dart';
 /// (`withHueShift`). Both produce a new [SpriteStack]; the original is kept for
 /// the "Stock" chip.
 class _Paint {
+  const _Paint.stock(this.label)
+      : colors = null,
+        fromHue = null,
+        toHue = null;
+
   const _Paint.keys(this.label, this.colors)
       : fromHue = null,
         toHue = null;
@@ -49,7 +54,7 @@ const int _highlightRed = 0xFFF0463C;
 const int _shadowRed = 0xFF8C141C;
 
 const List<_Paint> _paints = [
-  _Paint('Stock'),
+  _Paint.stock('Stock'),
   _Paint.keys('Blue · keys', {
     _bodyRed: 0xFF1E5AD0,
     _highlightRed: 0xFF4D86F0,
