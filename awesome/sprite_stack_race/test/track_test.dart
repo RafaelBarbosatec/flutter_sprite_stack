@@ -54,9 +54,11 @@ void main() {
       used.add(module);
 
       // The drawn wall can be pulled in by the fold cap and by clearance from
-      // another part of the circuit, but never past the 2 m floor.
+      // another part of the circuit. The 2 m floor is measured to the wall
+      // centre, so the run-off itself bottoms out at 2 m minus half the wall.
+      final floor = 2 - Track.wallWidth / 2 / Track.pxPerMetre;
       final drawn = track.runOffAt(i);
-      expect(drawn, greaterThanOrEqualTo(2 - 0.01), reason: 'sample $i');
+      expect(drawn, greaterThanOrEqualTo(floor - 0.01), reason: 'sample $i');
       expect(drawn, lessThanOrEqualTo(ceiling), reason: 'sample $i');
     }
 
