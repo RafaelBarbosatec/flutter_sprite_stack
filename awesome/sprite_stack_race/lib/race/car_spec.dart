@@ -71,8 +71,37 @@ class CarSpec {
     topSpeed: 10,
   );
 
+  /// White and red, quick in a straight line and a handful in the twisty bits.
+  ///
+  /// 18 slices, so the strip cells are 27 px wide; at this scale the car has
+  /// the same on-track width as the F1 (30 px).
+  static const CarSpec white = CarSpec(
+    id: 'white',
+    name: 'White',
+    team: 'Branco · Vermelho',
+    asset: 'sprites/car/white_car.png',
+    slices: 18,
+    scale: 1.11,
+    acceleration: 9,
+    cornering: 6,
+    topSpeed: 9,
+  );
+
+  /// Blue and white, slower on the straights and much happier in a corner.
+  static const CarSpec blue = CarSpec(
+    id: 'blue',
+    name: 'Blue',
+    team: 'Azul · Branco',
+    asset: 'sprites/car/blue_car.png',
+    slices: 15,
+    scale: 1.25,
+    acceleration: 6,
+    cornering: 9,
+    topSpeed: 8,
+  );
+
   /// Every car the garage offers. New cars go here plus their slice strip.
-  static const List<CarSpec> roster = [f1];
+  static const List<CarSpec> roster = [f1, white, blue];
 
   static CarSpec byId(String id) =>
       roster.firstWhere((car) => car.id == id, orElse: () => f1);

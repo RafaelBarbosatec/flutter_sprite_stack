@@ -26,6 +26,7 @@ picked up by this project without publishing anything.
 | `lib/race/track_ground.dart` | The whole circuit painted once into a `Picture` |
 | `lib/race/scenery.dart` | Trees and houses placed behind the barriers |
 | `lib/race/helicopter.dart` | Animated helicopter: pad, flight cycle, cached rotor frames |
+| `lib/race/telemetry.dart` | Acceleration trace and automatic gearbox for the HUD |
 | `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
 
 ## Cars
@@ -37,6 +38,8 @@ single car used before the garage existed.
 | Car | Aceleração | Curvas | Velocidade | Slices |
 | --- | :---: | :---: | :---: | :---: |
 | F1 (vermelho/prata) | 10 | 10 | 10 | 15 |
+| White (branco/vermelho) | 9 | 6 | 9 | 18 |
+| Blue (azul/branco) | 6 | 9 | 8 | 15 |
 
 Adding a car is one const in `CarSpec.roster` plus a horizontal slice strip
 (one cell per slice) declared in `pubspec.yaml`.

@@ -42,13 +42,14 @@ class CarSelectScreen extends StatelessWidget {
             if (wide) {
               return SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(padding, 8, padding, padding),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                // Wrap instead of Row: with three cars a single row no longer
+                // fits on a laptop and the last card would sit off-screen in a
+                // horizontal scroll nobody discovers.
+                child: Wrap(
+                  spacing: 24,
+                  runSpacing: 24,
                   children: [
-                    for (final card in cards) ...[
-                      SizedBox(width: 430, child: card),
-                      const SizedBox(width: 24),
-                    ],
+                    for (final card in cards) SizedBox(width: 430, child: card),
                   ],
                 ),
               );
@@ -250,7 +251,13 @@ class _CarPreviewState extends State<_CarPreview> {
                     padding: const EdgeInsets.all(8),
                     child: SpriteStackWidget(
                       stack: stack,
-                      scale: 2,
+                      // Integer scale nearest to the F1's preview width (76 px):
+                      // the strips are 38, 27 and 24 px wide per cell, so a
+                      // fixed scale would make the new cars look smaller.
+                      scale: (76 / stack.sliceWidth)
+                          .round()
+                          .clamp(1, 6)
+                          .toDouble(),
                       spin: 0.55,
                     ),
                   ),
