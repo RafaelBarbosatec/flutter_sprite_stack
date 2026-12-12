@@ -633,6 +633,10 @@ final blue = await car.withHueShift(fromHue: 0, toHue: 212);
 Both return a **new** stack and leave the source untouched. Do it once per
 variant, at load time, and bake the result if the prop is drawn every frame.
 
+See `example/lib/palette_screen.dart` — the **Palette swap** demo in the
+example app — for the same car repainted by exact keys and by hue window, with
+every variant cached.
+
 ## Projected bounds
 
 `size` used to ignore yaw, so a 45° prop drew ~40% wider than its hit box.

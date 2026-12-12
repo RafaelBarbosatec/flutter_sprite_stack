@@ -34,6 +34,10 @@ No breaking changes: everything below is additive.
   interior and furniture visible) and `7` (walls off, floor plan), with presets,
   a slider, a slice meter and drag-to-rotate. Linked from
   `docs/guide/animation.mdx` and the README cutaway section.
+- **Palette swap demo.** `example/lib/palette_screen.dart` repaints the car with
+  the three exact body ARGB keys (`withPalette`) and with a hue window
+  (`withHueShift`), caching every variant. Linked from the README palette
+  section.
 - README, API reference, performance guide and the runtime skill document the
   image bake and palette swap.
 
