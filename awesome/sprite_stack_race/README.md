@@ -45,6 +45,15 @@ single car used before the garage existed.
 Adding a car is one const in `CarSpec.roster` plus a horizontal slice strip
 (one cell per slice) declared in `pubspec.yaml`.
 
+### Pintura
+
+The garage also picks a paint per car. `lib/race/livery.dart` recolours the
+strip before it is baked: every pixel whose hue is inside a window around the
+car's own paint hue is rotated to the chosen hue, keeping its saturation and
+brightness — so highlights, shadows and panel lines survive, while white,
+glass, tyres and black stay untouched. `applyPalette` does the same with an
+exact ARGB colour map, for art authored with marker colours.
+
 ## Roadmap
 
 - [x] Drivable Interlagos with variable run-off and kerbs only at corners

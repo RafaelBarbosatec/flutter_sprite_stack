@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'livery.dart';
+
 /// One playable car.
 ///
 /// The three ratings are the numbers the garage shows and the only thing that
@@ -18,6 +20,8 @@ class CarSpec {
     required this.acceleration,
     required this.cornering,
     required this.topSpeed,
+    this.liveryHue = 0,
+    this.livery,
   });
 
   /// Stable id, used by tests and by the saved selection later on.
@@ -42,6 +46,28 @@ class CarSpec {
   final double acceleration;
   final double cornering;
   final double topSpeed;
+
+  /// Hue (degrees) of the car's paint in the source art. Used as the centre of
+  /// the window a [livery] swaps; white, glass, tyres and black stay put.
+  final double liveryHue;
+
+  /// Paint picked in the garage, or `null` for the original livery.
+  final Livery? livery;
+
+  /// Copy of this car wearing [livery] (`null` restores the original paint).
+  CarSpec withLivery(Livery? livery) => CarSpec(
+        id: id,
+        name: name,
+        team: team,
+        asset: asset,
+        slices: slices,
+        scale: scale,
+        acceleration: acceleration,
+        cornering: cornering,
+        topSpeed: topSpeed,
+        liveryHue: liveryHue,
+        livery: livery,
+      );
 
   // Physics, in world pixels and seconds (4 px = 1 m). The ratings map onto the
   // old hand-tuned constants: a 10 in a stat is exactly what the single car
@@ -69,6 +95,7 @@ class CarSpec {
     acceleration: 10,
     cornering: 10,
     topSpeed: 10,
+    liveryHue: 0, // red
   );
 
   /// White and red, quick in a straight line and a handful in the twisty bits.
@@ -85,6 +112,7 @@ class CarSpec {
     acceleration: 9,
     cornering: 6,
     topSpeed: 9,
+    liveryHue: 0, // red trim on white
   );
 
   /// Blue and white, slower on the straights and much happier in a corner.
@@ -98,6 +126,7 @@ class CarSpec {
     acceleration: 6,
     cornering: 9,
     topSpeed: 8,
+    liveryHue: 212, // blue body
   );
 
   /// Every car the garage offers. New cars go here plus their slice strip.

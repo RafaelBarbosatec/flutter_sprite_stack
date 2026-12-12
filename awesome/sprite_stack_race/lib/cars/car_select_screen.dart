@@ -3,17 +3,34 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import '../app_theme.dart';
 import '../race/car_spec.dart';
+import '../race/livery.dart';
 
 /// Garage: the car roster with the three stats that make each car different.
 ///
-/// Pops the chosen [CarSpec] so the caller decides what to do with it.
-class CarSelectScreen extends StatelessWidget {
+/// Pops the chosen [CarSpec] so the caller decides what to do with it. The
+/// paint picked here travels inside that spec and reaches the race car.
+class CarSelectScreen extends StatefulWidget {
   const CarSelectScreen({super.key, required this.selected});
 
   final CarSpec selected;
 
   @override
+  State<CarSelectScreen> createState() => _CarSelectScreenState();
+}
+
+class _CarSelectScreenState extends State<CarSelectScreen> {
+  /// Paint picked per car id; `null` is the original livery.
+  final Map<String, Livery?> _liveries = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _liveries[widget.selected.id] = widget.selected.livery;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final selected = widget.selected;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -31,11 +48,14 @@ class CarSelectScreen extends StatelessWidget {
             final padding = wide ? 40.0 : 20.0;
 
             final cards = [
-              for (final car in CarSpec.roster)
+              for (final base in CarSpec.roster)
                 _CarCard(
-                  spec: car,
-                  isCurrent: car.id == selected.id,
-                  onPick: () => Navigator.of(context).pop(car),
+                  spec: base.withLivery(_liveries[base.id]),
+                  isCurrent: base.id == selected.id,
+                  onPick: () => Navigator.of(context)
+                      .pop(base.withLivery(_liveries[base.id])),
+                  onLivery: (livery) =>
+                      setState(() => _liveries[base.id] = livery),
                 ),
             ];
 
@@ -76,11 +96,13 @@ class _CarCard extends StatelessWidget {
     required this.spec,
     required this.isCurrent,
     required this.onPick,
+    required this.onLivery,
   });
 
   final CarSpec spec;
   final bool isCurrent;
   final VoidCallback onPick;
+  final ValueChanged<Livery?> onLivery;
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +172,12 @@ class _CarCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             _CarPreview(spec: spec),
+            const SizedBox(height: 10),
+            _LiveryPicker(
+              current: spec.livery,
+              baseHue: spec.liveryHue,
+              onChanged: onLivery,
+            ),
             const SizedBox(height: 14),
             _StatBar(label: 'ACELERAÇÃO', value: spec.acceleration),
             _StatBar(label: 'CURVAS', value: spec.cornering),
@@ -188,6 +216,7 @@ class _CarPreview extends StatefulWidget {
 class _CarPreviewState extends State<_CarPreview> {
   SpriteStack? _stack;
   Object? _error;
+  int _generation = 0;
 
   @override
   void initState() {
@@ -195,19 +224,55 @@ class _CarPreviewState extends State<_CarPreview> {
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant _CarPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.spec.asset != widget.spec.asset ||
+        oldWidget.spec.livery != widget.spec.livery) {
+      _load();
+    }
+  }
+
   Future<void> _load() async {
+    final generation = ++_generation;
     try {
-      final stack = await SpriteStack.load(
+      final base = await SpriteStack.load(
         widget.spec.asset,
         sliceCount: widget.spec.slices,
       );
-      if (!mounted) {
+
+      // Recolour on demand: the source strip is cached by the asset bundle,
+      // and the swap only costs one RGBA pass plus a re-encode.
+      var stack = base;
+      final livery = widget.spec.livery;
+      if (livery != null) {
+        final painted = await applyLivery(
+          base,
+          fromHue: widget.spec.liveryHue,
+          toHue: livery.hue,
+          window: livery.window,
+          minSaturation: livery.minSaturation,
+        );
+        if (!identical(painted, base)) {
+          base.dispose();
+          stack = painted;
+        }
+      }
+
+      // A newer chip tap may have started another load while this one ran.
+      if (!mounted || generation != _generation) {
         stack.dispose();
         return;
       }
-      setState(() => _stack = stack);
+      setState(() {
+        _stack?.dispose();
+        _stack = stack;
+        _error = null;
+      });
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted && generation == _generation) {
+        setState(() => _error = error);
+      }
     }
   }
 
@@ -261,6 +326,73 @@ class _CarPreviewState extends State<_CarPreview> {
                       spin: 0.55,
                     ),
                   ),
+      ),
+    );
+  }
+}
+
+/// Paint chips for one car. The first chip keeps the original livery.
+///
+/// The colours are just targets: the swap keeps each pixel's own shade, so the
+/// bodywork keeps its highlights and panel lines in the new colour. The
+/// machinery lives in `applyLivery` — this widget only picks the hue.
+class _LiveryPicker extends StatelessWidget {
+  const _LiveryPicker({
+    required this.current,
+    required this.baseHue,
+    required this.onChanged,
+  });
+
+  /// Selected paint, or `null` for the original livery.
+  final Livery? current;
+
+  /// Hue the car has in the source art, used for the "original" chip.
+  final double baseHue;
+
+  final ValueChanged<Livery?> onChanged;
+
+  static const _label = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 1.4,
+    color: Colors.white54,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text('PINTURA', style: _label),
+        _chip(null, baseHue, 'Original'),
+        for (final livery in liveryOptions)
+          _chip(livery, livery.hue, livery.name),
+      ],
+    );
+  }
+
+  Widget _chip(Livery? livery, double hue, String name) {
+    final selected = current == livery;
+    final color = HSVColor.fromAHSV(1, hue % 360, 0.85, 0.9).toColor();
+
+    return Tooltip(
+      message: name,
+      child: GestureDetector(
+        onTap: () => onChanged(livery),
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: selected ? Colors.white : Colors.white24,
+              width: selected ? 2.5 : 1,
+            ),
+          ),
+        ),
       ),
     );
   }
