@@ -72,7 +72,11 @@ class Scenery extends GameComponent {
   }) {
     final rnd = math.Random(7);
     final props = <StackProp>[];
-    final placed = <(Vector2, double)>[]; // centre + clearance radius
+    // Centre + clearance radius. The helipad starts the list so no tree or
+    // house is placed on the apron or in the helicopter's approach.
+    final placed = <(Vector2, double)>[
+      (track.helipad, Track.helipadRadius + 46),
+    ];
 
     bool free(Vector2 p, double radius) => placed.every(
           (o) => o.$1.distanceTo(p) >= o.$2 + radius,

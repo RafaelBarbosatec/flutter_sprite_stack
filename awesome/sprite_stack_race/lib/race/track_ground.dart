@@ -82,8 +82,61 @@ class TrackGround extends GameComponent {
     );
 
     _paintStartLine(canvas);
+    _paintHelipad(canvas);
 
     return recorder.endRecording();
+  }
+
+  /// Concrete apron with a white H, on the grass beside a corner.
+  ///
+  /// The pad is part of the same cached [Picture] as the rest of the ground, so
+  /// it costs nothing per frame. The H is rotated with [Track.helipadHeading]
+  /// so the helicopter parks nose-in.
+  void _paintHelipad(Canvas canvas) {
+    final centre = track.helipad;
+    final radius = Track.helipadRadius;
+
+    canvas.save();
+    canvas.translate(centre.x, centre.y);
+
+    canvas.drawCircle(
+      Offset.zero,
+      radius,
+      Paint()..color = const Color(0xFF6E747C),
+    );
+    canvas.drawCircle(
+      Offset.zero,
+      radius - 4,
+      Paint()..color = const Color(0xFF5C626A),
+    );
+    // Dashed-looking outer ring: a solid ring plus four notches keeps it
+    // readable at the camera zoom without a dash effect.
+    canvas.drawCircle(Offset.zero, radius - 8, _stroke(2, _line));
+    final notch = Paint()..color = const Color(0xFF5C626A);
+    for (var i = 0; i < 4; i++) {
+      canvas.drawCircle(
+        Offset(
+          math.cos(i * math.pi / 2) * (radius - 8),
+          math.sin(i * math.pi / 2) * (radius - 8),
+        ),
+        5,
+        notch,
+      );
+    }
+
+    canvas.rotate(track.helipadHeading);
+    final arm = radius * 0.42;
+    final bar = radius * 0.60;
+    final paint = Paint()
+      ..color = _line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(4.0, radius * 0.15)
+      ..strokeCap = StrokeCap.square;
+    canvas.drawLine(Offset(-bar, -arm), Offset(-bar, arm), paint);
+    canvas.drawLine(Offset(bar, -arm), Offset(bar, arm), paint);
+    canvas.drawLine(Offset(-bar, 0), Offset(bar, 0), paint);
+
+    canvas.restore();
   }
 
   /// Red/white kerbs, only where the track actually corners.

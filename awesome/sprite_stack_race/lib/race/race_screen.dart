@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'f1_car.dart';
+import 'helicopter.dart';
 import 'race_state.dart';
 import 'car_spec.dart';
 import 'scenery.dart';
@@ -92,6 +93,7 @@ class _RaceScreenState extends State<RaceScreen> {
         TrackGround(_track),
         _skids,
         Scenery(track: _track, onError: _onLoadError),
+        Helicopter(track: _track, onError: _onLoadError),
       ],
       playerControllers: [
         Keyboard(
