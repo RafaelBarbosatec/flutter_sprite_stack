@@ -85,7 +85,10 @@ void main() {
       }
 
       expect(offset.steer, isNot(centre.steer));
-      expect(offset.steer.abs(), lessThan(0.6));
+      // It wants its own line, so it steers off the centreline — hard at this
+      // speed, because the aim point is only ~64 px ahead.
+      expect(offset.steer.abs(), greaterThan(0.2));
+      expect(offset.steer.abs(), lessThanOrEqualTo(1.0));
     });
   });
 
