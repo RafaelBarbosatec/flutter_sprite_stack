@@ -11,6 +11,7 @@ import 'cutaway_screen.dart';
 import 'flight_screen.dart';
 import 'helicopter_screen.dart';
 import 'orbit_scene_screen.dart';
+import 'palette_screen.dart';
 import 'stack_metrics.dart';
 import 'tap_screen.dart';
 import 'vision_screen.dart';
@@ -36,6 +37,7 @@ const _demos = <_Demo>[
   _Demo(Icons.airplanemode_active, 'Helicopter demo (animated)',
       HelicopterScreen()),
   _Demo(Icons.roofing, 'Roof cutaway (SliceCut)', CutawayScreen()),
+  _Demo(Icons.palette, 'Palette swap (withPalette)', PaletteScreen()),
 ];
 
 enum _SpriteKind { car, spaceship, helicopter, house, tree, palm, robot }

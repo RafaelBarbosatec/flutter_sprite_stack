@@ -60,6 +60,13 @@ props read as if they were drifting.
 The `example/sprites/torch/` folder still ships an 8-frame atlas generator
 (`make_frames.py`) as a minimal frame-atlas reference.
 
+## Cutaway and palette demos
+
+| Button | Screen | Shows |
+| --- | --- | --- |
+| Roof cutaway (SliceCut) | `CutawayScreen` | Animated `SliceCut.top` on the 29-slice house: full stack, roof off (interior and furniture visible) and floor plan, with presets, a free slider and a slice meter |
+| Palette swap (withPalette) | `PaletteScreen` | The same 15-slice car repainted two ways: `withPalette` with the three exact body ARGB keys, and `withHueShift` with a window around the source hue. Each variant is computed once and cached |
+
 Each sprite folder also contains the source `views.png`, a `check.png` contact
 sheet, a standalone `viewer.html` and a `turntable.gif` preview.
 

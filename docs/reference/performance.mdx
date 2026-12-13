@@ -16,6 +16,16 @@ description: Draw budgets, outline cost, culling and when to bake sprites.
   does not change: `stack.bake(...)` records a `Picture` and replaying it is a
   single `drawPicture`. `SpriteStackTurntable` does that per yaw bucket and
   `warmUp()` pays the cost up front.
+- **A `Picture` is a display list, not a texture.** Replaying one re-executes
+  its ops, including one `drawPoints` per palette colour — the cost grows with
+  the number of props. When a scene repeats a prop (a row of houses, a crowd of
+  trees, traffic), rasterise it instead: `stack.bakeImage(...)` returns a
+  `BakedSpriteStackImage`, and drawing it is **one `drawImageRect`** regardless
+  of slice or colour count. `SpriteStackImageTurntable` does that per yaw
+  bucket; `await warmUp()` bakes the set at load time.
+- **Palette variants are load-time work.** `withPalette` / `withHueShift` rewrite
+  the RGBA strip and decode a new image once; keep the result (and bake it) and
+  never call them per frame. A variant costs one RGBA pass plus one decode.
 - Cache the `SpriteStack` (and therefore the `ui.Image` and its RGBA buffer)
   per asset with `SpriteStackCache`, not per instance.
 - `pixelSnap` rounds the ground anchor to whole pixels; keep it on for moving

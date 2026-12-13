@@ -1,3 +1,46 @@
+## 0.8.0 — 2026-12-12
+
+No breaking changes: everything below is additive.
+
+### Added
+
+- **`SpriteStack.bakeImage(...)` → `BakedSpriteStackImage`.** Rasterises one
+  frame into a `ui.Image` — a texture — instead of a `Picture`. A `Picture` is a
+  display list: every replay re-executes its ops, including one `drawPoints` per
+  palette colour, so the cost grows with the number of props. A texture is one
+  `drawImageRect` whatever the slice or colour count, which is what makes a map
+  with hundreds of props viable. The result carries the projected `bounds`,
+  `destinationAt()` for culling, and `draw()` / `dispose()`.
+- **`SpriteStackImageTurntable`.** The texture counterpart of
+  `SpriteStackTurntable`: one baked image per yaw bucket, a shared `warmUp()`,
+  and a live-render fallback until each bucket is ready.
+- **Palette swap.** `SpriteStack.withPalette({argb: argb})` replaces exact ARGB
+  values — the marker-colour workflow, for paint jobs, team colours, damage
+  states or seasons. `SpriteStack.withHueShift(fromHue:, toHue:)` rotates a hue
+  window instead, keeping each pixel's saturation and brightness, for art with
+  no marker colours. Both return a new stack, rebuild the footprint masks, and
+  leave the source untouched.
+
+### Fixed
+
+- **`bake()` bounds now include `roll` and `rollPivot`.** A rolled frame used
+  to be culled with its unrolled envelope, so its corners could be clipped.
+  `bakeImage()` uses the same corrected bounds.
+
+### Docs and example
+
+- **Roof cutaway demo.** `example/lib/cutaway_screen.dart` animates
+  `SliceCut.top` over the house strip between the full stack, `17` (roof off,
+  interior and furniture visible) and `7` (walls off, floor plan), with presets,
+  a slider, a slice meter and drag-to-rotate. Linked from
+  `docs/guide/animation.mdx` and the README cutaway section.
+- **Palette swap demo.** `example/lib/palette_screen.dart` repaints the car with
+  the three exact body ARGB keys (`withPalette`) and with a hue window
+  (`withHueShift`), caching every variant. Linked from the README palette
+  section.
+- README, API reference, performance guide and the runtime skill document the
+  image bake and palette swap.
+
 ## 0.7.0 — 2026-12-10
 
 No breaking API changes: existing code keeps compiling. The scene fix below
