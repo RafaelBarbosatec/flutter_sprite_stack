@@ -20,7 +20,8 @@ class OcclusionScreen extends StatefulWidget {
   State<OcclusionScreen> createState() => _OcclusionScreenState();
 }
 
-class _OcclusionScreenState extends State<OcclusionScreen> {
+class _OcclusionScreenState extends State<OcclusionScreen>
+    with SingleTickerProviderStateMixin {
   static const double _radius = 200;
   static const double _angularSpeed = 0.35; // radians per second
 
