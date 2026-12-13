@@ -124,6 +124,40 @@ never gimbal-locks.
 | `scene.projectObject(object, size)` | Screen footprint centre, depth, scale, render yaw, render pitch and bounds |
 | `scene.horizonY(size)` | Screen y of the horizon; can fall outside the canvas |
 
+### Camera occlusion
+
+A chase camera trails the subject on a boom, and a house can end up exactly on
+that boom. `SpriteStackCameraOcclusion` casts a ray from the subject to the
+desired eye and shortens the boom to stay in front of the first blocking
+collider:
+
+```dart
+final occlusion = SpriteStackCameraOcclusion(
+  desiredDistance: 220,
+  ignore: player, // the avatar has a collider too
+);
+
+// per frame, after follow.update(...)
+final result = occlusion.update(
+  scene,
+  scene.camera,
+  subject: player.position,
+  dt: dt,
+);
+if (result.occluded) {
+  // e.g. fade result.occluder or show a marker
+}
+```
+
+Only props with a `collider` block the view (triggers never do), and
+`stepHeight` lets the camera ignore curbs the character can walk over. The
+pull-in is immediate, because clipping is worse than a sudden zoom, while the
+return is eased by `recoveryRate`; `dt: 0` snaps both ways. The helper owns
+`camera.distance` while in use — change `desiredDistance` to zoom.
+
+The ray starts at `subject + probeHeight` (roughly the chest), so the camera
+keeps the body visible instead of the feet only.
+
 ## Sky and horizon
 
 `SpriteStackSky` paints a vertical gradient behind everything, anchored to the

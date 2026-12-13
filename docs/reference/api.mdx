@@ -128,6 +128,8 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `SpriteStackFollowCamera.forwardOf(yaw)` | World direction a prop faces (front is `+Y`) |
 | `SpriteStackFollowCamera.smoothing(rate, dt)` | `1 - exp(-rate * dt)`, the frame-rate independent factor |
 | `SpriteStackFollowCamera.approachAngle(from, to, factor)` | Turns by the shortest arc |
+| `SpriteStackCameraOcclusion(desiredDistance:, margin:, minDistance:, recoveryRate:, probeHeight:, stepHeight:, ignore:)` | Pulls a chase camera in when a prop stands between it and the subject |
+| `SpriteStackCameraOcclusion.update(scene, camera, subject:, dt:)` | Casts the occlusion ray, applies the boom distance and returns the result |
 
 ## Collision
 

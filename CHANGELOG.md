@@ -1,3 +1,15 @@
+## Unreleased
+
+### Added
+
+- **`SpriteStackCameraOcclusion`.** Pulls a third-person camera in when a prop
+  stands between it and the subject. It casts a 3D ray from the subject's chest
+  to the desired eye, shortens the camera boom to stay in front of the first
+  blocking collider, snaps in immediately and eases back out by
+  `recoveryRate`. Only blocking colliders count, `stepHeight` skips curbs, and
+  `ignore` leaves the avatar's own body out. The result carries the hit and the
+  prop, so a game can also fade or highlight the occluder.
+
 ## 0.8.0 — 2026-12-12
 
 No breaking changes: everything below is additive.

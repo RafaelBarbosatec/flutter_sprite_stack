@@ -6,6 +6,7 @@ export 'src/sprite_stack_animation.dart';
 export 'src/sprite_stack_bounds.dart';
 export 'src/sprite_stack_cache.dart';
 export 'src/sprite_stack_camera.dart';
+export 'src/sprite_stack_camera_occlusion.dart';
 export 'src/sprite_stack_collision.dart';
 export 'src/sprite_stack_collision_events.dart';
 export 'src/sprite_stack_follow_camera.dart';

@@ -115,8 +115,9 @@ trees, and the camera keeps the character readable from any orbit angle.
       sight — checkpoints, boost pads and damage zones.
 - [ ] true step-up onto props (the character rises to the prop surface) rather
       than only ignoring short bodies.
-- [ ] camera occlusion: pull the camera in when a prop sits between it and the
-      avatar.
+- [x] camera occlusion: pull the camera in when a prop sits between it and the
+      avatar (`SpriteStackCameraOcclusion`, with a smoothed recovery and
+      `stepHeight` filtering).
 - [x] picking/placement: ray vs volume bounds (`objectAt`, `raycastGround`,
       `raycast`).
 - [x] vision from the same boxes: `raycast` in 3D, `hasLineOfSight` and

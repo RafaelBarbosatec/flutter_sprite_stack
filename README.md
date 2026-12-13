@@ -254,6 +254,28 @@ and the car would never appear to rotate — the world would just spin around a
 locked sprite. Trailing the subject by a fraction of a second exposes the turn.
 `distance` and `pitch` stay in the caller's hands.
 
+**Camera occlusion.** A chase camera can end up with a house exactly on its
+boom. `SpriteStackCameraOcclusion` casts a ray from the subject's chest to the
+desired eye and shortens the boom to stay in front of the first blocking
+collider:
+
+```dart
+final occlusion = SpriteStackCameraOcclusion(
+  desiredDistance: 220,
+  ignore: player, // the avatar has a collider too
+);
+
+// per frame, after follow.update(...)
+final result = occlusion.update(scene, scene.camera,
+    subject: player.position, dt: dt);
+```
+
+The pull-in is immediate and the way back out is eased by `recoveryRate`, so
+passing a lamppost does not pump the camera. Only blocking colliders count
+(triggers never do), `stepHeight` skips curbs, and `result.occluder` names the
+prop if you want to fade or highlight it. The helper owns `camera.distance`
+while in use — change `desiredDistance` to zoom.
+
 **Culling.** Props behind the near plane, props whose projected bounds miss the
 canvas and props smaller than `minimumProjectedPixels` (default `0.5`) never
 reach `SpriteStack.render`. `scene.stats` reports what happened —
@@ -884,6 +906,7 @@ produces.
 | `projectObject(object, size)` | Screen point, depth, scale, render yaw, render pitch and projected bounds |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line |
 | `SpriteStackFollowCamera(...)` / `update(camera, subject:, yaw:, velocity:, dt:)` | Third-person follow with exponential lag |
+| `SpriteStackCameraOcclusion(...)` / `update(scene, camera, subject:, dt:)` | Pulls the camera in front of a prop between it and the subject |
 | `SpriteStackSceneStats` / `scene.stats` | `drawn`, `culled`, `behindCamera`, `tooSmall`, `slicesDrawn`, `slicesTotal` |
 | `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:)` | Collision proxy on `object.collider`; grows from the volume or an explicit size |
 | `scene.collisionBodyOf(object)` / `collisionBodies(ignore:, stepHeight:)` | Resolve one or every blocking prop to a world-space box |
@@ -1027,8 +1050,9 @@ off and walk through them for comparison.
 ## Roadmap
 
 The 3D scene work is ordered in [ROADMAP.md](ROADMAP.md): the environment, then
-walking around it, then collision. The scene, collision, world bounds and the
-follow camera are shipped; camera helpers, grouping and occlusion are next.
+walking around it, then collision. The scene, collision, world bounds, the
+follow camera and camera occlusion are shipped; camera helpers and grouping are
+next.
 
 ## Contributing
 
