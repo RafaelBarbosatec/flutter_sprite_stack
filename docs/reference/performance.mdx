@@ -39,6 +39,12 @@ description: Draw budgets, outline cost, culling and when to bake sprites.
   `SpriteStack.render`. `scene.stats` exposes the split — read `drawn` against
   `total` when a scene feels heavy. There is no occlusion culling: a prop fully
   hidden behind another is still drawn.
+- **A cutout costs one layer per prop it cuts.** `SpriteStackSceneCutout` wraps
+  each prop it clears in `saveLayer` — a second composited buffer for that
+  prop, not for the screen. One or two occluders is free next to the prop's own
+  rasterisation; ten is a fill-rate problem, and `scene.stats.cutouts` is the
+  counter to watch. `SpriteStackCutoutMode.fade` uses the same layer, so it is
+  not cheaper. Prefer a radius that covers the subject and nothing else.
 - **`roll` costs the same as no roll.** It is one `canvas.rotate` around the
   pivot before the stack is rasterised, not an extra pass, and `boundsFor`
   returns the rotated envelope so culling stays exact. Because the art-pixel

@@ -1,3 +1,18 @@
+## Unreleased
+
+### Added
+
+- **`SpriteStackSceneCutout`.** Keeps the camera where it is and cuts through
+  whatever covers the avatar: the window most isometric and open-world games
+  use. It follows a subject (`subject`, or a fixed `center`), and each prop in
+  front of it whose projected bounds touch the window is drawn in its own layer.
+  `SpriteStackCutoutMode.hole` punches a soft disc out with `BlendMode.dstOut`
+  so the avatar shows through; `SpriteStackCutoutMode.fade` drops the whole prop
+  to `fadeOpacity`. Props behind the subject are never touched,
+  `radius`/`feather`/`screenOffset`/`subjectHeight` shape the window, and
+  `scene.stats.cutouts` reports how many layers the frame paid for.
+  Example: **Scene cutout (hole / fade)**.
+
 ## 0.8.0 — 2026-12-12
 
 No breaking changes: everything below is additive.

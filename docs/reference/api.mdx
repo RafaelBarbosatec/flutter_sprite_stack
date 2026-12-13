@@ -128,6 +128,9 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `SpriteStackFollowCamera.forwardOf(yaw)` | World direction a prop faces (front is `+Y`) |
 | `SpriteStackFollowCamera.smoothing(rate, dt)` | `1 - exp(-rate * dt)`, the frame-rate independent factor |
 | `SpriteStackFollowCamera.approachAngle(from, to, factor)` | Turns by the shortest arc |
+| `SpriteStackSceneCutout(subject:, center:, radius:, feather:, mode:, fadeOpacity:, screenOffset:, subjectHeight:, enabled:)` | Cuts a window through props between the camera and a subject; `hole` punches a soft disc, `fade` dims the whole prop |
+| `SpriteStackSceneCutout.resolve(scene, size)` | The window for the current camera as a `SpriteStackCutoutWindow`, or `null` behind the near plane |
+| `scene.cutout` | Active cutout, or `null`; `scene.stats.cutouts` counts the props it cut in the last frame |
 
 ## Collision
 

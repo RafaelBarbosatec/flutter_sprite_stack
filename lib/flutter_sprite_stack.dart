@@ -8,6 +8,7 @@ export 'src/sprite_stack_cache.dart';
 export 'src/sprite_stack_camera.dart';
 export 'src/sprite_stack_collision.dart';
 export 'src/sprite_stack_collision_events.dart';
+export 'src/sprite_stack_cutout.dart';
 export 'src/sprite_stack_follow_camera.dart';
 export 'src/sprite_stack_ground_texture.dart';
 export 'src/sprite_stack_homography.dart';
