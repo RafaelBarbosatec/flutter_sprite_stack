@@ -40,8 +40,12 @@ class SpriteStackCutoutWindow {
   /// Window radius, in device pixels.
   final double radius;
 
-  /// Camera-space depth of the aiming point: props with a smaller depth are
-  /// between the camera and the subject and can be cut.
+  /// Camera-space depth of the ground point under the window: props with a
+  /// smaller depth stand in front of the subject and can be cut.
+  ///
+  /// This is the same measure [SpriteStackSceneProjection.depth] reports, so
+  /// the comparison is exact rather than a tolerance around an elevated aim
+  /// point.
   final double depth;
 
   /// Whether [bounds] overlaps the window disc.
@@ -188,7 +192,12 @@ class SpriteStackSceneCutout {
     if (aim == null) return null;
 
     final basis = scene.camera.basis;
-    final depth = (aim - basis.eye).dot(basis.forward);
+    // Depth comes from the *ground* point under the aim point, not from the
+    // aim point itself: props are depth-sorted by their footprint centre, and
+    // lifting the window to the torso would otherwise make a prop standing on
+    // the same spot look like it is behind the subject.
+    final depth =
+        (SpriteStackPoint(aim.x, aim.y, 0) - basis.eye).dot(basis.forward);
     if (depth < scene.camera.near) return null;
 
     final projected = scene.projectPoint(aim, size);
