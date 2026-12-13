@@ -29,6 +29,9 @@ picked up by this project without publishing anything.
 | `lib/race/helicopter.dart` | Animated helicopter: pad, flight cycle, cached rotor frames |
 | `lib/race/telemetry.dart` | Acceleration trace and automatic gearbox for the HUD |
 | `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
+| `lib/race/car_controller.dart` | The three numbers a car asks its driver for: throttle, steering, handbrake |
+| `lib/race/bot_controller.dart` | Pure-pursuit opponent: aims ahead on the centreline and brakes for the next corner |
+| `lib/race/race_entry.dart` | One car's laps and progress, and the ordering behind the timing board |
 
 ## Cars
 
@@ -54,10 +57,34 @@ brightness — so highlights, shadows and panel lines survive, while white,
 glass, tyres and black stay untouched. `applyPalette` does the same with an
 exact ARGB colour map, for art authored with marker colours.
 
+## Bots
+
+Two opponents join the race, built from the garage roster minus the player's
+car. They are ordinary `F1Car`s: same physics, same barriers, same off-track
+penalty — the only difference is that [car_controller.dart](lib/race/car_controller.dart)
+asks a `BotController` for throttle and steering instead of the keyboard.
+
+The bot is pure pursuit on the centreline the track already stores:
+
+* it aims at `track.pointAt(nearest.s + lookAhead)`, with the lookahead growing
+  with speed (45–150 px) so it does not saw at the wheel;
+* it steers proportionally to the heading error and brakes for the tightest
+  `radiusAt` in the next 260 px, using `v = sqrt(a · r)` as the tyre model;
+* `skill` (0..1) moves the lateral grip and the top-speed cap, so the two bots
+  are not clones;
+* `lane` gives each bot its own offset from the centreline, or they drive in
+  single file;
+* a gentle rubber band (±12%) nudges the top-speed target from the gap to the
+  player, so the race stays close without touching the physics.
+
+Bots bake only 24 yaw buckets instead of the player's 90, and they hold on the
+grid until the player's first throttle press starts the race.
+
 ## Roadmap
 
 - [x] Drivable Interlagos with variable run-off and kerbs only at corners
 - [x] Tyre marks under braking
 - [x] Garage: rotating preview and acceleration / cornering / top speed per car
 - [x] Helicopter that takes off from a trackside pad, patrols and lands again
+- [x] Two bot opponents on the grid, with a timing board in the HUD
 - [ ] Race weekend (grid, laps, best lap)

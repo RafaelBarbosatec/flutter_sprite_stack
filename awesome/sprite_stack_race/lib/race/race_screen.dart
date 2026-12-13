@@ -2,6 +2,7 @@ import 'package:bonfire/bonfire.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'bot_controller.dart';
 import 'f1_car.dart';
 import 'helicopter.dart';
 import 'race_state.dart';
@@ -75,6 +76,16 @@ class _RaceScreenState extends State<RaceScreen> {
     );
   }
 
+  /// Grid slot [index] for a bot: a few car lengths behind the line and off to
+  /// one side, so the two of them do not spawn on top of each other.
+  Vector2 _gridSlot(int index) {
+    final s = -70.0 * (index + 1);
+    final point = _track.pointAt(s);
+    final tangent = _track.tangentAtS(s);
+    final side = index.isEven ? -1.0 : 1.0;
+    return point + Vector2(-tangent.y, tangent.x) * (18 * side);
+  }
+
   Widget _buildGame() {
     final car = F1Car(
       spec: widget.car,
@@ -87,6 +98,35 @@ class _RaceScreenState extends State<RaceScreen> {
       onError: _onLoadError,
     );
 
+    // Two opponents, taken from the garage roster minus the player's car. One
+    // is quicker and holds the inside line, the other is a rolling chicane.
+    final opponents = CarSpec.roster
+        .where((spec) => spec.id != widget.car.id)
+        .take(2)
+        .toList();
+    final bots = <F1Car>[];
+    for (var i = 0; i < opponents.length; i++) {
+      final spec = opponents[i];
+      final bot = F1Car(
+        spec: spec,
+        center: _gridSlot(i),
+        heading: _track.startHeading,
+        track: _track,
+        race: _race,
+        controller: BotController(
+          track: _track,
+          maxSpeed: spec.maxSpeed,
+          skill: i == 0 ? 0.85 : 0.68,
+          lane: i == 0 ? -14 : 14,
+        ),
+        isPlayer: false,
+        buckets: 24,
+        onError: _onLoadError,
+      )..entry.color =
+          i == 0 ? const Color(0xFF8FD8FF) : const Color(0xFFFFC46B);
+      bots.add(bot);
+    }
+
     return BonfireWidget(
       map: TrackTileset(_track).buildWorldMap(),
       player: car,
@@ -95,6 +135,7 @@ class _RaceScreenState extends State<RaceScreen> {
         _skids,
         Scenery(track: _track, onError: _onLoadError),
         Helicopter(track: _track, onError: _onLoadError),
+        ...bots,
       ],
       playerControllers: [
         Keyboard(
@@ -226,6 +267,47 @@ class _Hud extends StatelessWidget {
                     style: style),
                 Text('LAST ${_fmt(race.lastLap)}', style: style),
                 Text('BEST ${_fmt(race.bestLap)}', style: style),
+                if (race.entries.length > 1) ...[
+                  const SizedBox(height: 8),
+                  for (final entry in race.standings)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${race.positionOf(entry)}',
+                            style: style.copyWith(
+                              fontSize: 12,
+                              color: Colors.white54,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: entry.color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            entry.name,
+                            style: style.copyWith(
+                              fontSize: 12,
+                              color: entry.isPlayer
+                                  ? const Color(0xFFFFD54F)
+                                  : Colors.white70,
+                              fontWeight: entry.isPlayer
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
                 const SizedBox(height: 8),
                 Container(
                   width: 176,

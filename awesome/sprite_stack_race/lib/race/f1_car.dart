@@ -4,9 +4,12 @@ import 'package:bonfire/bonfire.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'bot_controller.dart';
 import 'cached_stack.dart';
+import 'car_controller.dart';
 import 'car_spec.dart';
 import 'livery.dart';
+import 'race_entry.dart';
 import 'race_state.dart';
 import 'skid_marks.dart';
 import 'smoke.dart';
@@ -22,7 +25,10 @@ class F1Car extends Player with WithCollision {
     required this.spec,
     required this.track,
     required this.race,
-    required this.touch,
+    this.touch,
+    this.controller,
+    this.isPlayer = true,
+    this.buckets = 90,
     this.skids,
     this.onError,
     double heading = 0,
@@ -33,6 +39,12 @@ class F1Car extends Player with WithCollision {
           speed: 0,
         ) {
     setupMovementByJoystick(enabled: false);
+    entry = RaceEntry(
+      name: spec.name,
+      isPlayer: isPlayer,
+      lapLength: track.length,
+    );
+    race.addEntry(entry);
   }
 
   /// Collision box and everything the car's looks and physics come from.
@@ -42,8 +54,23 @@ class F1Car extends Player with WithCollision {
   final Track track;
   final RaceState race;
 
-  /// On-screen controls (steering buttons and pedals).
-  final DriveInput touch;
+  /// On-screen controls (steering buttons and pedals). `null` for a bot.
+  final DriveInput? touch;
+
+  /// Who decides throttle and steering. `null` means the keyboard and [touch]
+  /// drive this car; a [BotController] makes it an opponent.
+  final CarController? controller;
+
+  /// Whether this is the car the player drives: only it feeds the HUD
+  /// telemetry and counts laps for [RaceState.lap].
+  final bool isPlayer;
+
+  /// Turntable buckets baked for the sprite. Bots have no reason to pay for
+  /// 90 of them, so the race screen passes a smaller number.
+  final int buckets;
+
+  /// This car's line on the timing board.
+  late final RaceEntry entry;
 
   /// Marks left on the asphalt while braking.
   final SkidMarks? skids;
@@ -71,6 +98,10 @@ class F1Car extends Player with WithCollision {
   /// Lap progress (pixels from the start/finish line) on the previous frame.
   double? _progress;
 
+  /// Whether this car has already crossed the line. Cars on the grid behind
+  /// the line cross it once without completing a lap.
+  bool _crossedStart = true;
+
   @override
   Future<void> onLoad() async {
     try {
@@ -97,7 +128,7 @@ class F1Car extends Player with WithCollision {
       }
       _stack = stack;
 
-      final visual = CachedStack(stack, scale: spec.scale, buckets: 90);
+      final visual = CachedStack(stack, scale: spec.scale, buckets: buckets);
       // Bake to a texture at load: the player car is drawn every frame, and a
       // picture would replay its colour-grouped points each time.
       await visual.bake();
@@ -181,49 +212,62 @@ class F1Car extends Player with WithCollision {
   void _drive(double dt) {
     var throttle = 0.0;
     var steer = 0.0;
+    var handbrake = _handbrake;
 
-    switch (_keyDirectional) {
-      case JoystickMoveDirectional.MOVE_UP:
-        throttle += 1;
-        break;
-      case JoystickMoveDirectional.MOVE_UP_LEFT:
-        throttle += 1;
-        steer -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_UP_RIGHT:
-        throttle += 1;
-        steer += 1;
-        break;
-      case JoystickMoveDirectional.MOVE_DOWN:
-        throttle -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_DOWN_LEFT:
-        throttle -= 1;
-        steer -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_DOWN_RIGHT:
-        throttle -= 1;
-        steer += 1;
-        break;
-      case JoystickMoveDirectional.MOVE_LEFT:
-        steer -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_RIGHT:
-        steer += 1;
-        break;
-      case JoystickMoveDirectional.IDLE:
-        break;
+    final controller = this.controller;
+    if (controller != null) {
+      // Bots hold on the grid until the player moves: the timer starts on the
+      // player's first throttle press.
+      if (!isPlayer && !race.started) {
+        handbrake = true;
+      } else {
+        _driveWith(controller, dt);
+        throttle = controller.throttle;
+        steer = controller.steer;
+        handbrake = controller.handbrake;
+      }
+    } else {
+      switch (_keyDirectional) {
+        case JoystickMoveDirectional.MOVE_UP:
+          throttle += 1;
+          break;
+        case JoystickMoveDirectional.MOVE_UP_LEFT:
+          throttle += 1;
+          steer -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_UP_RIGHT:
+          throttle += 1;
+          steer += 1;
+          break;
+        case JoystickMoveDirectional.MOVE_DOWN:
+          throttle -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_DOWN_LEFT:
+          throttle -= 1;
+          steer -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_DOWN_RIGHT:
+          throttle -= 1;
+          steer += 1;
+          break;
+        case JoystickMoveDirectional.MOVE_LEFT:
+          steer -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_RIGHT:
+          steer += 1;
+          break;
+        case JoystickMoveDirectional.IDLE:
+          break;
+      }
+
+      // On-screen controls add to the keyboard input.
+      if (touch?.gas ?? false) throttle += 1;
+      if (touch?.brake ?? false) throttle -= 1;
+      if (touch?.left ?? false) steer -= 1;
+      if (touch?.right ?? false) steer += 1;
+      throttle = throttle.clamp(-1.0, 1.0);
+      steer = steer.clamp(-1.0, 1.0);
     }
-
-    final handbrake = _handbrake;
-
-    // On-screen controls add to the keyboard input.
-    if (touch.gas) throttle += 1;
-    if (touch.brake) throttle -= 1;
-    if (touch.left) steer -= 1;
-    if (touch.right) steer += 1;
-    throttle = throttle.clamp(-1.0, 1.0);
-    steer = steer.clamp(-1.0, 1.0);
 
     // Braking hard enough to leave a mark (the handbrake always does).
     _braking = (throttle < 0 && _speed > 20) || handbrake;
@@ -272,6 +316,26 @@ class F1Car extends Player with WithCollision {
     }
   }
 
+  /// Asks [controller] for this frame's pedals, applying rubber-banding first.
+  void _driveWith(CarController controller, double dt) {
+    if (controller is BotController) {
+      final player = race.playerEntry;
+      if (player != null) {
+        // A bot that is behind gets a little more top speed, one that is far
+        // ahead a little less, so the pack stays together.
+        controller.boost = ((player.raceDistance - entry.raceDistance) / 8000)
+            .clamp(-0.12, 0.15)
+            .toDouble();
+      }
+    }
+    controller.update(
+      position: center,
+      heading: _heading,
+      speed: _speed,
+      dt: dt,
+    );
+  }
+
   /// Leaves two black strips behind the rear wheels while the brake is on.
   void _emitSkids() {
     final marks = skids;
@@ -304,27 +368,46 @@ class F1Car extends Player with WithCollision {
   }
 
   void _trackRace(double dt) {
-    race.tick(
-      dt,
-      _speed.abs() / Track.pxPerMetre * 3.6,
-      signedSpeedPx: _speed,
-    );
-    if (!race.started && _speed.abs() > 10) {
-      // Timer starts on the first throttle press.
-      race.startRace();
+    if (isPlayer) {
+      race.tick(
+        dt,
+        _speed.abs() / Track.pxPerMetre * 3.6,
+        signedSpeedPx: _speed,
+      );
+      if (!race.started && _speed.abs() > 10) {
+        // Timer starts on the first throttle press.
+        race.startRace();
+      }
     }
 
     final progress = track.progressAt(center);
+    final lap = track.length;
     final previous = _progress;
     _progress = progress;
-    if (previous == null) return;
+
+    if (previous == null) {
+      // The bots line up behind the line: on the first frame their progress is
+      // almost a full lap, which is not distance covered yet.
+      _crossedStart = progress <= lap * 0.5;
+      entry.progress = _crossedStart ? progress : 0;
+      return;
+    }
+
+    if (!_crossedStart) {
+      // Rolling up to the line on the grid does not complete a lap.
+      if (previous > lap * 0.75 && progress < lap * 0.25) _crossedStart = true;
+      entry.progress = 0;
+      return;
+    }
+
+    entry.progress = progress;
 
     // The lap ticks when progress wraps past the start/finish line. Crossing it
     // the other way (0.1 -> 0.9) does not match, so driving backwards never
     // scores a lap.
-    final lap = track.length;
     if (previous > lap * 0.75 && progress < lap * 0.25) {
-      if (race.started) race.completeLap();
+      entry.laps++;
+      if (isPlayer && race.started) race.completeLap();
     }
   }
 
