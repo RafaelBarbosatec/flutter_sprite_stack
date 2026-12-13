@@ -115,6 +115,9 @@ trees, and the camera keeps the character readable from any orbit angle.
       sight — checkpoints, boost pads and damage zones.
 - [ ] true step-up onto props (the character rises to the prop surface) rather
       than only ignoring short bodies.
+- [x] scene cutout: keep the camera and clear the prop that covers the avatar
+      (`SpriteStackSceneCutout`, with a soft `hole` or a whole-prop `fade`,
+      tracking a subject or a fixed world point).
 - [ ] camera occlusion: pull the camera in when a prop sits between it and the
       avatar.
 - [x] picking/placement: ray vs volume bounds (`objectAt`, `raycastGround`,

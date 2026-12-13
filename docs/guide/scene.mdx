@@ -124,6 +124,40 @@ never gimbal-locks.
 | `scene.projectObject(object, size)` | Screen footprint centre, depth, scale, render yaw, render pitch and bounds |
 | `scene.horizonY(size)` | Screen y of the horizon; can fall outside the canvas |
 
+### Scene cutout
+
+When a house or a tree covers the avatar, one answer is to move the camera. The
+other is to keep the camera where it is and cut through the prop.
+`SpriteStackSceneCutout` follows a prop and, on every paint, wraps each prop in
+front of it whose projected bounds touch the window in its own layer:
+
+```dart
+scene.cutout = SpriteStackSceneCutout(
+  subject: player,      // the window follows this prop
+  radius: 84,           // device pixels
+  feather: 0.45,        // soft rim
+  subjectHeight: 12,    // aim at the torso, not the feet
+);
+```
+
+`SpriteStackCutoutMode.hole` (the default) punches a soft disc out of the prop
+with `BlendMode.dstOut`, revealing everything drawn behind it: the avatar, the
+props between the two and the floor. `SpriteStackCutoutMode.fade` drops the
+entire prop to `fadeOpacity` instead — less magical on a busy street, but the
+building keeps its silhouette.
+
+Props behind the subject are never cut; they are the content the window exists
+to reveal. `scene.stats.cutouts` counts the layers the last frame paid for, and
+`cutout.enabled = false` keeps the object wired for free. `center` aims the
+window at a fixed world point instead of a prop, which is handy for a cutaway
+of a room or a cinematic focus point.
+
+At the default 49° pitch the camera looks *over* a low house, so a prop only
+covers the subject while `depth gap < prop height on screen`. The cutout follows
+what the painter's algorithm draws — it also fires for the shallow overlaps a
+player perceives as "it's in front of me" — but walking far behind a low house
+places the subject above the roof instead, where nothing needs cutting.
+
 ## Sky and horizon
 
 `SpriteStackSky` paints a vertical gradient behind everything, anchored to the

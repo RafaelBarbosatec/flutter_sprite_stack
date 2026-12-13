@@ -199,7 +199,7 @@ the scale at the camera's target plane; objects closer to the camera grow.
 | Piece | Meaning |
 | --- | --- |
 | `SpriteStackCamera.orbit(yaw:, pitch:, distance:, target:)` | Camera on a sphere around `target`; `pitch` is clamped just short of top-down |
-| `SpriteStackScene(camera:, zoom:, background:, sky:, ground:, objects:)` | Projects, depth-sorts and draws the props; `sky` wins over the flat `background` |
+| `SpriteStackScene(camera:, zoom:, background:, sky:, ground:, cutout:, objects:)` | Projects, depth-sorts and draws the props; `sky` wins over the flat `background` |
 | `SpriteStackSceneObject(stack:, position:, yaw:, billboard:, scale:, frame:, cut:, motion:, collider:)` | A prop; `position` is the centre of its footprint. `yaw` is its world facing by default (`billboard: false`); set `billboard: true` for a fixed screen facing. `collider` makes it block movement |
 | `SpriteStackSky(top:, horizon:, bottom:, horizonFraction:)` | Gradient backdrop anchored to the ground plane's vanishing line |
 | `SpriteStackGround(extent:, step:, color:, axisColor:, cellSize:, fill:, checker:, colorAt:, fadeColor:, fadeDistance:)` | Ground plane + grid; painted cells, procedural colors and distance fade |
@@ -253,6 +253,29 @@ camera that copied the car's yaw instantly would keep that difference at zero
 and the car would never appear to rotate — the world would just spin around a
 locked sprite. Trailing the subject by a fraction of a second exposes the turn.
 `distance` and `pitch` stay in the caller's hands.
+
+**Scene cutout.** When a house or a tree sits between the camera and the
+avatar, pulling the camera in is one answer; the other — the one isometric and
+open-world games use — is to keep the camera and cut a window through the prop.
+`SpriteStackSceneCutout` follows a prop and, every frame, draws each prop in
+front of it that touches the window inside its own layer:
+
+```dart
+scene.cutout = SpriteStackSceneCutout(
+  subject: player,   // the window follows this prop
+  radius: 84,        // device pixels
+  feather: 0.45,     // soft rim
+  // mode: SpriteStackCutoutMode.fade, fadeOpacity: 0.25,
+);
+```
+
+`SpriteStackCutoutMode.hole` punches a soft disc out of the prop with
+`BlendMode.dstOut`, revealing everything drawn behind it — the avatar, props
+between the two and the floor. `SpriteStackCutoutMode.fade` drops the whole prop
+to `fadeOpacity` instead, which keeps the building's silhouette readable on a
+busy street. Props behind the subject are never touched, and
+`scene.stats.cutouts` reports how many layers the last frame paid for: one or
+two is free, ten is a fill-rate conversation.
 
 **Culling.** Props behind the near plane, props whose projected bounds miss the
 canvas and props smaller than `minimumProjectedPixels` (default `0.5`) never
@@ -884,7 +907,8 @@ produces.
 | `projectObject(object, size)` | Screen point, depth, scale, render yaw, render pitch and projected bounds |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line |
 | `SpriteStackFollowCamera(...)` / `update(camera, subject:, yaw:, velocity:, dt:)` | Third-person follow with exponential lag |
-| `SpriteStackSceneStats` / `scene.stats` | `drawn`, `culled`, `behindCamera`, `tooSmall`, `slicesDrawn`, `slicesTotal` |
+| `SpriteStackSceneCutout(...)` / `scene.cutout` | Cuts a soft `hole` (or `fade`s the whole prop) through props between the camera and a subject |
+| `SpriteStackSceneStats` / `scene.stats` | `drawn`, `culled`, `behindCamera`, `tooSmall`, `cutouts`, `slicesDrawn`, `slicesTotal` |
 | `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:)` | Collision proxy on `object.collider`; grows from the volume or an explicit size |
 | `scene.collisionBodyOf(object)` / `collisionBodies(ignore:, stepHeight:)` | Resolve one or every blocking prop to a world-space box |
 | `scene.blocks(position, radius:, ignore:, stepHeight:)` | Circle overlap test against the blocking props |
@@ -1028,7 +1052,8 @@ off and walk through them for comparison.
 
 The 3D scene work is ordered in [ROADMAP.md](ROADMAP.md): the environment, then
 walking around it, then collision. The scene, collision, world bounds and the
-follow camera are shipped; camera helpers, grouping and occlusion are next.
+follow camera and the scene cutout are shipped; camera helpers, grouping and
+occlusion are next.
 
 ## Contributing
 

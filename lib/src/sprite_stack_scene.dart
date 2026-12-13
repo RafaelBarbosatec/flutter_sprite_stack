@@ -7,6 +7,7 @@ import 'sprite_stack.dart';
 import 'sprite_stack_animation.dart';
 import 'sprite_stack_camera.dart';
 import 'sprite_stack_collision.dart';
+import 'sprite_stack_cutout.dart';
 import 'sprite_stack_ground_clip.dart';
 import 'sprite_stack_ground_texture.dart';
 import 'sprite_stack_homography.dart';
@@ -361,6 +362,7 @@ class SpriteStackSceneStats {
     this.culled = 0,
     this.behindCamera = 0,
     this.tooSmall = 0,
+    this.cutouts = 0,
     this.slicesDrawn = 0,
     this.slicesTotal = 0,
   });
@@ -376,6 +378,13 @@ class SpriteStackSceneStats {
 
   /// Props smaller than [SpriteStackScene.minimumProjectedPixels].
   final int tooSmall;
+
+  /// Props that had a cutout applied in the last frame.
+  ///
+  /// One or two is the normal case; a number that keeps growing means the
+  /// window radius is too large for the scene's prop density, and every one of
+  /// them costs an extra layer composite.
+  final int cutouts;
 
   /// Cross-sections the last frame asked the rasterizer to draw, after slice
   /// LOD. A `SliceCut` can still hide some of them.
@@ -393,7 +402,7 @@ class SpriteStackSceneStats {
 
   @override
   String toString() => 'drawn $drawn, culled $culled, behind $behindCamera, '
-      'tiny $tooSmall, slices $slicesDrawn/$slicesTotal';
+      'tiny $tooSmall, cut $cutouts, slices $slicesDrawn/$slicesTotal';
 }
 
 /// A set of sprite stacks drawn with an orbiting 3D camera.
@@ -426,6 +435,7 @@ class SpriteStackScene {
     this.background,
     this.sky,
     this.ground,
+    this.cutout,
     List<SpriteStackSceneObject>? objects,
   })  : camera = camera ?? SpriteStackCamera.orbit(),
         objects = objects ?? <SpriteStackSceneObject>[];
@@ -449,6 +459,12 @@ class SpriteStackScene {
 
   /// Optional ground grid painted before the objects.
   SpriteStackGround? ground;
+
+  /// Window cut through props that stand between the camera and a subject.
+  ///
+  /// `null` (the default) leaves every prop opaque. See
+  /// [SpriteStackSceneCutout] for the two modes and what they cost.
+  SpriteStackSceneCutout? cutout;
 
   /// Props in the scene. Order only breaks depth ties.
   List<SpriteStackSceneObject> objects;
@@ -1577,18 +1593,15 @@ class SpriteStackScene {
       slicesDrawn += _drawnSliceCount(count, step);
       drawables.add(_Drawable(index, object, projection, step));
     }
-    stats = SpriteStackSceneStats(
-      drawn: drawables.length,
-      culled: culled,
-      behindCamera: behindCamera,
-      tooSmall: tooSmall,
-      slicesDrawn: slicesDrawn,
-      slicesTotal: slicesTotal,
-    );
     drawables.sort((a, b) {
       final byDepth = b.projection.depth.compareTo(a.projection.depth);
       return byDepth != 0 ? byDepth : a.index.compareTo(b.index);
     });
+
+    final cutout = this.cutout;
+    final window = cutout?.resolve(this, size);
+    final layerPaint = Paint();
+    var cutouts = 0;
 
     final outlineFloor = outlineMinimumPixels;
     final shadowFloor = shadowMinimumPixels;
@@ -1609,6 +1622,20 @@ class SpriteStackScene {
           !(shadowFloor > 0 &&
               projectedWidth < shadowFloor &&
               projectedHeight < shadowFloor);
+      // The subject sits exactly at the window depth, so it is excluded by
+      // identity rather than by a strict depth test. That also lets a fixed
+      // centre aim at a point *inside* the prop it has to clear.
+      final cut = window != null &&
+          !identical(object, cutout!.subject) &&
+          projection.depth <= window.depth + 1e-3 &&
+          window.touches(projection.bounds);
+      if (cut) {
+        cutouts++;
+        layerPaint.color = cutout.mode == SpriteStackCutoutMode.fade
+            ? Color.fromRGBO(0, 0, 0, cutout.fadeOpacity)
+            : const Color(0xFF000000);
+        canvas.saveLayer(projection.bounds.inflate(4), layerPaint);
+      }
       object.stack.render(
         canvas,
         position: projection.position,
@@ -1630,7 +1657,54 @@ class SpriteStackScene {
         sliceStep: item.step,
         anchor: SpriteStackAnchor.footprintCentre,
       );
+      if (cut) {
+        if (cutout.mode == SpriteStackCutoutMode.hole) {
+          _punchCutout(canvas, cutout, window);
+        }
+        canvas.restore();
+      }
     }
+
+    stats = SpriteStackSceneStats(
+      drawn: drawables.length,
+      culled: culled,
+      behindCamera: behindCamera,
+      tooSmall: tooSmall,
+      cutouts: cutouts,
+      slicesDrawn: slicesDrawn,
+      slicesTotal: slicesTotal,
+    );
+  }
+
+  /// Clears [window] out of everything currently on [canvas].
+  ///
+  /// Runs between [Canvas.saveLayer] and [Canvas.restore], so it only removes
+  /// pixels of the prop that was just drawn: `dstOut` multiplies the layer's
+  /// alpha by `1 - source alpha`, which is why the mask is white in the middle
+  /// and transparent at the rim.
+  void _punchCutout(
+    Canvas canvas,
+    SpriteStackSceneCutout cutout,
+    SpriteStackCutoutWindow window,
+  ) {
+    final paint = Paint()..blendMode = BlendMode.dstOut;
+    final feather = cutout.feather;
+    if (feather <= 0) {
+      canvas.drawCircle(window.center, window.radius, paint);
+      return;
+    }
+    final inner = math.max(0.001, 1 - feather);
+    paint.shader = Gradient.radial(
+      window.center,
+      window.radius,
+      const [
+        Color(0xFFFFFFFF),
+        Color(0xFFFFFFFF),
+        Color(0x00FFFFFF),
+      ],
+      [0.0, inner, 1.0],
+    );
+    canvas.drawCircle(window.center, window.radius, paint);
   }
 
   /// A hash of everything [paint] reads. Equal hash means an equal frame.
@@ -1697,6 +1771,29 @@ class SpriteStackScene {
         ground.fadeColor,
         ground.fadeDistance,
         Object.hashAll(ground.checker),
+      );
+    }
+
+    final cutout = this.cutout;
+    if (cutout == null) {
+      hash = Object.hash(hash, 0);
+    } else {
+      hash = Object.hash(
+        hash,
+        1,
+        cutout.enabled,
+        cutout.radius,
+        cutout.feather,
+        cutout.mode.index,
+        cutout.fadeOpacity,
+        cutout.screenOffset,
+        cutout.subjectHeight,
+        cutout.subject?.position.x,
+        cutout.subject?.position.y,
+        cutout.subject?.position.z,
+        cutout.center?.x,
+        cutout.center?.y,
+        cutout.center?.z,
       );
     }
 
