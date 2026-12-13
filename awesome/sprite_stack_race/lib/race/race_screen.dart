@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import 'race_state.dart';
 import 'car_spec.dart';
 import 'scenery.dart';
 import 'skid_marks.dart';
+import 'start_lights.dart';
 import 'telemetry.dart';
 import 'touch_controls.dart';
 import 'track.dart';
@@ -32,6 +35,13 @@ class _RaceScreenState extends State<RaceScreen> {
   late final RaceState _race = RaceState(maxSpeed: widget.car.maxSpeed);
   final DriveInput _input = DriveInput();
   late final SkidMarks _skids = SkidMarks(_track);
+
+  /// Five red lights over the grid, then the race starts.
+  final ValueNotifier<StartLightsStatus> _lightsStatus =
+      ValueNotifier<StartLightsStatus>(
+    const StartLightsStatus(StartLightsPhase.counting),
+  );
+  late final StartLights _startLights;
   Widget? _game;
   bool _ready = false;
   Object? _error;
@@ -50,6 +60,7 @@ class _RaceScreenState extends State<RaceScreen> {
 
   @override
   void dispose() {
+    _lightsStatus.dispose();
     _race.dispose();
     super.dispose();
   }
@@ -76,25 +87,41 @@ class _RaceScreenState extends State<RaceScreen> {
     );
   }
 
-  /// Grid slot [index] for a bot: a few car lengths behind the line and off to
-  /// one side, so the two of them do not spawn on top of each other.
-  Vector2 _gridSlot(int index) {
-    final s = -70.0 * (index + 1);
+  // A three-car grid behind the line. 4 px = 1 m, so 30 px rows are ~7.5 m
+  // apart — close enough to see the car in front, like a real start.
+  static const double _gridFirst = -42;
+  static const double _gridGap = 30;
+  static const double _gridSide = 22;
+
+  double _gridS(int slot) => _track.startS + _gridFirst - slot * _gridGap;
+
+  /// Grid slot [slot]: `0` is pole, closest to the line. Slots alternate sides
+  /// of the centreline so no car spawns on top of another.
+  Vector2 _gridSlot(int slot) {
+    final s = _gridS(slot);
     final point = _track.pointAt(s);
     final tangent = _track.tangentAtS(s);
-    final side = index.isEven ? -1.0 : 1.0;
-    return point + Vector2(-tangent.y, tangent.x) * (18 * side);
+    final side = slot.isEven ? -1.0 : 1.0;
+    return point + Vector2(-tangent.y, tangent.x) * (_gridSide * side);
+  }
+
+  double _gridHeading(int slot) {
+    final tangent = _track.tangentAtS(_gridS(slot));
+    return math.atan2(tangent.y, tangent.x);
   }
 
   Widget _buildGame() {
+    // The player starts at the back of the grid: the two bots are right there
+    // in front, and the first lap is the overtake.
     final car = F1Car(
       spec: widget.car,
-      center: _track.startPosition,
-      heading: _track.startHeading,
+      center: _gridSlot(2),
+      heading: _gridHeading(2),
       track: _track,
       race: _race,
       touch: _input,
       skids: _skids,
+      holdOnGrid: true,
       onError: _onLoadError,
     );
 
@@ -110,7 +137,7 @@ class _RaceScreenState extends State<RaceScreen> {
       final bot = F1Car(
         spec: spec,
         center: _gridSlot(i),
-        heading: _track.startHeading,
+        heading: _gridHeading(i),
         track: _track,
         race: _race,
         controller: BotController(
@@ -120,12 +147,18 @@ class _RaceScreenState extends State<RaceScreen> {
           lane: i == 0 ? -14 : 14,
         ),
         isPlayer: false,
+        holdOnGrid: true,
         buckets: 24,
         onError: _onLoadError,
       )..entry.color =
           i == 0 ? const Color(0xFF8FD8FF) : const Color(0xFFFFC46B);
       bots.add(bot);
     }
+
+    _startLights = StartLights(
+      status: _lightsStatus,
+      onGo: _race.startRace,
+    );
 
     return BonfireWidget(
       map: TrackTileset(_track).buildWorldMap(),
@@ -135,6 +168,7 @@ class _RaceScreenState extends State<RaceScreen> {
         _skids,
         Scenery(track: _track, onError: _onLoadError),
         Helicopter(track: _track, onError: _onLoadError),
+        _startLights,
         ...bots,
       ],
       playerControllers: [
@@ -159,7 +193,11 @@ class _RaceScreenState extends State<RaceScreen> {
         speed: _isTouch ? 24 : 14,
         moveOnlyMapArea: true,
       ),
-      onReady: (_) => _oLoaded(),
+      onReady: (_) {
+        _oLoaded();
+        // Assets are in: run the countdown, then drop the flag.
+        _startLights.start();
+      },
       backgroundColor: const Color(0xFF3F8A41),
       overlayBuilderMap: {
         'topbar': (context, game) => Positioned(
@@ -201,6 +239,18 @@ class _RaceScreenState extends State<RaceScreen> {
               right: 0,
               child: SafeArea(child: _Hud(race: _race)),
             ),
+        'lights': (context, game) => Positioned.fill(
+              child: IgnorePointer(
+                child: Align(
+                  alignment: const Alignment(0, -0.45),
+                  child: ValueListenableBuilder<StartLightsStatus>(
+                    valueListenable: _lightsStatus,
+                    builder: (context, status, _) =>
+                        _StartLights(status: status),
+                  ),
+                ),
+              ),
+            ),
         'touch': (context, game) => Positioned.fill(
               child: TouchControls(input: _input),
             ),
@@ -214,6 +264,7 @@ class _RaceScreenState extends State<RaceScreen> {
       initialActiveOverlays: [
         'topbar',
         'hud',
+        'lights',
         _isTouch ? 'touch' : 'controls',
       ],
     );
@@ -486,6 +537,70 @@ class _Controls extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The five-light gantry, drawn over the grid while the countdown runs.
+class _StartLights extends StatelessWidget {
+  const _StartLights({required this.status});
+
+  final StartLightsStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    if (status.phase == StartLightsPhase.off) return const SizedBox.shrink();
+
+    final go = status.phase == StartLightsPhase.go;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < StartLights.lightCount; i++)
+                Container(
+                  width: 20,
+                  height: 20,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: go
+                        ? const Color(0xFF3DDC63)
+                        : i < status.lit
+                            ? const Color(0xFFE53935)
+                            : const Color(0xFF2B2B2B),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (go) ...[
+          const SizedBox(height: 10),
+          Text(
+            'GO!',
+            style: TextStyle(
+              color: const Color(0xFF7CFF9B),
+              fontSize: 32,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 2,
+              shadows: [
+                Shadow(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

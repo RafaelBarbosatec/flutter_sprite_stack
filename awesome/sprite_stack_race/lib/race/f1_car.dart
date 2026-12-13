@@ -28,6 +28,7 @@ class F1Car extends Player with WithCollision {
     this.touch,
     this.controller,
     this.isPlayer = true,
+    this.holdOnGrid = false,
     this.buckets = 90,
     this.skids,
     this.onError,
@@ -64,6 +65,10 @@ class F1Car extends Player with WithCollision {
   /// Whether this is the car the player drives: only it feeds the HUD
   /// telemetry and counts laps for [RaceState.lap].
   final bool isPlayer;
+
+  /// Keeps the car on the grid until [RaceState.started]. The race screen
+  /// turns this on for every car and starts the race when the lights go out.
+  final bool holdOnGrid;
 
   /// Turntable buckets baked for the sprite. Bots have no reason to pay for
   /// 90 of them, so the race screen passes a smaller number.
@@ -215,17 +220,14 @@ class F1Car extends Player with WithCollision {
     var handbrake = _handbrake;
 
     final controller = this.controller;
-    if (controller != null) {
-      // Bots hold on the grid until the player moves: the timer starts on the
-      // player's first throttle press.
-      if (!isPlayer && !race.started) {
-        handbrake = true;
-      } else {
-        _driveWith(controller, dt);
-        throttle = controller.throttle;
-        steer = controller.steer;
-        handbrake = controller.handbrake;
-      }
+    if (holdOnGrid && !race.started) {
+      // Everything holds until the start lights go out.
+      handbrake = true;
+    } else if (controller != null) {
+      _driveWith(controller, dt);
+      throttle = controller.throttle;
+      steer = controller.steer;
+      handbrake = controller.handbrake;
     } else {
       switch (_keyDirectional) {
         case JoystickMoveDirectional.MOVE_UP:

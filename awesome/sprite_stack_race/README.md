@@ -32,6 +32,7 @@ picked up by this project without publishing anything.
 | `lib/race/car_controller.dart` | The three numbers a car asks its driver for: throttle, steering, handbrake |
 | `lib/race/bot_controller.dart` | Pure-pursuit opponent: aims ahead on the centreline and brakes for the next corner |
 | `lib/race/race_entry.dart` | One car's laps and progress, and the ordering behind the timing board |
+| `lib/race/start_lights.dart` | The five-light gantry: counts down inside the game loop and starts the race |
 
 ## Cars
 
@@ -77,8 +78,20 @@ The bot is pure pursuit on the centreline the track already stores:
 * a gentle rubber band (±12%) nudges the top-speed target from the gap to the
   player, so the race stays close without touching the physics.
 
-Bots bake only 24 yaw buckets instead of the player's 90, and they hold on the
-grid until the player's first throttle press starts the race.
+Bots bake only 24 yaw buckets instead of the player's 90.
+
+## Largada
+
+The grid is a proper three-car start, all of it behind the line and 30 px
+(~7.5 m) between rows, alternating sides of the centreline. The player lines up
+**last**: the two bots are right in front, and the first lap is the overtake.
+
+`StartLights` runs the Formula 1 sequence inside the Bonfire loop — five red
+lights, 0.6 s apart, a 1.2 s hold with all five on, then everything goes out and
+`RaceState.startRace()` fires. Every car has `holdOnGrid: true`, so nobody
+creeps before the lights; the countdown starts on `onReady`, once the sprites
+are baked, and cannot outlive the screen because it is a `GameComponent`, not a
+`Timer`.
 
 ## Roadmap
 
