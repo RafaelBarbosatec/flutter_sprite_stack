@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +17,7 @@ import 'start_lights.dart';
 import 'hud/race_hud.dart';
 import 'touch_controls.dart';
 import 'track/interlagos.dart';
+import 'track/starting_grid.dart';
 import 'track/track.dart';
 import 'track/track_ground.dart';
 import 'track/track_layout.dart';
@@ -130,36 +129,16 @@ class _RaceScreenState extends State<RaceScreen> {
     );
   }
 
-  // A three-car grid behind the line. 4 px = 1 m, so 30 px rows are ~7.5 m
-  // apart — close enough to see the car in front, like a real start.
-  static const double _gridFirst = -42;
-  static const double _gridGap = 30;
-  static const double _gridSide = 22;
-
-  double _gridS(int slot) => _track.startS + _gridFirst - slot * _gridGap;
-
-  /// Grid slot [slot]: `0` is pole, closest to the line. Slots alternate sides
-  /// of the centreline so no car spawns on top of another.
-  Vector2 _gridSlot(int slot) {
-    final s = _gridS(slot);
-    final point = _track.pointAt(s);
-    final tangent = _track.tangentAtS(s);
-    final side = slot.isEven ? -1.0 : 1.0;
-    return point + Vector2(-tangent.y, tangent.x) * (_gridSide * side);
-  }
-
-  double _gridHeading(int slot) {
-    final tangent = _track.tangentAtS(_gridS(slot));
-    return math.atan2(tangent.y, tangent.x);
-  }
+  // A three-car grid behind the line, in the track's own direction of travel.
+  static const StartingGrid _grid = StartingGrid();
 
   Widget _buildGame() {
     // The player starts at the back of the grid: the two bots are right there
     // in front, and the first lap is the overtake.
     final car = F1Car(
       spec: widget.car,
-      center: _gridSlot(2),
-      heading: _gridHeading(2),
+      center: _grid.slot(_track, 2),
+      heading: _grid.heading(_track, 2),
       track: _track,
       race: _race,
       touch: _input,
@@ -180,8 +159,8 @@ class _RaceScreenState extends State<RaceScreen> {
       final spec = opponents[i];
       final bot = F1Car(
         spec: spec,
-        center: _gridSlot(i),
-        heading: _gridHeading(i),
+        center: _grid.slot(_track, i),
+        heading: _grid.heading(_track, i),
         track: _track,
         race: _race,
         controller: BotController(

@@ -10,9 +10,10 @@ import 'package:flutter/foundation.dart';
 /// `TrackGround`, `TrackTileset`, the bots or the race screen knows the name
 /// "Interlagos".
 ///
-/// The route is the centreline, clockwise, in metres with **+y down** (screen
-/// orientation). It does not need to be closed: the last point connects back to
-/// the first.
+/// The route is the centreline **in lap order**, in metres with **+y down**
+/// (screen orientation): the car drives from `route[i]` towards `route[i + 1]`,
+/// and the last point connects back to the first. Reversing the list reverses
+/// the circuit.
 @immutable
 class TrackLayout {
   const TrackLayout({
