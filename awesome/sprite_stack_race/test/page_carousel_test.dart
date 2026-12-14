@@ -89,12 +89,13 @@ void main() {
     );
     await tester.pump();
 
-    await tester.timedDrag(
-      find.byType(PageCarousel),
-      const Offset(-200, 0),
-      const Duration(milliseconds: 800),
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(PageCarousel)),
       kind: PointerDeviceKind.mouse,
     );
+    await gesture.moveBy(const Offset(-400, 0));
+    await gesture.up();
+    await tester.pump();
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
