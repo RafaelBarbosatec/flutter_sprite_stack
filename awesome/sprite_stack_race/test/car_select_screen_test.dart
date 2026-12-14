@@ -3,8 +3,8 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/app_theme.dart';
-import 'package:sprite_stack_race/cars/car_select_screen.dart';
-import 'package:sprite_stack_race/race/car_spec.dart';
+import 'package:sprite_stack_race/garage/car_select_screen.dart';
+import 'package:sprite_stack_race/garage/car_spec.dart';
 
 void main() {
   testWidgets('every car in the roster has a loadable slice strip',

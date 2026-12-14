@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/bot_controller.dart';
-import 'package:sprite_stack_race/race/car_spec.dart';
+import 'package:sprite_stack_race/race/car/bot_controller.dart';
+import 'package:sprite_stack_race/garage/car_spec.dart';
 import 'package:sprite_stack_race/race/difficulty.dart';
-import 'package:sprite_stack_race/race/track.dart';
+import 'package:sprite_stack_race/race/track/track.dart';
 
 /// Arc length of the straightest or tightest sample of the lap.
 ({double s, double radius}) _extreme(Track track, {required bool tightest}) {

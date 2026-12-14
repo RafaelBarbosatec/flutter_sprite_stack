@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/helicopter.dart';
-import 'package:sprite_stack_race/race/track.dart';
+import 'package:sprite_stack_race/race/world/helicopter.dart';
+import 'package:sprite_stack_race/race/track/track.dart';
 
 void main() {
   test('the helicopter parks, patrols and lands back on the pad', () {

@@ -3,7 +3,7 @@ import 'dart:ui';
 
 import 'package:bonfire/bonfire.dart';
 
-import 'track.dart';
+import '../track/track.dart';
 
 /// Black tyre marks left on the asphalt when the car brakes.
 ///

@@ -18,11 +18,6 @@ class TrackTileset {
   final Track track;
   late final PixelTileset _tileset;
 
-  static const _grassA = Color(0xFF4C9A4A);
-  static const _grassB = Color(0xFF479245);
-  static const _grassDark = Color(0xFF3C7C3A);
-  static const _grassLight = Color(0xFF5AA958);
-
   WorldMap buildWorldMap() {
     final tiles = <Tile>[
       for (var r = 0; r < track.rows; r++)
@@ -38,13 +33,14 @@ class TrackTileset {
 
   PixelTileset _createTileset() {
     final size = Track.tileSize.toInt();
+    final palette = track.layout.palette;
     return PixelTileset(
       tileSize: Track.tileSize,
       palette: {
-        'g': _grassA,
-        'h': _grassB,
-        'd': _grassDark,
-        'l': _grassLight,
+        'g': palette.grassA,
+        'h': palette.grassB,
+        'd': palette.grassDark,
+        'l': palette.grassLight,
       },
       tiles: {
         'grass0': PixelTile.single(

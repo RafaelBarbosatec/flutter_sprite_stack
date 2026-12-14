@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:bonfire/bonfire.dart';
 
 import 'track.dart';
+import 'track_layout.dart';
 
 /// Paints the Interlagos circuit once into a [Picture] and replays it every
 /// frame.
@@ -28,12 +29,9 @@ class TrackGround extends GameComponent {
   final Track track;
   late final Picture _picture;
 
-  static const Color _asphalt = Color(0xFF3B3B40);
-  static const Color _line = Color(0xFFE8E4DA);
-  static const Color _kerbRed = Color(0xFFC8453F);
-  static const Color _kerbWhite = Color(0xFFE8E4DA);
-  static const Color _wallOuter = Color(0xFFB9C0CC);
-  static const Color _wallInner = Color(0xFF8892A4);
+  /// Colours come from the circuit, so a new layout can be sand, snow or
+  /// anything else without touching this painter.
+  TrackPalette get _palette => track.layout.palette;
 
   /// Tightest corner (metres) where the 3.6 m kerb band still fits outside the
   /// asphalt without folding over itself.
@@ -66,19 +64,19 @@ class TrackGround extends GameComponent {
     // covers the fold instead of leaving a loop on screen.
     canvas.drawPath(
       track.barrierPath(1),
-      _stroke(Track.wallWidth, _wallOuter),
+      _stroke(Track.wallWidth, _palette.wallOuter),
     );
     canvas.drawPath(
       track.barrierPath(-1),
-      _stroke(Track.wallWidth, _wallInner),
+      _stroke(Track.wallWidth, _palette.wallInner),
     );
 
     // The white line sits **inside** the asphalt edge: a full-width white
     // stroke, then the tarmac 1.2 m narrower on top of it.
-    canvas.drawPath(path, _stroke(Track.trackWidth, _line));
+    canvas.drawPath(path, _stroke(Track.trackWidth, _palette.line));
     canvas.drawPath(
       path,
-      _stroke(Track.trackWidth - 2 * Track.lineWidth, _asphalt),
+      _stroke(Track.trackWidth - 2 * Track.lineWidth, _palette.asphalt),
     );
 
     _paintStartLine(canvas);
@@ -111,7 +109,7 @@ class TrackGround extends GameComponent {
     );
     // Dashed-looking outer ring: a solid ring plus four notches keeps it
     // readable at the camera zoom without a dash effect.
-    canvas.drawCircle(Offset.zero, radius - 8, _stroke(2, _line));
+    canvas.drawCircle(Offset.zero, radius - 8, _stroke(2, _palette.line));
     final notch = Paint()..color = const Color(0xFF5C626A);
     for (var i = 0; i < 4; i++) {
       canvas.drawCircle(
@@ -128,7 +126,7 @@ class TrackGround extends GameComponent {
     final arm = radius * 0.42;
     final bar = radius * 0.60;
     final paint = Paint()
-      ..color = _line
+      ..color = _palette.line
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(4.0, radius * 0.15)
       ..strokeCap = StrokeCap.square;
@@ -168,7 +166,7 @@ class TrackGround extends GameComponent {
         if (value < r) r = value;
       }
       tightest[b] = r;
-      corner[b] = r < Track.kerbRadius;
+      corner[b] = r < track.kerbRadius;
     }
 
     _closeGaps(corner, 2);
@@ -228,8 +226,8 @@ class TrackGround extends GameComponent {
       }
     }
 
-    canvas.drawPath(red, Paint()..color = _kerbRed);
-    canvas.drawPath(white, Paint()..color = _kerbWhite);
+    canvas.drawPath(red, Paint()..color = _palette.kerbRed);
+    canvas.drawPath(white, Paint()..color = _palette.kerbWhite);
   }
 
   /// Bridges one- and two-block holes inside a corner, so a noisy radius trace
@@ -306,7 +304,7 @@ class TrackGround extends GameComponent {
     final paint = Paint()..style = PaintingStyle.fill;
     for (var row = 0; row < rows; row++) {
       for (var column = 0; column < columns; column++) {
-        paint.color = (row + column).isEven ? _line : _asphalt;
+        paint.color = (row + column).isEven ? _palette.line : _palette.asphalt;
         // After the rotation, canvas x runs *along* the track and y runs
         // across it: the band is thin in x and spans the full width in y.
         final along = (row - rows / 2) * cellHeight;

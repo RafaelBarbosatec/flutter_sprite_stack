@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sprite_stack_race/race/car_collision.dart';
+import 'package:sprite_stack_race/race/car/car_collision.dart';
 
 /// A car-shaped body with none of the Bonfire/Flame machinery.
 class _Body implements BumpableBody {

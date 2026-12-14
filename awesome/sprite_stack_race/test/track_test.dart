@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/track.dart';
+import 'package:sprite_stack_race/race/track/track.dart';
 
 void main() {
   // Regression guard: the barrier fields are `late final`, so a second

@@ -2,14 +2,19 @@ import 'dart:math' as math;
 
 import 'package:bonfire/bonfire.dart';
 
+import 'interlagos.dart';
+import 'track_layout.dart';
+
 /// What the car is standing on.
 enum TrackCell { asphalt, kerb, grass, wall, scenery }
 
-/// Autódromo José Carlos Pace (Interlagos) as a drivable circuit.
+/// One circuit, built from a [TrackLayout].
 ///
-/// The layout is the centreline traced from an aerial photo, expressed in the
-/// F1 game's world pixels: **4 px per metre**, so the 34 m wide track is 136 px
+/// The layout is a closed centreline traced in metres, expressed here in the
+/// game's world pixels: **4 px per metre**, so the 34 m wide track is 136 px
 /// across and the 44 px car keeps the arcade proportions the old oval had.
+/// Nothing in this class knows which circuit it is driving: pass a different
+/// [TrackLayout] and every derived ring, barrier, run-off and kerb follows.
 ///
 /// Everything is derived from one closed polyline ([centreline]) resampled every
 /// 1.5 m. [nearest] answers "how far am I from the track and how far along the
@@ -18,7 +23,24 @@ enum TrackCell { asphalt, kerb, grass, wall, scenery }
 /// per-frame path metric work, no texture and no 3D scene: one cheap tile map
 /// for the grass plus one cached [Picture] for the circuit.
 class Track {
-  Track() {
+  Track({this.layout = interlagos}) {
+    // A `const` layout cannot assert on its own route (a const constructor
+    // only accepts potentially constant expressions), so the validation for
+    // any layout — shipped or hand-written — happens here.
+    if (layout.route.length < 3) {
+      throw ArgumentError.value(
+        layout.route.length,
+        'layout.route',
+        'a circuit needs at least three points',
+      );
+    }
+    if (layout.startIndex < 0 || layout.startIndex >= layout.route.length) {
+      throw ArgumentError.value(
+        layout.startIndex,
+        'layout.startIndex',
+        'must point at a route vertex',
+      );
+    }
     _resolveRoute();
     _buildCentreline();
     _buildCurvature();
@@ -30,6 +52,10 @@ class Track {
     rows = (worldHeight / tileSize).ceil();
     _buildHelipad();
   }
+
+  /// The circuit this instance drives. Every geometry value that is not a
+  /// global of the game scale comes from here.
+  final TrackLayout layout;
 
   /// World pixels per metre. 4 px/m keeps the car, the 34 m track and the
   /// camera zoom of the original F1 game in the same proportion.
@@ -69,10 +95,7 @@ class Track {
 
   /// Corners tighter than this (in metres) get kerbs. Straights and the long
   /// sweepers do not, which is how a real circuit is kerbed.
-  static const double kerbRadius = 120;
-
-  /// Margin around the circuit, in metres.
-  static const double _pad = 40;
+  double get kerbRadius => layout.kerbRadius;
 
   late final int cols;
   late final int rows;
@@ -162,6 +185,68 @@ class Track {
 
   /// Radius of curvature at sample [index], in metres (infinity on a straight).
   double radiusAt(int index) => _radius[index % _radius.length];
+
+  /// Lap length in metres — the number a circuit card shows.
+  double get lengthInMetres => length / pxPerMetre;
+
+  /// Number of corners on the lap.
+  ///
+  /// A corner is a stretch of the lap whose radius drops below
+  /// [_cornerEnter] and only ends when it climbs back above [_cornerLeave].
+  /// The gap between the two thresholds is hysteresis: the curvature of a
+  /// resampled polyline chatters around any single value, which made a plain
+  /// rectangle read as a dozen corners. Short gaps between two stretches are
+  /// merged, so the entry and exit of one corner is still one corner.
+  late final int cornerCount = _countCorners();
+
+  /// Start counting a corner below 80% of [kerbRadius].
+  double get _cornerEnter => kerbRadius * 0.8;
+
+  /// Stop counting it only above 125%.
+  double get _cornerLeave => kerbRadius * 1.25;
+
+  /// Samples (1.5 m each) of road that still belong to the same corner.
+  static const int _cornerMergeGap = 20;
+
+  /// A stretch shorter than this (5 samples = 7.5 m) is noise.
+  static const int _minCornerRun = 5;
+
+  int _countCorners() {
+    final n = _radius.length;
+    if (n == 0) return 0;
+
+    // Start on a straight so a corner across the start line is one stretch.
+    final start = _radius.indexWhere((r) => !r.isFinite || r > _cornerLeave);
+    if (start < 0) return 1; // the whole lap bends
+
+    final runs = <(int, int)>[];
+    int? runStart;
+    for (var k = 0; k < n; k++) {
+      final r = _radius[(start + k) % n];
+      final inside =
+          r.isFinite && r < (runStart == null ? _cornerEnter : _cornerLeave);
+      if (inside && runStart == null) {
+        runStart = k;
+      } else if (!inside && runStart != null) {
+        runs.add((runStart, k));
+        runStart = null;
+      }
+    }
+    if (runStart != null) runs.add((runStart, n));
+
+    var corners = 0;
+    (int, int)? merged;
+    for (final run in runs) {
+      if (merged != null && run.$1 - merged.$2 <= _cornerMergeGap) {
+        merged = (merged.$1, run.$2);
+      } else {
+        if (merged != null && merged.$2 - merged.$1 >= _minCornerRun) corners++;
+        merged = run;
+      }
+    }
+    if (merged != null && merged.$2 - merged.$1 >= _minCornerRun) corners++;
+    return corners;
+  }
 
   /// `1` when the inside of the corner at [index] is the `+normal` side,
   /// `-1` when it is the other one.
@@ -653,32 +738,32 @@ class Track {
   }
 
   void _resolveRoute() {
-    // The trace has +y pointing down (photo rows); the game's +y is down too,
-    // so the flip only exists to keep the layout matching the photo when seen
-    // from above. `_route` below is already in the game's orientation.
+    // The route is in metres, +y down, exactly as it was traced. The world is
+    // that bounding box plus the layout's grass margin, in game pixels.
     var minX = double.infinity;
     var minY = double.infinity;
     var maxX = -double.infinity;
     var maxY = -double.infinity;
-    for (final (x, y) in _route) {
+    for (final (x, y) in layout.route) {
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
     }
 
-    final originX = minX - _pad;
-    final originY = minY - _pad;
-    worldWidth = (maxX - minX + 2 * _pad) * pxPerMetre;
-    worldHeight = (maxY - minY + 2 * _pad) * pxPerMetre;
+    final pad = layout.pad;
+    final originX = minX - pad;
+    final originY = minY - pad;
+    worldWidth = (maxX - minX + 2 * pad) * pxPerMetre;
+    worldHeight = (maxY - minY + 2 * pad) * pxPerMetre;
 
     _control = [
-      for (final (x, y) in _route)
+      for (final (x, y) in layout.route)
         Vector2((x - originX) * pxPerMetre, (y - originY) * pxPerMetre),
     ];
 
-    // Mid straight: where the car starts and where the start/finish line is.
-    final (sx, sy) = _route[5];
+    // Where the car starts and where the start/finish line sits.
+    final (sx, sy) = layout.route[layout.startIndex];
     _startPoint = Vector2(
       (sx - originX) * pxPerMetre,
       (sy - originY) * pxPerMetre,
@@ -783,88 +868,4 @@ class Track {
     }
     return path..close();
   }
-
-  /// The circuit centreline, clockwise from the Junção.
-  ///
-  /// Traced from an aerial photo of the Autódromo José Carlos Pace: the long
-  /// pit straight runs bottom-right to top-left, the Senna S sits at the top
-  /// left, the Sol curve closes the top, and the Mergulho/Junção pair ends the
-  /// lap. Coordinates are world metres with +y down (the photo's orientation).
-  static const List<(double, double)> _route = [
-    (8.6, 478.6),
-    (-20.0, 477.1),
-    (-47.1, 465.7),
-    (-81.4, 438.6),
-    (-101.4, 415.7),
-    // Mid straight: where the car starts and the start/finish line sits.
-    (-258.0, 186.0),
-    (-414.3, -42.9),
-    (-440.0, -90.0),
-    (-455.7, -145.7),
-    (-435.7, -360.0),
-    (-432.9, -374.3),
-    (-415.7, -400.0),
-    (-368.6, -440.0),
-    (-205.7, -524.3),
-    (-164.3, -540.0),
-    (-127.1, -545.7),
-    (-92.9, -542.9),
-    (-65.7, -532.9),
-    (-47.1, -508.6),
-    (-50.0, -484.3),
-    (-87.1, -395.7),
-    (-111.4, -362.9),
-    (-144.3, -345.7),
-    (-185.7, -335.7),
-    (-240.0, -337.1),
-    (-348.6, -377.1),
-    (-368.6, -375.7),
-    (-384.3, -362.9),
-    (-381.4, -348.6),
-    (-342.9, -302.9),
-    (-304.3, -284.3),
-    (-245.7, -265.7),
-    (-231.4, -258.6),
-    (-217.1, -240.0),
-    (-220.0, -218.6),
-    (-234.3, -204.3),
-    (-250.0, -197.1),
-    (-278.6, -194.3),
-    (-321.4, -204.3),
-    (-347.1, -204.3),
-    (-377.1, -188.6),
-    (-381.4, -171.4),
-    (-375.7, -151.4),
-    (-332.9, -77.1),
-    (-308.6, -52.9),
-    (-264.3, -40.0),
-    (-202.9, -41.4),
-    (-145.7, -58.6),
-    (-114.3, -90.0),
-    (5.7, -338.6),
-    (30.0, -368.6),
-    (54.3, -384.3),
-    (95.7, -397.1),
-    (192.9, -407.1),
-    (231.4, -404.3),
-    (245.7, -397.1),
-    (261.4, -374.3),
-    (378.6, 55.7),
-    (411.4, 201.4),
-    (410.0, 241.4),
-    (394.3, 287.1),
-    (371.4, 320.0),
-    (338.6, 347.1),
-    (281.4, 372.9),
-    (230.0, 382.9),
-    (195.7, 382.9),
-    (131.4, 368.6),
-    (100.0, 368.6),
-    (75.7, 385.7),
-    (40.0, 458.6),
-    (27.1, 471.4),
-    // The trace ends within 1.4 m of where it started; the closing segment is
-    // implicit, so a duplicate vertex would only add a zero-length knot at the
-    // start/finish line.
-  ];
 }

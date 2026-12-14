@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/car_spec.dart';
+import 'package:sprite_stack_race/garage/car_spec.dart';
 
 void main() {
   test('the garage offers three distinct cars', () {

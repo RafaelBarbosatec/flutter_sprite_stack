@@ -6,16 +6,16 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'bot_controller.dart';
 import 'car_collision.dart';
-import 'cached_stack.dart';
+import '../render/cached_stack.dart';
 import 'car_controller.dart';
-import 'car_spec.dart';
-import 'livery.dart';
-import 'race_entry.dart';
-import 'race_state.dart';
-import 'skid_marks.dart';
-import 'smoke.dart';
-import 'touch_controls.dart';
-import 'track.dart';
+import '../../garage/car_spec.dart';
+import '../../garage/livery.dart';
+import '../race_entry.dart';
+import '../race_state.dart';
+import '../fx/skid_marks.dart';
+import '../fx/smoke.dart';
+import '../touch_controls.dart';
+import '../track/track.dart';
 
 /// Player-controlled Formula 1 car drawn with a sprite stack.
 ///

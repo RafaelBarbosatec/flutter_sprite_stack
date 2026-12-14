@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import '../app_theme.dart';
-import '../race/car_spec.dart';
-import '../race/livery.dart';
+import 'car_spec.dart';
+import 'livery.dart';
 
 /// Garage: the car roster with the three stats that make each car different.
 ///
