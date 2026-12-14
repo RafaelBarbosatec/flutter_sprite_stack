@@ -6,6 +6,7 @@ import 'package:sprite_stack_race/garage/car_spec.dart';
 import 'package:sprite_stack_race/race/track/interlagos.dart';
 import 'package:sprite_stack_race/setup/race_setup.dart';
 import 'package:sprite_stack_race/setup/track_select_screen.dart';
+import 'package:sprite_stack_race/widgets/circuit_painter.dart';
 
 void main() {
   testWidgets('the track picker fits a landscape phone without overflow',
@@ -94,5 +95,31 @@ void main() {
     expect(setup!.car.id, 'f1');
     expect(setup!.laps, 5);
     expect(setup!.layout.id, kTracks.first.id);
+  });
+
+  testWidgets('the circuit card actually paints the route', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRaceTheme(),
+        home: const TrackSelectScreen(car: CarSpec.f1),
+      ),
+    );
+    await tester.pump();
+
+    // The painter used to collapse to zero width: CustomPaint without a child
+    // inside an Expanded with loose cross-axis constraints takes the smallest
+    // size allowed (0) instead of filling.
+    final outline = find.byWidgetPredicate(
+      (widget) => widget is CustomPaint && widget.painter is CircuitPainter,
+    );
+    expect(outline, findsOneWidget);
+    final size = tester.getSize(outline);
+    expect(size.width, greaterThan(120));
+    expect(size.height, greaterThan(120));
   });
 }

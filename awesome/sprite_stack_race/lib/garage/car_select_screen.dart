@@ -54,9 +54,6 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final landscape =
-                          constraints.maxWidth > constraints.maxHeight;
-
                       // Landscape phones are wide but short: the card switches
                       // to a side-by-side layout (preview on the left) so the
                       // stats and the button still fit.
@@ -64,17 +61,13 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
 
                       return Center(
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: 620,
-                            maxHeight: 560,
-                          ),
+                          constraints: const BoxConstraints(maxHeight: 600),
                           child: PageCarousel(
                             itemCount: CarSpec.roster.length,
                             initialPage: _page,
-                            viewportFraction: landscape ? 0.68 : 0.84,
                             onPageChanged: (index) =>
                                 setState(() => _page = index),
-                            itemBuilder: (context, index) {
+                            itemBuilder: (context, index, focused) {
                               final base = CarSpec.roster[index];
                               return Padding(
                                 padding: const EdgeInsets.symmetric(

@@ -80,10 +80,12 @@ class _TrackSelectScreenState extends State<TrackSelectScreen> {
                   children: [
                     _header(context),
                     Expanded(
-                      child: landscape
-                          ? _landscape(padding, dense)
-                          : _portrait(padding, dense),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(padding, 0, padding, 4),
+                        child: _carousel(dense),
+                      ),
                     ),
+                    _footer(padding, inline: landscape),
                   ],
                 );
               },
@@ -139,97 +141,63 @@ class _TrackSelectScreenState extends State<TrackSelectScreen> {
     );
   }
 
-  /// Cards in a horizontal carousel, with the CTA pinned to the bottom so the
-  /// player does not have to scroll to find "start".
-  Widget _portrait(double padding, bool dense) {
-    return Column(
-      children: [
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(padding, 0, padding, 4),
-            child: _carousel(dense, maxHeight: 560),
-          ),
-        ),
-        Container(
-          padding: EdgeInsets.fromLTRB(padding, 12, padding, 12),
-          decoration: BoxDecoration(
-            color: RaceColors.background.withValues(alpha: 0.88),
-            border: const Border(
-              top: BorderSide(color: RaceColors.line),
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  LapPicker(
-                    value: _laps,
-                    onChanged: (laps) => setState(() => _laps = laps),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              SizedBox(width: double.infinity, child: _startButton()),
-            ],
-          ),
-        ),
-      ],
+  /// Controls pinned to the bottom: the CTA never sits below the fold.
+  /// Landscape puts the car chip, the lap picker and the button in one row;
+  /// portrait stacks them.
+  Widget _footer(double padding, {required bool inline}) {
+    final picker = LapPicker(
+      value: _laps,
+      onChanged: (laps) => setState(() => _laps = laps),
     );
-  }
 
-  /// Landscape: circuit carousel on the left, the controls in a fixed column
-  /// on the right. Phones in landscape are short, so [dense] trims the card.
-  Widget _landscape(double padding, bool dense) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(padding, 0, 8, 8),
-            child: _carousel(dense, maxHeight: 520),
-          ),
+    return Container(
+      padding: EdgeInsets.fromLTRB(padding, 12, padding, 12),
+      decoration: BoxDecoration(
+        color: RaceColors.background.withValues(alpha: 0.88),
+        border: const Border(
+          top: BorderSide(color: RaceColors.line),
         ),
-        SizedBox(
-          width: dense ? 300 : 340,
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(0, 4, padding, 16),
-            child: Column(
+      ),
+      child: inline
+          ? Row(
+              children: [
+                Expanded(child: _CarChip(car: widget.car)),
+                const SizedBox(width: 16),
+                picker,
+                const SizedBox(width: 16),
+                _startButton(),
+              ],
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 4),
                 _CarChip(car: widget.car),
-                const SizedBox(height: 18),
-                LapPicker(
-                  value: _laps,
-                  onChanged: (laps) => setState(() => _laps = laps),
-                ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
+                picker,
+                const SizedBox(height: 12),
                 _startButton(),
               ],
             ),
-          ),
-        ),
-      ],
     );
   }
 
-  Widget _carousel(bool dense, {required double maxHeight}) {
+  Widget _carousel(bool dense) {
     return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 620, maxHeight: maxHeight),
+        constraints: const BoxConstraints(maxHeight: 560),
         child: PageCarousel(
           itemCount: kTracks.length,
           initialPage: _page,
           onPageChanged: (index) => setState(() => _page = index),
-          itemBuilder: (context, index) {
+          itemBuilder: (context, index, focused) {
             final layout = kTracks[index];
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: _TrackCard(
                 layout: layout,
                 track: _trackFor(layout),
-                selected: index == _page,
+                selected: focused,
                 dense: dense,
               ),
             );
@@ -297,9 +265,13 @@ class _CarChip extends StatelessWidget {
               ],
             ),
           ),
-          Text(
-            car.team,
-            style: const TextStyle(fontSize: 11, color: Colors.white54),
+          Flexible(
+            child: Text(
+              car.team,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white54),
+            ),
           ),
         ],
       ),
@@ -400,9 +372,13 @@ class _TrackCard extends StatelessWidget {
             style: const TextStyle(fontSize: 12, color: Colors.white54),
           ),
           SizedBox(height: dense ? 8 : 14),
+          // SizedBox.expand: without it the CustomPaint has no child and the
+          // Column only offers loose width, so it collapses to zero width.
           Expanded(
-            child: CustomPaint(
-              painter: CircuitPainter(layout.route, layout.startIndex),
+            child: SizedBox.expand(
+              child: CustomPaint(
+                painter: CircuitPainter(layout.route, layout.startIndex),
+              ),
             ),
           ),
           SizedBox(height: dense ? 8 : 14),

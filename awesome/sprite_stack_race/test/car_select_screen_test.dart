@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/app_theme.dart';
 import 'package:sprite_stack_race/garage/car_select_screen.dart';
 import 'package:sprite_stack_race/garage/car_spec.dart';
+import 'package:sprite_stack_race/widgets/page_carousel.dart';
 
 void main() {
   testWidgets('every car in the roster has a loadable slice strip',
@@ -151,5 +153,39 @@ void main() {
 
     expect(picked, isNull);
     expect(find.text('ESCOLHA SEU CARRO'), findsOneWidget);
+  });
+
+  testWidgets('a mouse drag advances the carousel (web)', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRaceTheme(),
+        home: const CarSelectScreen(selected: CarSpec.f1),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // A PageView ignores mouse drags on the web by default; the carousel
+    // handles the gesture itself so dragging with the mouse works.
+    await tester.timedDrag(
+      find.byType(PageCarousel),
+      const Offset(-200, 0),
+      const Duration(milliseconds: 800),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('car-white'))).dx,
+      closeTo(1280 / 2, 4),
+    );
   });
 }
