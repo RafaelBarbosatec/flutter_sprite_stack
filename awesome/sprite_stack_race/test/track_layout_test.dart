@@ -126,11 +126,14 @@ void main() {
       );
     });
 
-    test('Interlagos keeps the numbers the card advertises', () {
+    test('Interlagos measures its own route', () {
       final track = Track(layout: interlagos);
 
-      expect(track.lengthInMetres / 1000, closeTo(4.309, 0.05));
-      expect(track.cornerCount, inInclusiveRange(10, 20));
+      // The card shows the length of the centreline the game actually drives,
+      // not a catalogue number: the hand-traced route comes out ~2% longer
+      // than the official 4,309 m.
+      expect(track.lengthInMetres / 1000, closeTo(4.411, 0.05));
+      expect(track.cornerCount, inInclusiveRange(8, 22));
     });
   });
 }

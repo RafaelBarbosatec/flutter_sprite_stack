@@ -190,20 +190,43 @@ class Track {
   double get lengthInMetres => length / pxPerMetre;
 
   /// Number of corners on the lap: contiguous stretches where the radius drops
-  /// below [kerbRadius]. A corner that straddles the start line still counts
-  /// once.
+  /// below [kerbRadius].
+  ///
+  /// A stretch has to last [_minCornerRun] samples to count. The curvature of a
+  /// resampled polyline wobbles around the threshold exactly at the entry and
+  /// exit of a corner; without the minimum run a plain rectangle reads as
+  /// thirteen corners instead of four.
   late final int cornerCount = _countCorners();
+
+  /// 6 samples = 9 m of arc.
+  static const int _minCornerRun = 6;
 
   int _countCorners() {
     final n = _radius.length;
     if (n == 0) return 0;
-    var inside = _radius[0] < kerbRadius;
-    var corners = inside ? 1 : 0;
-    for (var i = 1; i < n; i++) {
-      final now = _radius[i] < kerbRadius;
-      if (now && !inside) corners++;
-      inside = now;
+
+    final inside = List<bool>.generate(
+      n,
+      (i) => _radius[i] < kerbRadius,
+      growable: false,
+    );
+
+    // Start scanning on a straight so a corner across the start line is one
+    // run, not two.
+    final start = inside.indexOf(false);
+    if (start < 0) return 1; // the whole lap bends: one endless corner
+
+    var corners = 0;
+    var run = 0;
+    for (var k = 0; k < n; k++) {
+      if (inside[(start + k) % n]) {
+        run++;
+      } else {
+        if (run >= _minCornerRun) corners++;
+        run = 0;
+      }
     }
+    if (run >= _minCornerRun) corners++;
     return corners;
   }
 
