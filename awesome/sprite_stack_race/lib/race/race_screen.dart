@@ -52,7 +52,7 @@ class _RaceScreenState extends State<RaceScreen> {
   );
   late final StartLights _startLights;
   Widget? _game;
-  BonfireGame? _bonfire;
+  BonfireGameInterface? _bonfire;
   bool _ready = false;
   bool _resultShown = false;
   Object? _error;
