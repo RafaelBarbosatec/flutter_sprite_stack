@@ -191,46 +191,61 @@ class Track {
 
   /// Number of corners on the lap.
   ///
-  /// A corner is a **local minimum of the radius** below [kerbRadius], and two
-  /// minima closer than [_cornerSeparation] are the same corner. Counting
-  /// "stretches below the threshold" instead looked simpler, but the curvature
-  /// of a resampled polyline wobbles around the threshold at every corner
-  /// entry, which turned a plain rectangle into thirteen corners.
+  /// A corner is a stretch of the lap whose radius drops below
+  /// [_cornerEnter] and only ends when it climbs back above [_cornerLeave].
+  /// The gap between the two thresholds is hysteresis: the curvature of a
+  /// resampled polyline chatters around any single value, which made a plain
+  /// rectangle read as a dozen corners. Short gaps between two stretches are
+  /// merged, so the entry and exit of one corner is still one corner.
   late final int cornerCount = _countCorners();
 
-  /// Two minima closer than this (40 m) are one corner.
-  static const double _cornerSeparation = 40 * pxPerMetre;
+  /// Start counting a corner below 80% of [kerbRadius].
+  double get _cornerEnter => kerbRadius * 0.8;
+
+  /// Stop counting it only above 125%.
+  double get _cornerLeave => kerbRadius * 1.25;
+
+  /// Samples (1.5 m each) of road that still belong to the same corner.
+  static const int _cornerMergeGap = 20;
+
+  /// A stretch shorter than this (5 samples = 7.5 m) is noise.
+  static const int _minCornerRun = 5;
 
   int _countCorners() {
     final n = _radius.length;
     if (n == 0) return 0;
 
-    // Sharpest sample of every corner. The `r < right` tie-break keeps a
-    // plateau (two samples with the same radius) from counting twice.
-    final candidates = <int>[];
-    for (var i = 0; i < n; i++) {
-      final r = _radius[i];
-      if (!r.isFinite || r >= kerbRadius) continue;
-      final left = _radius[(i - 1 + n) % n];
-      final right = _radius[(i + 1) % n];
-      if (r <= left && r < right) candidates.add(i);
-    }
-    if (candidates.isEmpty) return 0;
+    // Start on a straight so a corner across the start line is one stretch.
+    final start = _radius.indexWhere((r) => !r.isFinite || r > _cornerLeave);
+    if (start < 0) return 1; // the whole lap bends
 
-    // Greedy non-maximum suppression: take the tightest corner first and drop
-    // anything within [_cornerSeparation] of it.
-    candidates.sort((a, b) => _radius[a].compareTo(_radius[b]));
-
-    final accepted = <int>[];
-    for (final i in candidates) {
-      final s = i * length / n;
-      final tooClose = accepted.any((j) {
-        final d = (s - j * length / n).abs();
-        return math.min(d, length - d) < _cornerSeparation;
-      });
-      if (!tooClose) accepted.add(i);
+    final runs = <(int, int)>[];
+    int? runStart;
+    for (var k = 0; k < n; k++) {
+      final r = _radius[(start + k) % n];
+      final inside =
+          r.isFinite && r < (runStart == null ? _cornerEnter : _cornerLeave);
+      if (inside && runStart == null) {
+        runStart = k;
+      } else if (!inside && runStart != null) {
+        runs.add((runStart, k));
+        runStart = null;
+      }
     }
-    return accepted.length;
+    if (runStart != null) runs.add((runStart, n));
+
+    var corners = 0;
+    (int, int)? merged;
+    for (final run in runs) {
+      if (merged != null && run.$1 - merged.$2 <= _cornerMergeGap) {
+        merged = (merged.$1, run.$2);
+      } else {
+        if (merged != null && merged.$2 - merged.$1 >= _minCornerRun) corners++;
+        merged = run;
+      }
+    }
+    if (merged != null && merged.$2 - merged.$1 >= _minCornerRun) corners++;
+    return corners;
   }
 
   /// `1` when the inside of the corner at [index] is the `+normal` side,
