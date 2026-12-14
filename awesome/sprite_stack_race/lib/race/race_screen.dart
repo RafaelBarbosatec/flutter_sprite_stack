@@ -378,8 +378,8 @@ class _StartLights extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             'GO!',
-            style: TextStyle(
-              color: widget.layout.palette.backdrop,
+            style: const TextStyle(
+              color: Color(0xFF3F8A41),
               fontSize: 32,
               fontWeight: FontWeight.w900,
               letterSpacing: 2,

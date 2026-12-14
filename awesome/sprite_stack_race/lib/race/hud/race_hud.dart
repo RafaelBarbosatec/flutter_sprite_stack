@@ -363,7 +363,8 @@ class _Dash extends StatelessWidget {
                 width: 66,
                 height: 26,
                 child: RepaintBoundary(
-                  child: CustomPaint(_AccelPainter(telemetry: telemetry)),
+                  child:
+                      CustomPaint(painter: _AccelPainter(telemetry: telemetry)),
                 ),
               ),
               const SizedBox(width: 10),

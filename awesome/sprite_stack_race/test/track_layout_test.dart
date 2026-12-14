@@ -99,7 +99,7 @@ void main() {
     });
 
     test('the grass margin comes from the layout', () {
-      const tight = TrackLayout(
+      final tight = TrackLayout(
         id: 'tight',
         name: 'Tight',
         officialName: 'Tight',
@@ -109,7 +109,7 @@ void main() {
         route: _square.route,
         pad: 10,
       );
-      const roomy = TrackLayout(
+      final roomy = TrackLayout(
         id: 'roomy',
         name: 'Roomy',
         officialName: 'Roomy',
