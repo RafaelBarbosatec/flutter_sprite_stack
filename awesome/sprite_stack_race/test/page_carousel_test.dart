@@ -69,10 +69,14 @@ void main() {
     final centre = tester.getRect(find.byKey(const ValueKey('card-1')));
     final side = tester.getRect(find.byKey(const ValueKey('card-0')));
     expect(centre.width, greaterThan(side.width));
+
+    // Side by side, never one behind the other.
+    expect(side.right, lessThanOrEqualTo(centre.left));
+    final other = tester.getRect(find.byKey(const ValueKey('card-2')));
+    expect(centre.right, lessThanOrEqualTo(other.left));
   });
 
-  testWidgets('on a phone the neighbours end inside the viewport',
-      (tester) async {
+  testWidgets('on a phone the cards do not overlap each other', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -81,11 +85,14 @@ void main() {
     await tester.pumpWidget(_app(width: 390, height: 500));
     await tester.pump();
 
-    // The right neighbour is tucked behind the centre card, but its outer
-    // edge stops 12 px before the screen edge instead of being sliced by it.
+    // The screen is too narrow for three readable cards, so the centre one
+    // takes the stage and the neighbour waits outside — beside it, never
+    // under it.
+    final centre = tester.getRect(find.byKey(const ValueKey('card-0')));
     final right = tester.getRect(find.byKey(const ValueKey('card-1')));
-    expect(right.right, lessThanOrEqualTo(390 - 11));
-    expect(right.left, greaterThanOrEqualTo(0));
+    expect(centre.right, lessThanOrEqualTo(right.left));
+    expect(centre.left, greaterThanOrEqualTo(0));
+    expect(centre.right, lessThanOrEqualTo(390));
   });
 
   testWidgets('a mouse drag changes page', (tester) async {
@@ -176,4 +183,76 @@ void main() {
     }
     expect(taps, 0);
   });
+
+  testWidgets('cards keep their state when the focus moves (no reload flash)',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final inits = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 1000,
+              height: 400,
+              child: PageCarousel(
+                itemCount: 3,
+                itemBuilder: (context, index, focused) => _Probe(
+                  index: index,
+                  onInit: () => inits.add(index),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(inits, [0, 1, 2]);
+
+    // Drag to the next card, then tap an indicator: neither is allowed to
+    // recreate a card, because a card that is rebuilt reloads the car preview
+    // and flashes.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(PageCarousel)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveBy(const Offset(-400, 0));
+    await gesture.up();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(inits, [0, 1, 2]);
+  });
+}
+
+/// A stateful probe that counts how many times its state is created.
+class _Probe extends StatefulWidget {
+  const _Probe({required this.index, required this.onInit});
+
+  final int index;
+  final VoidCallback onInit;
+
+  @override
+  State<_Probe> createState() => _ProbeState();
+}
+
+class _ProbeState extends State<_Probe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: RaceColors.surface,
+      child: Center(child: Text('probe ${widget.index}')),
+    );
+  }
 }

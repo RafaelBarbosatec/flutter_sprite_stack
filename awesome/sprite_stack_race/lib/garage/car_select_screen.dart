@@ -65,6 +65,7 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
                           child: PageCarousel(
                             itemCount: CarSpec.roster.length,
                             initialPage: _page,
+                            minCardWidth: 270,
                             onPageChanged: (index) =>
                                 setState(() => _page = index),
                             itemBuilder: (context, index, focused) {
@@ -282,6 +283,7 @@ class _CarCard extends StatelessWidget {
                 current: spec.livery,
                 baseHue: spec.liveryHue,
                 onChanged: onLivery,
+                compact: true,
               ),
               const SizedBox(height: 8),
               _StatBar(
@@ -441,6 +443,7 @@ class _LiveryPicker extends StatelessWidget {
     required this.current,
     required this.baseHue,
     required this.onChanged,
+    this.compact = false,
   });
 
   /// Selected paint, or `null` for the original livery.
@@ -451,6 +454,9 @@ class _LiveryPicker extends StatelessWidget {
 
   final ValueChanged<Livery?> onChanged;
 
+  /// No label and smaller chips, for the side-by-side card of short screens.
+  final bool compact;
+
   static const _label = TextStyle(
     fontSize: 10,
     fontWeight: FontWeight.w700,
@@ -460,20 +466,21 @@ class _LiveryPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final size = compact ? 20.0 : 24.0;
     return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+      spacing: compact ? 4 : 6,
+      runSpacing: compact ? 4 : 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        const Text('PINTURA', style: _label),
-        _chip(null, baseHue, 'Original'),
+        if (!compact) const Text('PINTURA', style: _label),
+        _chip(null, baseHue, 'Original', size),
         for (final livery in liveryOptions)
-          _chip(livery, livery.hue, livery.name),
+          _chip(livery, livery.hue, livery.name, size),
       ],
     );
   }
 
-  Widget _chip(Livery? livery, double hue, String name) {
+  Widget _chip(Livery? livery, double hue, String name, double size) {
     final selected = current == livery;
     final color = HSVColor.fromAHSV(1, hue % 360, 0.85, 0.9).toColor();
 
@@ -482,8 +489,8 @@ class _LiveryPicker extends StatelessWidget {
       child: GestureDetector(
         onTap: () => onChanged(livery),
         child: Container(
-          width: 24,
-          height: 24,
+          width: size,
+          height: size,
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,

@@ -26,7 +26,9 @@ class PageCarousel extends StatefulWidget {
     this.initialPage = 0,
     this.onPageChanged,
     this.maxCardWidth = 520,
+    this.minCardWidth = 260,
     this.sideScale = 0.84,
+    this.gap = 14,
     this.showDots = true,
   });
 
@@ -41,6 +43,14 @@ class PageCarousel extends StatefulWidget {
 
   /// Cap for the centre card width; the sides are [sideScale] of it.
   final double maxCardWidth;
+
+  /// Below this the three-up layout is abandoned for a single centred card:
+  /// squeezing three readable cards into a narrow screen would only shrink
+  /// them to the point of being unreadable.
+  final double minCardWidth;
+
+  /// Space between the cards. The neighbours never overlap the centre one.
+  final double gap;
 
   /// Size of a fully off-centre card relative to the centre one.
   final double sideScale;
@@ -129,38 +139,18 @@ class _PageCarouselState extends State<PageCarousel>
               final width = constraints.maxWidth;
               final height = constraints.maxHeight;
 
-              final double cardWidth;
-              final double slot;
-
-              // Three cards fit side by side — centre plus two full
-              // neighbours — only when the centre would still be wide enough
-              // to read. On phones it is not: use the peek layout instead.
-              final roomy = (width / 2 - 16 - 12) / (0.5 + widget.sideScale);
-              final threeUp = roomy >= 400;
-
-              if (threeUp) {
-                cardWidth = math.min(roomy, widget.maxCardWidth);
-                slot = cardWidth / 2 + cardWidth * widget.sideScale / 2 + 16;
-              } else {
-                cardWidth = math.min(width * 0.78, widget.maxCardWidth);
-                final side = cardWidth * widget.sideScale;
-                // Outer edge of the neighbour lands 12 px inside the viewport:
-                // the card ends on screen instead of being sliced by the edge.
-                slot = math.min(
-                  width / 2 - 12 - side / 2,
-                  cardWidth * 0.95,
-                );
-              }
+              // Centre plus two smaller neighbours, side by side and never
+              // overlapping: the slot is half of both cards plus the gap.
+              // Fit them all with a 12 px margin on each edge.
+              const margin = 12.0;
+              final fit = (width - widget.gap * 2 - margin * 2) /
+                  (1 + 2 * widget.sideScale);
+              final cardWidth = fit >= widget.minCardWidth
+                  ? math.min(fit, widget.maxCardWidth)
+                  : math.min(width - margin * 2, widget.maxCardWidth);
+              final slot =
+                  cardWidth / 2 + cardWidth * widget.sideScale / 2 + widget.gap;
               _slot = math.max(slot, 1);
-
-              final visible = <(int, double)>[];
-              for (var i = 0; i < widget.itemCount; i++) {
-                final r = i - _position;
-                if (r.abs() > 1.6) continue;
-                visible.add((i, r));
-              }
-              // Paint the farthest cards first so the centre one is on top.
-              visible.sort((a, b) => b.$2.abs().compareTo(a.$2.abs()));
 
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -170,11 +160,15 @@ class _PageCarouselState extends State<PageCarousel>
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    for (final (index, r) in visible)
+                    // Index order, every card, keyed: the order and shape of
+                    // the tree never change, so a card that leaves the centre
+                    // keeps its state (the car preview does not reload and
+                    // blink).
+                    for (var index = 0; index < widget.itemCount; index++)
                       _card(
                         context,
                         index,
-                        r,
+                        index - _position,
                         width: width,
                         height: height,
                         cardWidth: cardWidth,
@@ -236,22 +230,26 @@ class _PageCarouselState extends State<PageCarousel>
         1 - (1 - widget.sideScale) * Curves.easeOut.transform(distance);
     final focused = distance < 0.5;
 
-    Widget card = widget.itemBuilder(context, index, focused);
-    if (!focused) {
-      // Focus, don't press: a tap on a side card brings it to the centre.
-      card = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _settle(index.toDouble()),
-        child: IgnorePointer(child: card),
-      );
-    }
-
     return Positioned(
+      key: ValueKey(index),
       left: width / 2 - cardWidth / 2 + r * slot,
       top: 0,
       width: cardWidth,
       height: height,
-      child: Transform.scale(scale: scale, child: card),
+      child: Transform.scale(
+        scale: scale,
+        // Same widget types whether focused or not: swapping the wrapper used
+        // to rebuild the card subtree and restart the car preview. Focus is a
+        // tap that brings the card to the centre, not a press on its buttons.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: focused ? null : () => _settle(index.toDouble()),
+          child: IgnorePointer(
+            ignoring: focused,
+            child: widget.itemBuilder(context, index, focused),
+          ),
+        ),
+      ),
     );
   }
 }

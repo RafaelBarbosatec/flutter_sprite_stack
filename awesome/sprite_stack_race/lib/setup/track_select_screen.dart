@@ -189,6 +189,7 @@ class _TrackSelectScreenState extends State<TrackSelectScreen> {
         child: PageCarousel(
           itemCount: kTracks.length,
           initialPage: _page,
+          minCardWidth: 230,
           onPageChanged: (index) => setState(() => _page = index),
           itemBuilder: (context, index, focused) {
             final layout = kTracks[index];
