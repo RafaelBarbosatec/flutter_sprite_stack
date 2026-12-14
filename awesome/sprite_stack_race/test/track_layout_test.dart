@@ -126,6 +126,23 @@ void main() {
       );
     });
 
+    test('Interlagos runs anti-clockwise, as the real circuit does', () {
+      final track = Track(layout: interlagos);
+      final points = track.centreline;
+
+      // Shoelace with +y down: a positive area is clockwise on screen, so the
+      // real circuit (which is raced anti-clockwise) must come out negative.
+      // This is the only thing keeping the route from being stored backwards.
+      var twiceArea = 0.0;
+      for (var i = 0; i < points.length; i++) {
+        final a = points[i];
+        final b = points[(i + 1) % points.length];
+        twiceArea += a.x * b.y - b.x * a.y;
+      }
+
+      expect(twiceArea, lessThan(0));
+    });
+
     test('Interlagos measures its own route', () {
       final track = Track(layout: interlagos);
 
