@@ -141,10 +141,16 @@ are baked, and cannot outlive the screen because it is a `GameComponent`, not a
 ## Corrida
 
 The flow is short: the home is a poster with a single **Jogar** button; the
-garage picks the car (only its button selects — tapping the card used to quit
-by accident while choosing a paint); one screen then picks the circuit and the
-lap count (2, 3 or 5) and starts the race. The last picks are remembered for the
-next run.
+garage picks the car (only the centred card's button selects — tapping the card
+used to quit by accident while choosing a paint); one screen then picks the
+circuit and the lap count (2, 3 or 5) and starts the race. The last picks are
+remembered for the next run.
+
+Both pickers are horizontal `PageCarousel`s: the centred card is the selection
+and is drawn larger than the neighbours peeking in from the sides. Side cards
+are focus-only — tapping one brings it to the centre instead of pressing its
+buttons — and the circuit card is the same one the home screen used to show,
+with the outline drawn from the real route and the three stats.
 
 The race opens on a dark loading screen that traces the circuit from the
 start/finish line and fades out over the first frames once the Bonfire world is

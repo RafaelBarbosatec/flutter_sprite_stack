@@ -4,6 +4,7 @@ import '../app_theme.dart';
 import '../garage/car_select_screen.dart';
 import '../garage/car_spec.dart';
 import '../race/race_screen.dart';
+import '../race/track/interlagos.dart';
 import '../race/track/track_layout.dart';
 import '../setup/race_setup.dart';
 import '../setup/track_select_screen.dart';

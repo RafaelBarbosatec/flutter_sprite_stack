@@ -1,16 +1,19 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import '../app_theme.dart';
+import '../widgets/page_carousel.dart';
+import '../widgets/race_backdrop.dart';
 import 'car_spec.dart';
 import 'livery.dart';
 
-/// Garage: the car roster with the three stats that make each car different.
+/// Garage: the car roster as a horizontal carousel, the centred card bigger
+/// than its neighbours.
 ///
 /// Pops the chosen [CarSpec] so the caller decides what to do with it. The
-/// paint picked here travels inside that spec and reaches the race car.
+/// paint picked here travels inside that spec and reaches the race car. Only
+/// the button in the centre card picks the car — the card used to be tappable
+/// too, which made a stray tap while choosing a livery select it by accident.
 class CarSelectScreen extends StatefulWidget {
   const CarSelectScreen({super.key, required this.selected});
 
@@ -24,9 +27,15 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
   /// Paint picked per car id; `null` is the original livery.
   final Map<String, Livery?> _liveries = {};
 
+  int _page = 0;
+
   @override
   void initState() {
     super.initState();
+    final index = CarSpec.roster.indexWhere(
+      (spec) => spec.id == widget.selected.id,
+    );
+    if (index > 0) _page = index;
     _liveries[widget.selected.id] = widget.selected.livery;
   }
 
@@ -34,69 +43,68 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
   Widget build(BuildContext context) {
     final selected = widget.selected;
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            _header(context),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-            // Landscape phones are wide but short: two columns of cards fit
-            // and save the player a long scroll through the roster.
-            final landscape = constraints.maxWidth > constraints.maxHeight;
-            final wide = constraints.maxWidth >= 900 ||
-                (landscape && constraints.maxWidth >= 640);
-            final padding = constraints.maxWidth >= 900 ? 40.0 : 24.0;
-            final cardWidth = wide
-                ? math.min(
-                    430.0,
-                    (constraints.maxWidth - padding * 2 - 24) / 2,
-                  )
-                : 430.0;
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const RaceBackdrop(),
+          SafeArea(
+            child: Column(
+              children: [
+                _header(context),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final landscape =
+                          constraints.maxWidth > constraints.maxHeight;
 
-            final cards = [
-              for (final base in CarSpec.roster)
-                _CarCard(
-                  spec: base.withLivery(_liveries[base.id]),
-                  isCurrent: base.id == selected.id,
-                  onPick: () => Navigator.of(context)
-                      .pop(base.withLivery(_liveries[base.id])),
-                  onLivery: (livery) =>
-                      setState(() => _liveries[base.id] = livery),
+                      // Landscape phones are wide but short: the card switches
+                      // to a side-by-side layout (preview on the left) so the
+                      // stats and the button still fit.
+                      final dense = constraints.maxHeight < 430;
+
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: 620,
+                            maxHeight: 560,
+                          ),
+                          child: PageCarousel(
+                            itemCount: CarSpec.roster.length,
+                            initialPage: _page,
+                            viewportFraction: landscape ? 0.68 : 0.84,
+                            onPageChanged: (index) =>
+                                setState(() => _page = index),
+                            itemBuilder: (context, index) {
+                              final base = CarSpec.roster[index];
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                                child: _CarCard(
+                                  key: ValueKey('car-${base.id}'),
+                                  spec: base.withLivery(_liveries[base.id]),
+                                  isCurrent: base.id == selected.id,
+                                  dense: dense,
+                                  onPick: () => Navigator.of(context).pop(
+                                    base.withLivery(_liveries[base.id]),
+                                  ),
+                                  onLivery: (livery) => setState(
+                                      () => _liveries[base.id] = livery),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-            ];
-
-                  if (wide) {
-                    return SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(padding, 8, padding, padding),
-                      // Wrap instead of Row: with three cars a single row no
-                      // longer fits on a laptop and the last card would sit
-                      // off-screen in a horizontal scroll nobody discovers.
-                      child: Wrap(
-                        spacing: 24,
-                        runSpacing: 24,
-                        children: [
-                          for (final card in cards)
-                            SizedBox(width: cardWidth, child: card),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return ListView(
-                    padding: EdgeInsets.fromLTRB(padding, 8, padding, 28),
-                    children: [
-                      for (final card in cards) ...[
-                        card,
-                        const SizedBox(height: 18),
-                      ],
-                    ],
-                  );
-                },
-              ),
-            );
-          ],
-        ),
+                const SizedBox(height: 6),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -142,14 +150,17 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
 
 class _CarCard extends StatelessWidget {
   const _CarCard({
+    super.key,
     required this.spec,
     required this.isCurrent,
+    required this.dense,
     required this.onPick,
     required this.onLivery,
   });
 
   final CarSpec spec;
   final bool isCurrent;
+  final bool dense;
   final VoidCallback onPick;
   final ValueChanged<Livery?> onLivery;
 
@@ -157,8 +168,6 @@ class _CarCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final border = isCurrent ? RaceColors.accent : RaceColors.line;
 
-    // Only the button picks the car. The card used to be tappable too, which
-    // made a stray tap while choosing a livery select the car by accident.
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -168,82 +177,131 @@ class _CarCard extends StatelessWidget {
         ),
         borderRadius: const BorderRadius.all(Radius.circular(20)),
         border: Border.all(color: border, width: isCurrent ? 2 : 1),
-      ),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      spec.name.toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      spec.team,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white54,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (isCurrent)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: const BoxDecoration(
-                    color: RaceColors.accent,
-                    borderRadius: BorderRadius.all(Radius.circular(20)),
-                  ),
-                  child: const Text(
-                    'ATUAL',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _CarPreview(spec: spec),
-          const SizedBox(height: 10),
-          _LiveryPicker(
-            current: spec.livery,
-            baseHue: spec.liveryHue,
-            onChanged: onLivery,
-          ),
-          const SizedBox(height: 14),
-          _StatBar(label: 'ACELERAÇÃO', value: spec.acceleration),
-          _StatBar(label: 'CURVAS', value: spec.cornering),
-          _StatBar(label: 'VELOCIDADE', value: spec.topSpeed),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: onPick,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 46),
-              ),
-              child: const Text('ESCOLHER'),
-            ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 30,
+            offset: Offset(0, 18),
           ),
         ],
       ),
+      padding: EdgeInsets.all(dense ? 14 : 18),
+      child: dense ? _dense() : _tall(),
+    );
+  }
+
+  Widget _name({double size = 20}) => Text(
+        spec.name.toUpperCase(),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: size,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1.2,
+        ),
+      );
+
+  Widget _badge() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: const BoxDecoration(
+          color: RaceColors.accent,
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+        ),
+        child: const Text(
+          'ATUAL',
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1,
+          ),
+        ),
+      );
+
+  Widget _pickButton({double height = 46}) => SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+          onPressed: onPick,
+          style: FilledButton.styleFrom(minimumSize: Size(0, height)),
+          child: const Text('ESCOLHER'),
+        ),
+      );
+
+  /// Portrait card: preview on top, stats and the button below.
+  Widget _tall() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _name()),
+            if (isCurrent) _badge(),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          spec.team,
+          style: const TextStyle(fontSize: 12, color: Colors.white54),
+        ),
+        const SizedBox(height: 8),
+        _CarPreview(spec: spec),
+        const SizedBox(height: 10),
+        _LiveryPicker(
+          current: spec.livery,
+          baseHue: spec.liveryHue,
+          onChanged: onLivery,
+        ),
+        const SizedBox(height: 14),
+        _StatBar(label: 'ACELERAÇÃO', value: spec.acceleration),
+        _StatBar(label: 'CURVAS', value: spec.cornering),
+        _StatBar(label: 'VELOCIDADE', value: spec.topSpeed),
+        const Spacer(),
+        _pickButton(),
+      ],
+    );
+  }
+
+  /// Short screens: preview on the left, the rest in a column on the right.
+  Widget _dense() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(flex: 5, child: _CarPreview(spec: spec, height: null)),
+        const SizedBox(width: 14),
+        Expanded(
+          flex: 6,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: _name(size: 17)),
+                  if (isCurrent) _badge(),
+                ],
+              ),
+              Text(
+                spec.team,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, color: Colors.white54),
+              ),
+              const SizedBox(height: 6),
+              _LiveryPicker(
+                current: spec.livery,
+                baseHue: spec.liveryHue,
+                onChanged: onLivery,
+              ),
+              const SizedBox(height: 8),
+              _StatBar(
+                  label: 'ACELERAÇÃO', value: spec.acceleration, compact: true),
+              _StatBar(label: 'CURVAS', value: spec.cornering, compact: true),
+              _StatBar(
+                  label: 'VELOCIDADE', value: spec.topSpeed, compact: true),
+              const Spacer(),
+              _pickButton(height: 42),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -251,9 +309,12 @@ class _CarCard extends StatelessWidget {
 /// The car rendered from its own slice strip with the package widget, so it
 /// spins and stays centred without any layout maths here.
 class _CarPreview extends StatefulWidget {
-  const _CarPreview({required this.spec});
+  const _CarPreview({required this.spec, this.height = 168});
 
   final CarSpec spec;
+
+  /// Fixed height, or `null` to fill the parent (dense Row layout).
+  final double? height;
 
   @override
   State<_CarPreview> createState() => _CarPreviewState();
@@ -333,7 +394,7 @@ class _CarPreviewState extends State<_CarPreview> {
     final stack = _stack;
 
     return SizedBox(
-      height: 168,
+      height: widget.height,
       child: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: RadialGradient(
@@ -445,17 +506,22 @@ class _LiveryPicker extends StatelessWidget {
 }
 
 class _StatBar extends StatelessWidget {
-  const _StatBar({required this.label, required this.value});
+  const _StatBar({
+    required this.label,
+    required this.value,
+    this.compact = false,
+  });
 
   final String label;
   final double value;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final filled = value.round().clamp(0, 10);
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: compact ? 6 : 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

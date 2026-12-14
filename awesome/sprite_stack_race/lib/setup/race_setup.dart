@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../garage/car_spec.dart';
-import 'track/track_layout.dart';
+import '../race/track/track_layout.dart';
 
 /// Everything the player picked before the lights go out.
 ///

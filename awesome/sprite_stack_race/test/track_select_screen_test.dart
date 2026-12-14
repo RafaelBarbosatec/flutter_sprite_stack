@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/app_theme.dart';
 import 'package:sprite_stack_race/garage/car_spec.dart';
-import 'package:sprite_stack_race/race/track/track_layout.dart';
+import 'package:sprite_stack_race/race/track/interlagos.dart';
 import 'package:sprite_stack_race/setup/race_setup.dart';
 import 'package:sprite_stack_race/setup/track_select_screen.dart';
 

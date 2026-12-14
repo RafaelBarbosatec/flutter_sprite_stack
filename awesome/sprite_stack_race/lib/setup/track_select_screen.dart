@@ -2,19 +2,21 @@ import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
 import '../garage/car_spec.dart';
+import '../race/track/interlagos.dart';
 import '../race/track/track.dart';
 import '../race/track/track_layout.dart';
 import '../widgets/circuit_painter.dart';
 import '../widgets/how_to_play.dart';
 import '../widgets/lap_picker.dart';
+import '../widgets/page_carousel.dart';
 import '../widgets/race_backdrop.dart';
 import 'race_setup.dart';
 
 /// Step two of the flow: pick the circuit and how many laps to race.
 ///
-/// Pops a [RaceSetup] when the player hits start; the caller opens the race.
-/// The chosen car arrives from the garage and is shown as a small chip, so the
-/// player can see what they are about to drive without going back.
+/// The circuits are a horizontal carousel — the card in the middle is the
+/// chosen one, drawn from the real route. Pops a [RaceSetup] when the player
+/// hits start; the caller opens the race.
 class TrackSelectScreen extends StatefulWidget {
   const TrackSelectScreen({
     super.key,
@@ -36,8 +38,16 @@ class TrackSelectScreen extends StatefulWidget {
 }
 
 class _TrackSelectScreenState extends State<TrackSelectScreen> {
-  late TrackLayout _layout = widget.layout ?? kTracks.first;
+  late int _page = () {
+    final index = kTracks.indexWhere(
+      (track) => track.id == widget.layout?.id,
+    );
+    return index < 0 ? 0 : index;
+  }();
+
   late int _laps = widget.laps;
+
+  TrackLayout get _layout => kTracks[_page];
 
   /// Tracks are built once per circuit: the geometry (spline, arc length,
   /// curvature) is the expensive part and the cards only need the stats.
@@ -129,19 +139,15 @@ class _TrackSelectScreenState extends State<TrackSelectScreen> {
     );
   }
 
-  /// Cards stacked in a scroll view, with the CTA pinned to the bottom so the
+  /// Cards in a horizontal carousel, with the CTA pinned to the bottom so the
   /// player does not have to scroll to find "start".
   Widget _portrait(double padding, bool dense) {
     return Column(
       children: [
         Expanded(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(padding, 4, padding, 12),
-            children: [
-              _CarChip(car: widget.car),
-              const SizedBox(height: 14),
-              ..._cards(dense: dense),
-            ],
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(padding, 0, padding, 4),
+            child: _carousel(dense, maxHeight: 560),
           ),
         ),
         Container(
@@ -172,17 +178,16 @@ class _TrackSelectScreenState extends State<TrackSelectScreen> {
     );
   }
 
-  /// Landscape: circuit card on the left, the controls in a fixed column on
-  /// the right. Phones in landscape are short, so the card keeps its height
-  /// in check via [dense].
+  /// Landscape: circuit carousel on the left, the controls in a fixed column
+  /// on the right. Phones in landscape are short, so [dense] trims the card.
   Widget _landscape(double padding, bool dense) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(padding, 4, 12, 16),
-            child: Column(children: _cards(dense: dense)),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(padding, 0, 8, 8),
+            child: _carousel(dense, maxHeight: 520),
           ),
         ),
         SizedBox(
@@ -209,18 +214,30 @@ class _TrackSelectScreenState extends State<TrackSelectScreen> {
     );
   }
 
-  List<Widget> _cards({required bool dense}) => [
-        for (final layout in kTracks) ...[
-          _TrackCard(
-            layout: layout,
-            track: _trackFor(layout),
-            selected: layout.id == _layout.id,
-            dense: dense,
-            onTap: () => setState(() => _layout = layout),
-          ),
-          const SizedBox(height: 14),
-        ],
-      ];
+  Widget _carousel(bool dense, {required double maxHeight}) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 620, maxHeight: maxHeight),
+        child: PageCarousel(
+          itemCount: kTracks.length,
+          initialPage: _page,
+          onPageChanged: (index) => setState(() => _page = index),
+          itemBuilder: (context, index) {
+            final layout = kTracks[index];
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: _TrackCard(
+                layout: layout,
+                track: _trackFor(layout),
+                selected: index == _page,
+                dense: dense,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   Widget _startButton() => FilledButton.icon(
         onPressed: _start,
@@ -290,138 +307,173 @@ class _CarChip extends StatelessWidget {
   }
 }
 
-/// One selectable circuit: outline drawn from the real route plus its stats.
+/// The circuit card: outline drawn from the real route plus its stats, the
+/// same card the home screen used to show.
 class _TrackCard extends StatelessWidget {
   const _TrackCard({
     required this.layout,
     required this.track,
     required this.selected,
     required this.dense,
-    required this.onTap,
   });
 
   final TrackLayout layout;
   final Track track;
   final bool selected;
   final bool dense;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final km =
         (track.lengthInMetres / 1000).toStringAsFixed(3).replaceAll('.', ',');
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
+    return Container(
+      padding: EdgeInsets.all(dense ? 14 : 18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [RaceColors.surfaceHigh, RaceColors.surface],
+        ),
         borderRadius: const BorderRadius.all(Radius.circular(20)),
-        child: Ink(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [RaceColors.surfaceHigh, RaceColors.surface],
-            ),
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
-            border: Border.all(
-              color: selected ? RaceColors.accent : RaceColors.line,
-              width: selected ? 2 : 1,
-            ),
+        border: Border.all(
+          color: selected ? RaceColors.accent : RaceColors.line,
+          width: selected ? 2 : 1,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 30,
+            offset: Offset(0, 18),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.flag, size: 16, color: RaceColors.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      layout.name.toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.8,
-                      ),
-                    ),
+              const Icon(Icons.flag, size: 16, color: RaceColors.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  layout.name.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.8,
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: RaceColors.accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      layout.country.toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                        color: RaceColors.accentSoft,
-                      ),
-                    ),
-                  ),
-                  if (selected) ...[
-                    const SizedBox(width: 8),
-                    const Icon(
-                      Icons.check_circle,
-                      size: 18,
-                      color: RaceColors.accent,
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                layout.officialName,
-                style: const TextStyle(fontSize: 12, color: Colors.white54),
-              ),
-              const SizedBox(height: 10),
-              AspectRatio(
-                aspectRatio: dense ? 2.4 : 1.6,
-                child: CustomPaint(
-                  painter: CircuitPainter(layout.route, layout.startIndex),
                 ),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 12,
-                runSpacing: 4,
-                children: [
-                  _Meta('$km km'),
-                  _Meta('${track.cornerCount} curvas'),
-                  _Meta(
-                    '${(Track.trackWidth / Track.pxPerMetre).round()} m de '
-                    'largura',
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: RaceColors.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  layout.country.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                    color: RaceColors.accentSoft,
                   ),
-                ],
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.check_circle,
+                  size: 18,
+                  color: RaceColors.accent,
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            layout.officialName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: Colors.white54),
+          ),
+          SizedBox(height: dense ? 8 : 14),
+          Expanded(
+            child: CustomPaint(
+              painter: CircuitPainter(layout.route, layout.startIndex),
+            ),
+          ),
+          SizedBox(height: dense ? 8 : 14),
+          Row(
+            children: [
+              Expanded(child: _Stat(value: km, label: 'KM')),
+              const _StatDivider(),
+              Expanded(
+                child: _Stat(value: '${track.cornerCount}', label: 'CURVAS'),
+              ),
+              const _StatDivider(),
+              Expanded(
+                child: _Stat(
+                  value: '${(Track.trackWidth / Track.pxPerMetre).round()}',
+                  label: 'M DE LARGURA',
+                ),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-class _Meta extends StatelessWidget {
-  const _Meta(this.text);
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label});
 
-  final String text;
+  final String value;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.6,
-        color: Colors.white54,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 9,
+            letterSpacing: 1,
+            color: Colors.white38,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatDivider extends StatelessWidget {
+  const _StatDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 22,
+      height: 26,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(color: RaceColors.line),
+          ),
+        ),
       ),
     );
   }

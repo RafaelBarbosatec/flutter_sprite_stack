@@ -59,7 +59,12 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('F1'), findsOneWidget);
 
-    await tester.tap(find.text('ESCOLHER').first);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('car-f1')),
+        matching: find.text('ESCOLHER'),
+      ),
+    );
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -67,7 +72,7 @@ void main() {
     expect(picked?.id, 'f1');
   });
 
-  testWidgets('the garage fits a landscape phone in two columns',
+  testWidgets('the garage is a centred carousel that fits a landscape phone',
       (tester) async {
     tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
@@ -85,12 +90,17 @@ void main() {
     }
 
     expect(tester.takeException(), isNull);
-    // Two cards share the first row instead of one long list. A pixel of
-    // tolerance: the current car carries an "ATUAL" badge that recentres its
-    // title inside the row.
+    // The current car (F1) is the centred page; the next one peeks in from
+    // the right, smaller. A pixel of tolerance: the "ATUAL" badge recentres
+    // the title inside the card.
+    final centre = tester.getCenter(find.byKey(const ValueKey('car-f1'))).dx;
     expect(
-      tester.getTopLeft(find.text('WHITE')).dy,
-      closeTo(tester.getTopLeft(find.text('F1')).dy, 2),
+      centre,
+      closeTo(844 / 2, 3),
+    );
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('car-white'))).dx,
+      greaterThan(centre),
     );
   });
 

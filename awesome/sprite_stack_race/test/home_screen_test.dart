@@ -81,8 +81,14 @@ void main() {
 
     expect(find.byType(CarSelectScreen), findsOneWidget);
 
-    // The first car in the roster is the current one, so its button is first.
-    await tester.tap(find.text('ESCOLHER').first);
+    // The carousel starts on the current car (F1): its card is the one whose
+    // button is live — the neighbours are focused, not pressed.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('car-f1')),
+        matching: find.text('ESCOLHER'),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
