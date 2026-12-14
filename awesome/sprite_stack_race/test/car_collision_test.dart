@@ -6,19 +6,16 @@ import 'package:sprite_stack_race/race/car_collision.dart';
 
 /// A car-shaped body with none of the Bonfire/Flame machinery.
 class _Body implements BumpableBody {
-  _Body({
-    required this.position,
-    this.speed = 0,
-    this.heading = 0,
-    this.radius = 18,
-  });
+  _Body({required this.position, this.speed = 0});
 
   Vector2 position;
   double speed;
-  double heading;
+
+  /// Every test drives along +x; a turning body is not what is under test.
+  final double heading = 0;
 
   @override
-  final double radius;
+  final double radius = 18;
 
   @override
   Vector2 get center => position;
