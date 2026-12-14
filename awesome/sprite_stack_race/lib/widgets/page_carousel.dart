@@ -245,7 +245,7 @@ class _PageCarouselState extends State<PageCarousel>
           behavior: HitTestBehavior.opaque,
           onTap: focused ? null : () => _settle(index.toDouble()),
           child: IgnorePointer(
-            ignoring: focused,
+            ignoring: !focused,
             child: widget.itemBuilder(context, index, focused),
           ),
         ),

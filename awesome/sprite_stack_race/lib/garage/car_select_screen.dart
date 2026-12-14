@@ -263,37 +263,68 @@ class _CarCard extends StatelessWidget {
         const SizedBox(width: 14),
         Expanded(
           flex: 6,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: _name(size: 17)),
-                  if (isCurrent) _badge(),
+                  Row(
+                    children: [
+                      Expanded(child: _name(size: 17)),
+                      if (isCurrent) _badge(),
+                    ],
+                  ),
+                  Text(
+                    spec.team,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Colors.white54),
+                  ),
+                  const SizedBox(height: 6),
+                  _LiveryPicker(
+                    current: spec.livery,
+                    baseHue: spec.liveryHue,
+                    onChanged: onLivery,
+                    compact: true,
+                  ),
+                  const SizedBox(height: 6),
+                  // The stats take whatever height is left and shrink as a
+                  // block if the screen is very short, so the column can never
+                  // overflow its card. The name and the button stay readable.
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: constraints.maxWidth,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _StatBar(
+                              label: 'ACELERAÇÃO',
+                              value: spec.acceleration,
+                              compact: true,
+                            ),
+                            _StatBar(
+                              label: 'CURVAS',
+                              value: spec.cornering,
+                              compact: true,
+                            ),
+                            _StatBar(
+                              label: 'VELOCIDADE',
+                              value: spec.topSpeed,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  _pickButton(height: 42),
                 ],
-              ),
-              Text(
-                spec.team,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: Colors.white54),
-              ),
-              const SizedBox(height: 6),
-              _LiveryPicker(
-                current: spec.livery,
-                baseHue: spec.liveryHue,
-                onChanged: onLivery,
-                compact: true,
-              ),
-              const SizedBox(height: 8),
-              _StatBar(
-                  label: 'ACELERAÇÃO', value: spec.acceleration, compact: true),
-              _StatBar(label: 'CURVAS', value: spec.cornering, compact: true),
-              _StatBar(
-                  label: 'VELOCIDADE', value: spec.topSpeed, compact: true),
-              const Spacer(),
-              _pickButton(height: 42),
-            ],
+              );
+            },
           ),
         ),
       ],
