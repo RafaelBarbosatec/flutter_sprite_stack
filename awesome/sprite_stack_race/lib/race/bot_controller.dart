@@ -226,7 +226,10 @@ class BotController implements CarController {
   /// asked for corner speeds ~2x what the car's steering geometry allows, so
   /// the bots arrived too hot and ran wide.
   double _speedForRadius(double radiusPx) {
-    if (!radiusPx.isFinite) return spec.maxSpeed;
+    // A straight has no corner limit: let the straight-line cap decide. Returning
+    // `maxSpeed` here would also cap the rubber-band boost on the straights,
+    // which is the only place it is supposed to help.
+    if (!radiusPx.isFinite) return double.infinity;
 
     // Below 10 m the curvature estimate is noise; clamp instead of asking for
     // an impossibly slow corner.
