@@ -152,7 +152,7 @@ class BotController implements CarController {
     if (offset.abs() > 50) aim = math.min(aim, 240);
     if (offTrack) aim = math.min(aim, spec.maxGrassSpeed * 0.9);
 
-    _targetSpeed = aim * (1 + boost);
+    _targetSpeed = aim;
 
     // Proportional pedals. The car saturates at ±1, but a small difference
     // should be a small pedal, not a switch banging on and off every frame.
@@ -193,7 +193,10 @@ class BotController implements CarController {
   /// speed in time (`v² = v_corner² + 2·a·d`). The minimum wins, so the bot
   /// starts braking before the corner instead of at it.
   double _cornerSpeed(double s, double speedAbs) {
-    final cap = spec.maxSpeed * (0.72 + 0.28 * skill);
+    // Rubber-banding only raises the straight-line cap. It must never raise
+    // the corner limit: a bot nudged to catch up would arrive too hot, run
+    // wide, and the "catch up" would cost it more time than it won.
+    final cap = spec.maxSpeed * (0.72 + 0.28 * skill) * (1 + boost);
     final brake = _usableBrake;
 
     // Enough road to stop from the current speed, plus margin for the corner

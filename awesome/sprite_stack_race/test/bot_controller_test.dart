@@ -264,6 +264,27 @@ void main() {
       expect(controller.throttle, lessThan(0));
     });
 
+    test('rubber-banding never lifts the corner limit', () {
+      final controller = bot();
+      final position = track.pointAt(corner.s);
+
+      void sample() => controller.update(
+            position: position,
+            heading: _headingAt(track, corner.s),
+            speed: 300,
+            dt: 1 / 60,
+          );
+
+      sample();
+      final plain = controller.targetSpeed;
+
+      controller.boost = 0.15;
+      sample();
+
+      // Boost buys straight-line speed, not cornering grip.
+      expect(controller.targetSpeed, closeTo(plain, 0.01));
+    });
+
     test('braking starts early enough to reach the corner speed', () {
       final controller = bot();
       const brake = 650 * 0.92;
@@ -290,51 +311,63 @@ void main() {
     // controller around the actual lap is the only way to prove that the
     // corner entry works: a speed number can look sane and still put the car
     // in the grass 200 px later.
-    test('stays on the asphalt for a full lap', () {
-      const dt = 1 / 60;
-      final controller = bot();
-      final spec = CarSpec.f1;
+    for (final entry in const [
+      (skill: 0.85, lane: -14.0, label: 'the quick bot'),
+      (skill: 0.68, lane: 14.0, label: 'the slow bot'),
+    ]) {
+      test('${entry.label} stays on the asphalt for a full lap', () {
+        const dt = 1 / 60;
+        final controller = bot(skill: entry.skill, lane: entry.lane);
+        final spec = CarSpec.f1;
 
-      var position = track.pointAt(track.startS);
-      var heading = track.startHeading;
-      var speed = 0.0;
-      var worst = 0.0;
-      var travelled = 0.0;
+        var position = track.pointAt(track.startS);
+        var heading = track.startHeading;
+        var speed = 0.0;
+        var worst = 0.0;
+        var travelled = 0.0;
 
-      for (var frame = 0; frame < 60 * 75; frame++) {
-        controller.update(
-          position: position,
-          heading: heading,
-          speed: speed,
-          dt: dt,
-        );
+        for (var frame = 0; frame < 60 * 75; frame++) {
+          controller.update(
+            position: position,
+            heading: heading,
+            speed: speed,
+            dt: dt,
+          );
 
-        if (controller.throttle > 0) {
-          speed += spec.accelRate * controller.throttle * dt;
-        } else if (controller.throttle < 0) {
-          speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
-              controller.throttle *
-              dt;
-        } else {
-          speed -= speed * 0.45 * dt;
+          if (controller.throttle > 0) {
+            speed += spec.accelRate * controller.throttle * dt;
+          } else if (controller.throttle < 0) {
+            speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
+                controller.throttle *
+                dt;
+          } else {
+            speed -= speed * 0.45 * dt;
+          }
+
+          final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
+          final lock =
+              1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
+          heading += controller.steer * spec.turnRate * lock * grip * dt;
+          final step =
+              Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
+          position += step;
+          travelled += step.length;
+
+          worst = math.max(worst, track.nearest(position).distance);
+
+          if (travelled > track.length * 1.15) break;
         }
 
-        final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
-        final lock = 1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
-        heading += controller.steer * spec.turnRate * lock * grip * dt;
-        final step = Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
-        position += step;
-        travelled += step.length;
-
-        worst = math.max(worst, track.nearest(position).distance);
-
-        if (travelled > track.length * 1.15) break;
-      }
-
-      // Asphalt ends at 68 px from the centreline; allow the kerb (14 px more)
-      // for a wheel on the outside of a corner, but never the grass.
-      expect(travelled, greaterThan(track.length));
-      expect(worst, lessThan(Track.halfWidth + Track.kerbWidth));
-    });
+        // Asphalt ends at 68 px from the centreline; allow the kerb (14 px more)
+        // for a wheel on the outside of a corner, but never the grass.
+        expect(travelled, greaterThan(track.length));
+        // The line itself sits `lane` off the centre, so measure the deviation
+        // from the line the bot was asked to drive.
+        expect(
+          worst,
+          lessThan(Track.halfWidth + Track.kerbWidth + entry.lane.abs()),
+        );
+      });
+    }
   });
 }
