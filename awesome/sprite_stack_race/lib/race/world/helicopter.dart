@@ -4,7 +4,7 @@ import 'dart:ui';
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
-import 'track.dart';
+import '../track/track.dart';
 
 /// Where the helicopter is in its loop.
 enum HelicopterPhase { parked, takeoff, patrol, approach }

@@ -5,22 +5,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
-import 'bot_controller.dart';
-import 'f1_car.dart';
-import 'helicopter.dart';
+import 'car/bot_controller.dart';
+import 'car/f1_car.dart';
+import 'world/helicopter.dart';
 import 'race_entry.dart';
 import 'race_state.dart';
-import 'car_collision.dart';
-import 'car_spec.dart';
+import 'car/car_collision.dart';
+import '../garage/car_spec.dart';
 import 'difficulty.dart';
-import 'scenery.dart';
-import 'skid_marks.dart';
+import 'world/scenery.dart';
+import 'fx/skid_marks.dart';
 import 'start_lights.dart';
-import 'telemetry.dart';
+import 'hud/race_hud.dart';
 import 'touch_controls.dart';
-import 'track.dart';
-import 'track_ground.dart';
-import 'track_tileset.dart';
+import 'track/interlagos.dart';
+import 'track/track.dart';
+import 'track/track_ground.dart';
+import 'track/track_layout.dart';
+import 'track/track_tileset.dart';
 
 /// The race itself: a Bonfire game with the sprite-stacked car around
 /// Interlagos.
@@ -30,6 +32,7 @@ class RaceScreen extends StatefulWidget {
     this.car = CarSpec.f1,
     this.laps = 3,
     this.difficulty = kBotDifficulty,
+    this.layout = interlagos,
   });
 
   /// The car the player picked in the garage.
@@ -37,6 +40,10 @@ class RaceScreen extends StatefulWidget {
 
   /// How many laps the race is run over, picked on the home screen.
   final int laps;
+
+  /// The circuit to drive. Any [TrackLayout] works; nothing below knows the
+  /// name of this one.
+  final TrackLayout layout;
 
   /// How hard the opponents are to beat. Defaults to [kBotDifficulty], the one
   /// constant to change; pass a [BotDifficulty] here to expose levels in the
@@ -48,7 +55,7 @@ class RaceScreen extends StatefulWidget {
 }
 
 class _RaceScreenState extends State<RaceScreen> {
-  final Track _track = Track();
+  late final Track _track = Track(layout: widget.layout);
   late final RaceState _race = RaceState(
     maxSpeed: widget.car.maxSpeed,
     totalLaps: widget.laps,
@@ -106,7 +113,7 @@ class _RaceScreenState extends State<RaceScreen> {
     final game = _game ??= _buildGame();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF3F8A41),
+      backgroundColor: widget.layout.palette.backdrop,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -115,7 +122,7 @@ class _RaceScreenState extends State<RaceScreen> {
             Center(child: Text('Failed to load assets: $_error')),
           if (_error == null && !_ready)
             Container(
-              color: const Color(0xFF3F8A41),
+              color: widget.layout.palette.backdrop,
               child: const Center(child: CircularProgressIndicator()),
             ),
         ],
@@ -242,7 +249,7 @@ class _RaceScreenState extends State<RaceScreen> {
         // Assets are in: run the countdown, then drop the flag.
         _startLights.start();
       },
-      backgroundColor: const Color(0xFF3F8A41),
+      backgroundColor: widget.layout.palette.backdrop,
       overlayBuilderMap: {
         'topbar': (context, game) => Positioned(
               top: 0,
@@ -270,7 +277,6 @@ class _RaceScreenState extends State<RaceScreen> {
                           final show = !game.overlays.isActive('touch');
                           _input.reset();
                           game.overlays.setActive('touch', active: show);
-                          game.overlays.setActive('controls', active: !show);
                         },
                       ),
                     ],
@@ -278,10 +284,10 @@ class _RaceScreenState extends State<RaceScreen> {
                 ),
               ),
             ),
-        'hud': (context, game) => Positioned(
-              top: 0,
-              right: 0,
-              child: SafeArea(child: _Hud(race: _race)),
+        'hud': (context, game) => Positioned.fill(
+              child: IgnorePointer(
+                child: RaceHud(race: _race, showShortcutHint: !_isTouch),
+              ),
             ),
         'lights': (context, game) => Positioned.fill(
               child: IgnorePointer(
@@ -305,6 +311,7 @@ class _RaceScreenState extends State<RaceScreen> {
                         car: widget.car,
                         laps: widget.laps,
                         difficulty: widget.difficulty,
+                        layout: widget.layout,
                       ),
                     ),
                   );
@@ -315,295 +322,13 @@ class _RaceScreenState extends State<RaceScreen> {
         'touch': (context, game) => Positioned.fill(
               child: TouchControls(input: _input),
             ),
-        'controls': (context, game) => const Positioned(
-              left: 0,
-              right: 0,
-              bottom: 12,
-              child: IgnorePointer(child: _Controls()),
-            ),
       },
       initialActiveOverlays: [
         'topbar',
         'hud',
         'lights',
-        _isTouch ? 'touch' : 'controls',
+        if (_isTouch) 'touch',
       ],
-    );
-  }
-}
-
-class _Hud extends StatelessWidget {
-  const _Hud({required this.race});
-
-  final RaceState race;
-
-  static String _fmt(double? seconds) {
-    if (seconds == null) return '--:--.---';
-    final m = seconds ~/ 60;
-    final s = seconds - m * 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toStringAsFixed(3).padLeft(6, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const style = TextStyle(
-      color: Colors.white,
-      fontFeatures: [FontFeature.tabularFigures()],
-      fontSize: 14,
-    );
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: ListenableBuilder(
-            listenable: race,
-            builder: (context, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${race.speedKmh.round()} km/h',
-                  style: style.copyWith(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  race.lap == 0
-                      ? 'LAP -'
-                      : 'LAP ${math.min(race.lap, race.totalLaps)}'
-                          '/${race.totalLaps}',
-                  style: style,
-                ),
-                Text('TIME ${_fmt(race.started ? race.currentLap : null)}',
-                    style: style),
-                Text('LAST ${_fmt(race.lastLap)}', style: style),
-                Text('BEST ${_fmt(race.bestLap)}', style: style),
-                if (race.entries.length > 1) ...[
-                  const SizedBox(height: 8),
-                  for (final entry in race.standings)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${race.positionOf(entry)}',
-                            style: style.copyWith(
-                              fontSize: 12,
-                              color: Colors.white54,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: entry.color,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            entry.name,
-                            style: style.copyWith(
-                              fontSize: 12,
-                              color: entry.isPlayer
-                                  ? const Color(0xFFFFD54F)
-                                  : Colors.white70,
-                              fontWeight: entry.isPlayer
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-                const SizedBox(height: 8),
-                Container(
-                  width: 176,
-                  height: 1,
-                  color: Colors.white.withValues(alpha: 0.18),
-                ),
-                const SizedBox(height: 6),
-                _TelemetryPanel(telemetry: race.telemetry),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TelemetryPanel extends StatelessWidget {
-  const _TelemetryPanel({required this.telemetry});
-
-  final DriveTelemetry telemetry;
-
-  static const _label = TextStyle(
-    color: Colors.white60,
-    fontSize: 9,
-    letterSpacing: 1.2,
-    fontWeight: FontWeight.w600,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    // Amber right after a shift, fading back to white over half a second.
-    final flash = (telemetry.sinceShift / 0.5).clamp(0.0, 1.0);
-    final gearColor = Color.lerp(
-      const Color(0xFFFFC24B),
-      Colors.white,
-      flash,
-    )!;
-
-    return SizedBox(
-      width: 176,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Row(
-            children: [
-              Text('ACCEL', style: _label),
-              Spacer(),
-              Text('GEAR', style: _label),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Row(
-            children: [
-              Expanded(
-                child: RepaintBoundary(
-                  child: SizedBox(
-                    height: 42,
-                    child: CustomPaint(
-                      painter: _AccelPainter(telemetry: telemetry),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 28,
-                child: Text(
-                  telemetry.reverse ? 'R' : '${telemetry.gear}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: gearColor,
-                    fontSize: 26,
-                    height: 1,
-                    fontWeight: FontWeight.bold,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The acceleration trace and the gear-change marks.
-///
-/// Values above the zero line accelerate (green), below it brake (red); a thin
-/// amber tick marks every sample where the gearbox changed gear. The panel is
-/// rebuilt by the HUD at 10 Hz, so `shouldRepaint` can simply return true.
-class _AccelPainter extends CustomPainter {
-  _AccelPainter({required this.telemetry});
-
-  final DriveTelemetry telemetry;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    if (w <= 0 || h <= 0) return;
-
-    final zeroY = h * (1 - telemetry.fraction(0));
-    canvas.drawLine(
-      Offset(0, zeroY),
-      Offset(w, zeroY),
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.18)
-        ..strokeWidth = 1,
-    );
-
-    final values = telemetry.samples;
-    if (values.length >= 2) {
-      final path = Path();
-      for (var i = 0; i < values.length; i++) {
-        final x = i / (values.length - 1) * w;
-        final y = (1 - telemetry.fraction(values[i])) * h;
-        if (i == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
-
-      Paint stroke(Color color) => Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..strokeJoin = StrokeJoin.round
-        ..color = color;
-
-      final above = stroke(const Color(0xFF6BE38A));
-      final below = stroke(const Color(0xFFFF6B5E));
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(0, 0, w, zeroY));
-      canvas.drawPath(path, above);
-      canvas.restore();
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(0, zeroY, w, h));
-      canvas.drawPath(path, below);
-      canvas.restore();
-    }
-
-    final marks = telemetry.shiftMarks;
-    final tick = Paint()
-      ..color = const Color(0xFFFFC24B).withValues(alpha: 0.5)
-      ..strokeWidth = 1;
-    for (var i = 0; i < marks.length && i < values.length; i++) {
-      if (!marks[i]) continue;
-      final x = values.length <= 1 ? 0.0 : i / (values.length - 1) * w;
-      canvas.drawLine(Offset(x, 0), Offset(x, h), tick);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _AccelPainter oldDelegate) => true;
-}
-
-class _Controls extends StatelessWidget {
-  const _Controls();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Text(
-            'W/↑ accelerate · S/↓ brake & reverse · A D / ← → steer · '
-            'Space handbrake',
-            style: TextStyle(color: Colors.white, fontSize: 13),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -654,7 +379,7 @@ class _StartLights extends StatelessWidget {
           Text(
             'GO!',
             style: TextStyle(
-              color: const Color(0xFF7CFF9B),
+              color: widget.layout.palette.backdrop,
               fontSize: 32,
               fontWeight: FontWeight.w900,
               letterSpacing: 2,

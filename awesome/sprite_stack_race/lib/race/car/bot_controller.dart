@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:bonfire/bonfire.dart';
 
 import 'car_controller.dart';
-import 'car_spec.dart';
-import 'track.dart';
+import '../../garage/car_spec.dart';
+import '../track/track.dart';
 
 /// Drives a car around [track] with a Stanley controller: it looks at the
 /// nearest point of the centreline, corrects both the heading error and the

@@ -17,29 +17,67 @@ picked up by this project without publishing anything.
 
 ## What is in here
 
+The game is split by *what a file knows about*, not by file type. `race/track/`
+is the only place that knows a circuit is a spline; `race/car/` is the only
+place that knows cars have wheels; `garage/` owns what a car *is*.
+
 | Path | What it does |
 | --- | --- |
-| `lib/home/home_screen.dart` | Race-poster home: primary action, Interlagos card |
-| `lib/race/track.dart` | Interlagos centreline, barriers, kerbs, lap progress |
-| `lib/race/race_screen.dart` | Bonfire game: camera, HUD, overlays, input |
-| `lib/race/f1_car.dart` | Player component: physics, brake, skid emission |
-| `lib/race/track_ground.dart` | The whole circuit painted once into a `Picture` |
-| `lib/race/scenery.dart` | Trees, houses and the grandstand row on the start straight |
-| `lib/race/baked_stack_image.dart` | Sprite stacks rasterised into textures: one draw call per prop |
-| `lib/race/helicopter.dart` | Animated helicopter: pad, flight cycle, cached rotor frames |
-| `lib/race/telemetry.dart` | Acceleration trace and automatic gearbox for the HUD |
-| `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
-| `lib/race/car_controller.dart` | The three numbers a car asks its driver for: throttle, steering, handbrake |
-| `lib/race/bot_controller.dart` | Stanley opponent: corrects heading and lateral error against the centreline and brakes for the next corner |
-| `lib/race/difficulty.dart` | The easy/normal/hard presets and `kBotDifficulty`, the one knob for how hard the bots are |
-| `lib/race/race_entry.dart` | One car's laps and progress, and the ordering behind the timing board |
-| `lib/race/start_lights.dart` | The five-light gantry: counts down inside the game loop and starts the race |
-| `lib/race/car_collision.dart` | Car-to-car contact: separates the bodies and trades momentum |
+| `lib/home/home_screen.dart` | Race-poster home: primary action, the circuit card |
+| `lib/garage/car_spec.dart` | The roster, the three ratings and the physics derived from them |
+| `lib/garage/livery.dart` | Palette swap for the paint chips |
+| `lib/garage/car_select_screen.dart` | The garage: pick a car, pick a colour |
+| `lib/race/race_screen.dart` | Bonfire game: camera, grid, overlays, input |
+| `lib/race/race_state.dart` | Lap clock, standings and the finish rule |
+| `lib/race/race_entry.dart` | One car's laps and progress |
+| `lib/race/difficulty.dart` | The easy/normal/hard presets and `kBotDifficulty` |
+| `lib/race/start_lights.dart` | The five-light gantry, counted inside the game loop |
+| `lib/race/touch_controls.dart` | Steering pad and pedals for mobile |
+| `lib/race/car/f1_car.dart` | The car component: physics, brake, skid and smoke |
+| `lib/race/car/car_controller.dart` | The three numbers a car asks its driver for |
+| `lib/race/car/bot_controller.dart` | Stanley opponent with a braking-limited speed profile |
+| `lib/race/car/car_collision.dart` | Car-to-car contact: separates and trades momentum |
+| `lib/race/track/track_layout.dart` | `TrackLayout` + `TrackPalette`: a circuit as data |
+| `lib/race/track/interlagos.dart` | The Interlagos route and `kTracks` |
+| `lib/race/track/track.dart` | Centreline, barriers, kerbs and lap progress for a layout |
+| `lib/race/track/track_ground.dart` | The circuit painted once into a `Picture` |
+| `lib/race/track/track_tileset.dart` | The grass bed under the circuit |
+| `lib/race/hud/race_hud.dart` | Position/lap pill, standings and the speed + gear dash |
+| `lib/race/hud/telemetry.dart` | Acceleration trace and automatic gearbox |
+| `lib/race/world/scenery.dart` | Trees, houses and the grandstand row |
+| `lib/race/world/helicopter.dart` | Pad, flight cycle and cached rotor frames |
+| `lib/race/fx/skid_marks.dart` | Black tyre marks under braking, one draw call |
+| `lib/race/fx/smoke.dart` | Exhaust puffs |
+| `lib/race/render/cached_stack.dart` | Sprite stacks baked per yaw |
+| `lib/race/render/baked_stack_image.dart` | Stacks rasterised into textures: one draw per prop |
+| `lib/race/render/stack_prop.dart` | A stack placed in the world with a footprint |
+
+## Adding a circuit
+
+A track is data, not code. Create one file next to `interlagos.dart`:
+
+```dart
+const TrackLayout myTrack = TrackLayout(
+  id: 'my-track',
+  name: 'My Track',
+  officialName: 'Circuito de Teste',
+  country: 'Brasil',
+  countryCode: 'BR',
+  startIndex: 4,          // route vertex where the start line sits
+  route: [ (0, 0), (120, 0), /* ... metres, +y down */ ],
+  palette: TrackPalette(grassA: Color(0xFFD9C48A)), // optional
+);
+```
+
+then add it to `kTracks` in `interlagos.dart`. The home card (outline and the
+length/corners stats are computed from the route), the race screen, the ground
+painter, the grass, the barriers, the run-off, the bots and the HUD all read the
+layout — there is nothing else to wire.
 
 ## Cars
 
 The garage shows three stats per car; everything else is derived from them
-(`lib/race/car_spec.dart`). A 10 in a stat is exactly the hand-tuned value the
+(`lib/garage/car_spec.dart`). A 10 in a stat is exactly the hand-tuned value the
 single car used before the garage existed.
 
 | Car | Aceleração | Curvas | Velocidade | Slices |
@@ -53,7 +91,7 @@ Adding a car is one const in `CarSpec.roster` plus a horizontal slice strip
 
 ### Pintura
 
-The garage also picks a paint per car. `lib/race/livery.dart` recolours the
+The garage also picks a paint per car. `lib/garage/livery.dart` recolours the
 strip before it is baked: every pixel whose hue is inside a window around the
 car's own paint hue is rotated to the chosen hue, keeping its saturation and
 brightness — so highlights, shadows and panel lines survive, while white,
@@ -64,7 +102,7 @@ exact ARGB colour map, for art authored with marker colours.
 
 Two opponents join the race, built from the garage roster minus the player's
 car. They are ordinary `F1Car`s: same physics, same barriers, same off-track
-penalty — the only difference is that [car_controller.dart](lib/race/car_controller.dart)
+penalty — the only difference is that [car_controller.dart](lib/race/car/car_controller.dart)
 asks a `BotController` for throttle and steering instead of the keyboard.
 
 The bot is a Stanley controller on the centreline the track already stores:

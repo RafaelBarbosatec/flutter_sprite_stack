@@ -5,8 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/car_spec.dart';
-import 'package:sprite_stack_race/race/livery.dart';
+import 'package:sprite_stack_race/garage/car_spec.dart';
+import 'package:sprite_stack_race/garage/livery.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

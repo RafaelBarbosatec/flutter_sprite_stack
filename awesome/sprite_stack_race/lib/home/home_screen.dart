@@ -3,9 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
-import '../cars/car_select_screen.dart';
-import '../race/car_spec.dart';
+import '../garage/car_select_screen.dart';
+import '../garage/car_spec.dart';
 import '../race/race_screen.dart';
+import '../race/track/interlagos.dart';
+import '../race/track/track.dart';
+import '../race/track/track_layout.dart';
 
 /// Race poster of a home screen: title, the primary "race" action and a card
 /// with the Interlagos layout.
@@ -29,10 +32,18 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Laps picked for the next race.
   int _laps = 3;
 
+  /// The circuit on the card. With more than one in [kTracks] this becomes the
+  /// selection; everything below already reads it as data.
+  final TrackLayout _layout = kTracks.first;
+
+  /// Built once for the card's stats (length, corner count). The race builds
+  /// its own instance; this one never touches the game world.
+  late final Track _circuit = Track(layout: _layout);
+
   void _openRace(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => RaceScreen(car: _car, laps: _laps),
+        builder: (_) => RaceScreen(car: _car, laps: _laps, layout: _layout),
       ),
     );
   }
@@ -170,10 +181,11 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 18),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 430),
-            child: const Text(
-              'Pilote o carro empilhado em fatias por Interlagos. Freie forte, '
-              'use a grama para escapar largo e deixe marca preta no asfalto.',
-              style: TextStyle(
+            child: Text(
+              'Pilote o carro empilhado em fatias por ${_layout.name}. Freie '
+              'forte, use a grama para escapar largo e deixe marca preta no '
+              'asfalto.',
+              style: const TextStyle(
                 fontSize: 15,
                 height: 1.45,
                 color: Colors.white70,
@@ -251,6 +263,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Lap length with the comma the poster uses: `4,309`.
+  String get _km =>
+      (_circuit.lengthInMetres / 1000).toStringAsFixed(3).replaceAll('.', ',');
+
   Widget _circuitCard() {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -278,10 +294,10 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               const Icon(Icons.flag, size: 16, color: RaceColors.accent),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'INTERLAGOS',
-                  style: TextStyle(
+                  _layout.name.toUpperCase(),
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.8,
@@ -294,9 +310,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: RaceColors.accent.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Text(
-                  'BRASIL',
-                  style: TextStyle(
+                child: Text(
+                  _layout.country.toUpperCase(),
+                  style: const TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1,
@@ -307,23 +323,31 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Autódromo José Carlos Pace',
-            style: TextStyle(fontSize: 13, color: Colors.white54),
+          Text(
+            _layout.officialName,
+            style: const TextStyle(fontSize: 13, color: Colors.white54),
           ),
           const SizedBox(height: 14),
-          const AspectRatio(
+          AspectRatio(
             aspectRatio: 1.45,
-            child: CustomPaint(painter: _CircuitPainter()),
+            child: CustomPaint(
+                painter: _CircuitPainter(_layout.route, _layout.startIndex)),
           ),
           const SizedBox(height: 16),
-          const Row(
+          Row(
             children: [
-              Expanded(child: _Stat(value: '4,309', label: 'KM')),
-              _StatDivider(),
-              Expanded(child: _Stat(value: '15', label: 'CURVAS')),
-              _StatDivider(),
-              Expanded(child: _Stat(value: '34', label: 'M DE LARGURA')),
+              Expanded(child: _Stat(value: _km, label: 'KM')),
+              const _StatDivider(),
+              Expanded(
+                child: _Stat(value: '${_circuit.cornerCount}', label: 'CURVAS'),
+              ),
+              const _StatDivider(),
+              Expanded(
+                child: _Stat(
+                  value: '${(Track.trackWidth / Track.pxPerMetre).round()}',
+                  label: 'M DE LARGURA',
+                ),
+              ),
             ],
           ),
         ],
@@ -510,29 +534,48 @@ class _SpeedLinesPainter extends CustomPainter {
   bool shouldRepaint(covariant _SpeedLinesPainter oldDelegate) => false;
 }
 
-/// Stylised Interlagos outline, drawn from a hand-tuned bezier so the card does
-/// not depend on an image asset.
+/// The circuit outline, drawn from the layout's own route.
+///
+/// This used to be a hand-tuned bezier of Interlagos, which meant every new
+/// track needed a drawing. Scaling the real centreline instead gives every
+/// layout a correct card for free, and the card can never drift from the track
+/// the game actually drives.
 class _CircuitPainter extends CustomPainter {
-  const _CircuitPainter();
+  const _CircuitPainter(this.route, this.startIndex);
+
+  final List<(double, double)> route;
+  final int startIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = math.min(size.width, size.height) / 100;
-    canvas.save();
-    canvas.translate(
-      (size.width - 100 * scale) / 2,
-      (size.height - 100 * scale) / 2,
-    );
-    canvas.scale(scale);
+    if (route.length < 2 || size.isEmpty) return;
 
-    final path = Path()
-      ..moveTo(18, 60)
-      ..cubicTo(10, 44, 16, 24, 34, 20)
-      ..cubicTo(50, 16, 56, 30, 70, 28)
-      ..cubicTo(86, 26, 94, 38, 90, 52)
-      ..cubicTo(86, 66, 70, 64, 60, 72)
-      ..cubicTo(50, 80, 32, 86, 22, 76)
-      ..close();
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = -double.infinity;
+    var maxY = -double.infinity;
+    for (final (x, y) in route) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+
+    final spanX = math.max(maxX - minX, 1.0);
+    final spanY = math.max(maxY - minY, 1.0);
+    final scale = math.min(size.width / spanX, size.height / spanY) * 0.86;
+    final offsetX = (size.width - spanX * scale) / 2 - minX * scale;
+    final offsetY = (size.height - spanY * scale) / 2 - minY * scale;
+
+    Offset at((double, double) point) =>
+        Offset(offsetX + point.$1 * scale, offsetY + point.$2 * scale);
+
+    final path = Path()..moveTo(at(route.first).dx, at(route.first).dy);
+    for (final point in route.skip(1)) {
+      final o = at(point);
+      path.lineTo(o.dx, o.dy);
+    }
+    path.close();
 
     canvas.drawPath(
       path,
@@ -553,16 +596,15 @@ class _CircuitPainter extends CustomPainter {
 
     // Start/finish marker.
     canvas.drawCircle(
-      const Offset(18, 60),
+      at(route[startIndex.clamp(0, route.length - 1)]),
       2.6,
       Paint()..color = Colors.white,
     );
-
-    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _CircuitPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _CircuitPainter oldDelegate) =>
+      oldDelegate.route != route || oldDelegate.startIndex != startIndex;
 }
 
 /// Laps for the next race: short sprint, standard, or a longer run.

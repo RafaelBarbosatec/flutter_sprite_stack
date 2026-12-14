@@ -3,9 +3,9 @@ import 'dart:math' as math;
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
-import 'cached_stack.dart';
-import 'stack_prop.dart';
-import 'track.dart';
+import '../render/cached_stack.dart';
+import '../render/stack_prop.dart';
+import '../track/track.dart';
 
 /// Loads the shared tree/house/grandstand sprite stacks once in [onLoad], then
 /// scatters them around the circuit as [StackProp] components in [onMount]

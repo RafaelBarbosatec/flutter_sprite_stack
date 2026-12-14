@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/telemetry.dart';
+import 'package:sprite_stack_race/race/hud/telemetry.dart';
 
 void main() {
   DriveTelemetry make() => DriveTelemetry(maxSpeed: 480, sampleRate: 20);

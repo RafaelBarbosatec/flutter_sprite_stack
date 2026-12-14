@@ -1,0 +1,136 @@
+import 'package:flutter/painting.dart' show Color;
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:sprite_stack_race/race/track/interlagos.dart';
+import 'package:sprite_stack_race/race/track/track.dart';
+import 'package:sprite_stack_race/race/track/track_layout.dart';
+
+/// A plain rectangle: easy to reason about, and nothing like Interlagos.
+const TrackLayout _square = TrackLayout(
+  id: 'square',
+  name: 'Square',
+  officialName: 'Circuito de Teste',
+  country: 'Teste',
+  countryCode: 'TT',
+  startIndex: 0,
+  route: [
+    (0, 0),
+    (150, 0),
+    (300, 0),
+    (300, 150),
+    (300, 300),
+    (150, 300),
+    (0, 300),
+    (0, 150),
+  ],
+  palette: TrackPalette(grassA: Color(0xFFD9C48A)),
+);
+
+void main() {
+  group('TrackLayout', () {
+    test('ships at least one circuit', () {
+      expect(kTracks, isNotEmpty);
+      expect(kTracks.first.id, 'interlagos');
+    });
+
+    test('rejects a broken layout when a Track is built', () {
+      expect(
+        () => Track(
+          layout: const TrackLayout(
+            id: 'broken',
+            name: 'Broken',
+            officialName: 'Broken',
+            country: 'Nowhere',
+            countryCode: 'NW',
+            startIndex: 0,
+            route: [(0, 0), (10, 10)],
+          ),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => Track(
+          layout: const TrackLayout(
+            id: 'broken',
+            name: 'Broken',
+            officialName: 'Broken',
+            country: 'Nowhere',
+            countryCode: 'NW',
+            startIndex: 9,
+            route: [(0, 0), (10, 10), (20, 0)],
+          ),
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('a Track follows its layout', () {
+    test('builds any layout, not just the shipped circuit', () {
+      final track = Track(layout: _square);
+
+      // A 300 m square is 1200 m around; Chaikin rounds the four corners, so
+      // the driven lap is slightly shorter.
+      expect(track.lengthInMetres, inInclusiveRange(1050, 1200));
+      expect(track.cornerCount, 4);
+    });
+
+    test('the same geometry in, the same track out', () {
+      final a = Track(layout: _square);
+      final b = Track(layout: _square);
+
+      expect(a.lengthInMetres, closeTo(b.lengthInMetres, 1e-9));
+      expect(a.centreline.length, b.centreline.length);
+      expect(a.mapSize.x, b.mapSize.x);
+    });
+
+    test('a different layout produces a different circuit', () {
+      final square = Track(layout: _square);
+      final inter = Track(layout: interlagos);
+
+      expect(inter.lengthInMetres, greaterThan(square.lengthInMetres));
+      expect(inter.cornerCount, isNot(square.cornerCount));
+    });
+
+    test('the palette travels with the layout', () {
+      final track = Track(layout: _square);
+
+      expect(track.layout.palette.grassA, const Color(0xFFD9C48A));
+    });
+
+    test('the grass margin comes from the layout', () {
+      const tight = TrackLayout(
+        id: 'tight',
+        name: 'Tight',
+        officialName: 'Tight',
+        country: 'Teste',
+        countryCode: 'TT',
+        startIndex: 0,
+        route: _square.route,
+        pad: 10,
+      );
+      const roomy = TrackLayout(
+        id: 'roomy',
+        name: 'Roomy',
+        officialName: 'Roomy',
+        country: 'Teste',
+        countryCode: 'TT',
+        startIndex: 0,
+        route: _square.route,
+        pad: 100,
+      );
+
+      expect(
+        Track(layout: roomy).worldWidth,
+        greaterThan(Track(layout: tight).worldWidth),
+      );
+    });
+
+    test('Interlagos keeps the numbers the card advertises', () {
+      final track = Track(layout: interlagos);
+
+      expect(track.lengthInMetres / 1000, closeTo(4.309, 0.05));
+      expect(track.cornerCount, inInclusiveRange(10, 20));
+    });
+  });
+}

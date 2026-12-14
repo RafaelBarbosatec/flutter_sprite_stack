@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/scenery.dart';
-import 'package:sprite_stack_race/race/track.dart';
+import 'package:sprite_stack_race/race/world/scenery.dart';
+import 'package:sprite_stack_race/race/track/track.dart';
 
 void main() {
   final track = Track();

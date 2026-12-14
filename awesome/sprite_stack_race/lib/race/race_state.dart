@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'race_entry.dart';
-import 'telemetry.dart';
+import 'hud/telemetry.dart';
 
 /// Shared state between the game world and the Flutter HUD.
 class RaceState extends ChangeNotifier {
