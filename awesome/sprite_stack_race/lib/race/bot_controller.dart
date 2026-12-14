@@ -30,7 +30,11 @@ class BotController implements CarController {
     required this.spec,
     this.skill = 0.8,
     this.lane = 0,
-  }) : assert(skill >= 0 && skill <= 1, 'skill lives in 0..1');
+    this.pace = 1,
+    this.rubberBand = 1,
+  })  : assert(skill >= 0 && skill <= 1, 'skill lives in 0..1'),
+        assert(pace > 0 && pace <= 1, 'pace is a fraction of the car limit'),
+        assert(rubberBand >= 0, 'a negative rubber band would slow the pack');
 
   final Track track;
 
@@ -45,6 +49,16 @@ class BotController implements CarController {
   /// different one or they will drive in single file. Positive is the right
   /// side of the track.
   final double lane;
+
+  /// Fraction of the car's real pace this bot is allowed to use. `1` drives at
+  /// the limit; `0.9` laps ~10% slower. This is the knob difficulty levels use
+  /// to separate a backmarker from an alien — [skill] changes how tidy the
+  /// driving is, [pace] changes how fast it is.
+  final double pace;
+
+  /// Multiplier on the rubber band the race applies to [boost]. `0` means no
+  /// catch-up at all, `1` the standard window.
+  final double rubberBand;
 
   /// Extra fraction of top speed, used for rubber-banding. The race nudges it
   /// so a bot that fell behind can catch up and one that ran away does not
@@ -196,7 +210,7 @@ class BotController implements CarController {
     // Rubber-banding only raises the straight-line cap. It must never raise
     // the corner limit: a bot nudged to catch up would arrive too hot, run
     // wide, and the "catch up" would cost it more time than it won.
-    final cap = spec.maxSpeed * (0.72 + 0.28 * skill) * (1 + boost);
+    final cap = spec.maxSpeed * (0.72 + 0.28 * skill) * (1 + boost) * pace;
     final brake = _usableBrake;
 
     // Enough road to stop from the current speed, plus margin for the corner
@@ -235,7 +249,8 @@ class BotController implements CarController {
     // an impossibly slow corner.
     final r = radiusPx.clamp(4 * Track.pxPerMetre, 1e6).toDouble();
     final k = spec.turnRate * _lockUse;
-    return k * r / (1 + k * r * CarSpec.speedLockLoss / spec.maxSpeed);
+    final limit = k * r / (1 + k * r * CarSpec.speedLockLoss / spec.maxSpeed);
+    return limit * pace;
   }
 
   /// Radius of curvature at arc length [s], in world pixels.

@@ -31,6 +31,7 @@ picked up by this project without publishing anything.
 | `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
 | `lib/race/car_controller.dart` | The three numbers a car asks its driver for: throttle, steering, handbrake |
 | `lib/race/bot_controller.dart` | Stanley opponent: corrects heading and lateral error against the centreline and brakes for the next corner |
+| `lib/race/difficulty.dart` | The easy/normal/hard presets and `kBotDifficulty`, the one knob for how hard the bots are |
 | `lib/race/race_entry.dart` | One car's laps and progress, and the ordering behind the timing board |
 | `lib/race/start_lights.dart` | The five-light gantry: counts down inside the game loop and starts the race |
 | `lib/race/car_collision.dart` | Car-to-car contact: separates the bodies and trades momentum |
@@ -113,6 +114,35 @@ line does not count as a lap.
 The whole app is landscape-only on mobile (`SystemChrome.setPreferredOrientations`
 in `main.dart`), and the home and garage layouts switch to compact/two-column
 variants on landscape phones.
+
+## Dificuldade dos bots
+
+`lib/race/difficulty.dart` has one enum with the whole opponent setup, and one
+constant that picks the level:
+
+```dart
+// lib/race/difficulty.dart
+const BotDifficulty kBotDifficulty = BotDifficulty.normal;
+```
+
+| preset | quickSkill | slowSkill | pace | rubberBand |
+| --- | --- | --- | --- | --- |
+| `relaxed` (Fácil) | 0.60 | 0.45 | 0.90 | 0.5 |
+| `normal` (Normal) | **0.85** | **0.68** | **1.0** | **1.0** |
+| `hard` (Difícil) | 0.95 | 0.82 | 1.0 | 1.0 |
+
+`normal` is the tuning the race shipped with — the values in bold are exactly
+the hard-coded ones it used before. `skill` changes how tidy and how late the
+bot brakes; `pace` scales the whole corner-speed profile (it can never go above
+1, because a car cannot out-brake its own tyres); `rubberBand` scales the
+catch-up window, so an easy opponent will not hunt you down.
+
+To add a level, add one enum entry. To let the player choose, pass the value
+through — the plumbing already exists:
+
+```dart
+RaceScreen(car: car, laps: laps, difficulty: BotDifficulty.hard)
+```
 
 ## Contato entre carros
 

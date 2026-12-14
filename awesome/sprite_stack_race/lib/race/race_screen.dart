@@ -12,6 +12,7 @@ import 'race_entry.dart';
 import 'race_state.dart';
 import 'car_collision.dart';
 import 'car_spec.dart';
+import 'difficulty.dart';
 import 'scenery.dart';
 import 'skid_marks.dart';
 import 'start_lights.dart';
@@ -24,13 +25,23 @@ import 'track_tileset.dart';
 /// The race itself: a Bonfire game with the sprite-stacked car around
 /// Interlagos.
 class RaceScreen extends StatefulWidget {
-  const RaceScreen({super.key, this.car = CarSpec.f1, this.laps = 3});
+  const RaceScreen({
+    super.key,
+    this.car = CarSpec.f1,
+    this.laps = 3,
+    this.difficulty = kBotDifficulty,
+  });
 
   /// The car the player picked in the garage.
   final CarSpec car;
 
   /// How many laps the race is run over, picked on the home screen.
   final int laps;
+
+  /// How hard the opponents are to beat. Defaults to [kBotDifficulty], the one
+  /// constant to change; pass a [BotDifficulty] here to expose levels in the
+  /// UI later without touching the race code.
+  final BotDifficulty difficulty;
 
   @override
   State<RaceScreen> createState() => _RaceScreenState();
@@ -152,6 +163,7 @@ class _RaceScreenState extends State<RaceScreen> {
 
     // Two opponents, taken from the garage roster minus the player's car. One
     // is quicker and holds the inside line, the other is a rolling chicane.
+    final difficulty = widget.difficulty;
     final opponents = CarSpec.roster
         .where((spec) => spec.id != widget.car.id)
         .take(2)
@@ -168,8 +180,10 @@ class _RaceScreenState extends State<RaceScreen> {
         controller: BotController(
           track: _track,
           spec: spec,
-          skill: i == 0 ? 0.85 : 0.68,
+          skill: i == 0 ? difficulty.quickSkill : difficulty.slowSkill,
           lane: i == 0 ? -14 : 14,
+          pace: difficulty.pace,
+          rubberBand: difficulty.rubberBand,
         ),
         isPlayer: false,
         holdOnGrid: true,
@@ -287,8 +301,11 @@ class _RaceScreenState extends State<RaceScreen> {
                 onAgain: () {
                   Navigator.of(context).pushReplacement(
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          RaceScreen(car: widget.car, laps: widget.laps),
+                      builder: (_) => RaceScreen(
+                        car: widget.car,
+                        laps: widget.laps,
+                        difficulty: widget.difficulty,
+                      ),
                     ),
                   );
                 },

@@ -4,6 +4,7 @@ import 'package:bonfire/bonfire.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/bot_controller.dart';
 import 'package:sprite_stack_race/race/car_spec.dart';
+import 'package:sprite_stack_race/race/difficulty.dart';
 import 'package:sprite_stack_race/race/track.dart';
 
 /// Arc length of the straightest or tightest sample of the lap.
@@ -26,16 +27,74 @@ double _headingAt(Track track, double s) {
   return math.atan2(tangent.y, tangent.x);
 }
 
+/// Drives [controller] around one lap with a copy of F1Car's longitudinal and
+/// steering integration, and reports the worst excursion from the centreline.
+///
+/// Driving the controller around the real lap is the only way to prove the
+/// corner entry works: a speed number can look sane and still put the car in
+/// the grass 200 px later.
+({double worst, double travelled}) _driveLap(
+  Track track,
+  BotController controller,
+) {
+  const dt = 1 / 60;
+  const spec = CarSpec.f1;
+
+  var position = track.pointAt(track.startS);
+  var heading = track.startHeading;
+  var speed = 0.0;
+  var worst = 0.0;
+  var travelled = 0.0;
+
+  for (var frame = 0; frame < 60 * 90; frame++) {
+    controller.update(
+      position: position,
+      heading: heading,
+      speed: speed,
+      dt: dt,
+    );
+
+    if (controller.throttle > 0) {
+      speed += spec.accelRate * controller.throttle * dt;
+    } else if (controller.throttle < 0) {
+      speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
+          controller.throttle *
+          dt;
+    } else {
+      speed -= speed * 0.45 * dt;
+    }
+
+    final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
+    final lock = 1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
+    heading += controller.steer * spec.turnRate * lock * grip * dt;
+    final step = Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
+    position += step;
+    travelled += step.length;
+
+    worst = math.max(worst, track.nearest(position).distance);
+
+    if (travelled > track.length * 1.15) break;
+  }
+
+  return (worst: worst, travelled: travelled);
+}
+
 void main() {
   final track = Track();
   final straight = _extreme(track, tightest: false);
   final corner = _extreme(track, tightest: true);
 
-  BotController bot({double skill = 0.85, double lane = 0}) => BotController(
+  BotController bot({
+    double skill = 0.85,
+    double lane = 0,
+    double pace = 1,
+  }) =>
+      BotController(
         track: track,
         spec: CarSpec.f1,
         skill: skill,
         lane: lane,
+        pace: pace,
       );
 
   /// Holds the pose fixed while the steering rate limit settles.
@@ -307,66 +366,39 @@ void main() {
   });
 
   group('closed loop', () {
-    // A copy of F1Car's longitudinal + steering integration. Driving the
-    // controller around the actual lap is the only way to prove that the
-    // corner entry works: a speed number can look sane and still put the car
-    // in the grass 200 px later.
+    // Asphalt ends at 68 px from the centreline; allow the kerb (14 px more)
+    // for a wheel on the outside of a corner, but never the grass.
     for (final entry in const [
       (skill: 0.85, lane: -14.0, label: 'the quick bot'),
       (skill: 0.68, lane: 14.0, label: 'the slow bot'),
     ]) {
       test('${entry.label} stays on the asphalt for a full lap', () {
-        const dt = 1 / 60;
-        final controller = bot(skill: entry.skill, lane: entry.lane);
-        final spec = CarSpec.f1;
+        final lap = _driveLap(
+          track,
+          bot(skill: entry.skill, lane: entry.lane),
+        );
 
-        var position = track.pointAt(track.startS);
-        var heading = track.startHeading;
-        var speed = 0.0;
-        var worst = 0.0;
-        var travelled = 0.0;
-
-        for (var frame = 0; frame < 60 * 75; frame++) {
-          controller.update(
-            position: position,
-            heading: heading,
-            speed: speed,
-            dt: dt,
-          );
-
-          if (controller.throttle > 0) {
-            speed += spec.accelRate * controller.throttle * dt;
-          } else if (controller.throttle < 0) {
-            speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
-                controller.throttle *
-                dt;
-          } else {
-            speed -= speed * 0.45 * dt;
-          }
-
-          final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
-          final lock =
-              1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
-          heading += controller.steer * spec.turnRate * lock * grip * dt;
-          final step =
-              Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
-          position += step;
-          travelled += step.length;
-
-          worst = math.max(worst, track.nearest(position).distance);
-
-          if (travelled > track.length * 1.15) break;
-        }
-
-        // Asphalt ends at 68 px from the centreline; allow the kerb (14 px more)
-        // for a wheel on the outside of a corner, but never the grass.
-        expect(travelled, greaterThan(track.length));
-        // The line itself sits `lane` off the centre, so measure the deviation
-        // from the line the bot was asked to drive.
+        expect(lap.travelled, greaterThan(track.length));
+        // The line itself sits `lane` off the centre, so measure against the
+        // line the bot was asked to drive.
         expect(
-          worst,
+          lap.worst,
           lessThan(Track.halfWidth + Track.kerbWidth + entry.lane.abs()),
         );
+      });
+    }
+
+    for (final difficulty in BotDifficulty.values) {
+      test('a ${difficulty.label} bot stays on the asphalt', () {
+        // The hardest preset leans on the tyres more than normal, and the
+        // easiest still has to drive the same circuit: both must hold the road.
+        final lap = _driveLap(
+          track,
+          bot(skill: difficulty.quickSkill, pace: difficulty.pace),
+        );
+
+        expect(lap.travelled, greaterThan(track.length));
+        expect(lap.worst, lessThan(Track.halfWidth + Track.kerbWidth));
       });
     }
   });

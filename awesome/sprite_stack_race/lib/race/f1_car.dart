@@ -358,10 +358,13 @@ class F1Car extends Player with WithCollision implements BumpableBody {
       final player = race.playerEntry;
       if (player != null) {
         // A bot that is behind gets a little more top speed, one that is far
-        // ahead a little less, so the pack stays together.
-        controller.boost = ((player.raceDistance - entry.raceDistance) / 8000)
-            .clamp(-0.12, 0.15)
-            .toDouble();
+        // ahead a little less, so the pack stays together. Difficulty scales
+        // the pull: an easy opponent is not allowed to hunt you down.
+        controller.boost =
+            (((player.raceDistance - entry.raceDistance) / 8000) *
+                    controller.rubberBand)
+                .clamp(-0.12, 0.15)
+                .toDouble();
       }
     }
     controller.update(
