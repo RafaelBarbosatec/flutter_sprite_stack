@@ -17,16 +17,17 @@ RaceState _race() {
   return race;
 }
 
-Future<void> _pump(WidgetTester tester, Widget hud) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Widget hud, {
+  double width = 800,
+  double height = 360,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
         backgroundColor: Colors.black,
-        body: SizedBox(
-          width: 800,
-          height: 360,
-          child: hud,
-        ),
+        body: SizedBox(width: width, height: height, child: hud),
       ),
     ),
   );
@@ -67,6 +68,20 @@ void main() {
 
     await _pump(tester, RaceHud(race: _race(), showShortcutHint: false));
     expect(find.textContaining('handbrake'), findsNothing);
+  });
+
+  testWidgets('fits a 568 px landscape phone without an overflow',
+      (tester) async {
+    await _pump(
+      tester,
+      RaceHud(race: _race(), showShortcutHint: false),
+      width: 568,
+      height: 320,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('KM/H'), findsOneWidget);
+    expect(find.text('LAP 1/3'), findsOneWidget);
   });
 
   testWidgets('anchors to the corners, away from the middle', (tester) async {

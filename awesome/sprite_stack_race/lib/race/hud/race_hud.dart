@@ -35,6 +35,11 @@ class RaceHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A 568 px landscape phone (the smallest thing still in use) leaves ~190 px
+    // between the steering pad and the pedals. The dash shrinks to fit instead
+    // of sliding under a thumb.
+    final compact = MediaQuery.sizeOf(context).width < 700;
+
     return Stack(
       children: [
         Align(
@@ -64,7 +69,7 @@ class RaceHud extends StatelessWidget {
             top: false,
             child: Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _Dash(race: race),
+              child: _Dash(race: race, compact: compact),
             ),
           ),
         ),
@@ -306,9 +311,12 @@ class _Standings extends StatelessWidget {
 
 /// Speed, gear and the acceleration trace, in one short strip.
 class _Dash extends StatelessWidget {
-  const _Dash({required this.race});
+  const _Dash({required this.race, this.compact = false});
 
   final RaceState race;
+
+  /// Smaller speed, trace and paddings on a narrow screen.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +332,10 @@ class _Dash extends StatelessWidget {
         )!;
 
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 12,
+            vertical: compact ? 4 : 5,
+          ),
           decoration: _panel(alpha: 0.40),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -336,7 +347,7 @@ class _Dash extends StatelessWidget {
                   Text(
                     '${race.speedKmh.round()}',
                     style: _tabular.copyWith(
-                      fontSize: 24,
+                      fontSize: compact ? 20 : 24,
                       height: 1,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
@@ -355,27 +366,27 @@ class _Dash extends StatelessWidget {
               ),
               Container(
                 width: 1,
-                height: 32,
-                margin: const EdgeInsets.symmetric(horizontal: 10),
+                height: compact ? 26 : 32,
+                margin: EdgeInsets.symmetric(horizontal: compact ? 7 : 10),
                 color: Colors.white.withValues(alpha: 0.14),
               ),
               SizedBox(
-                width: 66,
-                height: 26,
+                width: compact ? 44 : 66,
+                height: compact ? 22 : 26,
                 child: RepaintBoundary(
                   child:
                       CustomPaint(painter: _AccelPainter(telemetry: telemetry)),
                 ),
               ),
-              const SizedBox(width: 10),
+              SizedBox(width: compact ? 8 : 10),
               SizedBox(
-                width: 20,
+                width: compact ? 18 : 20,
                 child: Text(
                   telemetry.reverse ? 'R' : '${telemetry.gear}',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: gearColor,
-                    fontSize: 22,
+                    fontSize: compact ? 18 : 22,
                     height: 1,
                     fontWeight: FontWeight.w900,
                     fontFeatures: const [FontFeature.tabularFigures()],
