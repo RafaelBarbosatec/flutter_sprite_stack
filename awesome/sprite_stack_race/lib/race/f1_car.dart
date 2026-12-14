@@ -4,9 +4,13 @@ import 'package:bonfire/bonfire.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'bot_controller.dart';
+import 'car_collision.dart';
 import 'cached_stack.dart';
+import 'car_controller.dart';
 import 'car_spec.dart';
 import 'livery.dart';
+import 'race_entry.dart';
 import 'race_state.dart';
 import 'skid_marks.dart';
 import 'smoke.dart';
@@ -16,13 +20,17 @@ import 'track.dart';
 /// Player-controlled Formula 1 car drawn with a sprite stack.
 ///
 /// The stack art faces *down* at yaw 0, so `yaw = heading - pi / 2`.
-class F1Car extends Player with WithCollision {
+class F1Car extends Player with WithCollision implements BumpableBody {
   F1Car({
     required Vector2 center,
     required this.spec,
     required this.track,
     required this.race,
-    required this.touch,
+    this.touch,
+    this.controller,
+    this.isPlayer = true,
+    this.holdOnGrid = false,
+    this.buckets = 90,
     this.skids,
     this.onError,
     double heading = 0,
@@ -33,6 +41,12 @@ class F1Car extends Player with WithCollision {
           speed: 0,
         ) {
     setupMovementByJoystick(enabled: false);
+    entry = RaceEntry(
+      name: spec.name,
+      isPlayer: isPlayer,
+      lapLength: track.length,
+    );
+    race.addEntry(entry);
   }
 
   /// Collision box and everything the car's looks and physics come from.
@@ -42,8 +56,27 @@ class F1Car extends Player with WithCollision {
   final Track track;
   final RaceState race;
 
-  /// On-screen controls (steering buttons and pedals).
-  final DriveInput touch;
+  /// On-screen controls (steering buttons and pedals). `null` for a bot.
+  final DriveInput? touch;
+
+  /// Who decides throttle and steering. `null` means the keyboard and [touch]
+  /// drive this car; a [BotController] makes it an opponent.
+  final CarController? controller;
+
+  /// Whether this is the car the player drives: only it feeds the HUD
+  /// telemetry and counts laps for [RaceState.lap].
+  final bool isPlayer;
+
+  /// Keeps the car on the grid until [RaceState.started]. The race screen
+  /// turns this on for every car and starts the race when the lights go out.
+  final bool holdOnGrid;
+
+  /// Turntable buckets baked for the sprite. Bots have no reason to pay for
+  /// 90 of them, so the race screen passes a smaller number.
+  final int buckets;
+
+  /// This car's line on the timing board.
+  late final RaceEntry entry;
 
   /// Marks left on the asphalt while braking.
   final SkidMarks? skids;
@@ -71,6 +104,10 @@ class F1Car extends Player with WithCollision {
   /// Lap progress (pixels from the start/finish line) on the previous frame.
   double? _progress;
 
+  /// Whether this car has already crossed the line. Cars on the grid behind
+  /// the line cross it once without completing a lap.
+  bool _crossedStart = true;
+
   @override
   Future<void> onLoad() async {
     try {
@@ -97,7 +134,7 @@ class F1Car extends Player with WithCollision {
       }
       _stack = stack;
 
-      final visual = CachedStack(stack, scale: spec.scale, buckets: 90);
+      final visual = CachedStack(stack, scale: spec.scale, buckets: buckets);
       // Bake to a texture at load: the player car is drawn every frame, and a
       // picture would replay its colour-grouped points each time.
       await visual.bake();
@@ -110,10 +147,38 @@ class F1Car extends Player with WithCollision {
 
   @override
   void onMount() {
-    add(CircleHitbox(radius: _bodySize / 2, position: Vector2.zero()));
-    // Hitting a barrier scrubs speed.
-    collision.onMovementBlockedListener((other, data) => _speed *= 0.6);
+    // No Bonfire hitbox on purpose: a blocking hitbox stops both cars dead
+    // when they touch. Car-to-car contact is resolved by [CarCollisions],
+    // which separates the bodies and trades momentum. Barriers are analytic
+    // (`track.constrain`) and the scenery trunks sit outside them.
     super.onMount();
+  }
+
+  // --- BumpableBody ------------------------------------------------------
+
+  @override
+  double get radius => _bodySize / 2;
+
+  @override
+  Vector2 get velocity {
+    final direction = Vector2(math.cos(_heading), math.sin(_heading));
+    return direction * _speed;
+  }
+
+  @override
+  void bump(Vector2 impulse) {
+    final direction = Vector2(math.cos(_heading), math.sin(_heading));
+    _speed = (_speed + impulse.dot(direction))
+        .clamp(-spec.maxReverse, spec.maxSpeed)
+        .toDouble();
+  }
+
+  @override
+  void separateBy(Vector2 offset) {
+    position += offset;
+    // A push must not shove a car through the barrier.
+    final fixed = track.constrain(center, _bodySize / 2);
+    if (fixed != null) position = fixed - Vector2.all(_bodySize / 2);
   }
 
   @override
@@ -181,49 +246,59 @@ class F1Car extends Player with WithCollision {
   void _drive(double dt) {
     var throttle = 0.0;
     var steer = 0.0;
+    var handbrake = _handbrake;
 
-    switch (_keyDirectional) {
-      case JoystickMoveDirectional.MOVE_UP:
-        throttle += 1;
-        break;
-      case JoystickMoveDirectional.MOVE_UP_LEFT:
-        throttle += 1;
-        steer -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_UP_RIGHT:
-        throttle += 1;
-        steer += 1;
-        break;
-      case JoystickMoveDirectional.MOVE_DOWN:
-        throttle -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_DOWN_LEFT:
-        throttle -= 1;
-        steer -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_DOWN_RIGHT:
-        throttle -= 1;
-        steer += 1;
-        break;
-      case JoystickMoveDirectional.MOVE_LEFT:
-        steer -= 1;
-        break;
-      case JoystickMoveDirectional.MOVE_RIGHT:
-        steer += 1;
-        break;
-      case JoystickMoveDirectional.IDLE:
-        break;
+    final controller = this.controller;
+    if (race.finished || (holdOnGrid && !race.started)) {
+      // Held on the grid until the lights, parked once the race is over.
+      handbrake = true;
+    } else if (controller != null) {
+      _driveWith(controller, dt);
+      throttle = controller.throttle;
+      steer = controller.steer;
+      handbrake = controller.handbrake;
+    } else {
+      switch (_keyDirectional) {
+        case JoystickMoveDirectional.MOVE_UP:
+          throttle += 1;
+          break;
+        case JoystickMoveDirectional.MOVE_UP_LEFT:
+          throttle += 1;
+          steer -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_UP_RIGHT:
+          throttle += 1;
+          steer += 1;
+          break;
+        case JoystickMoveDirectional.MOVE_DOWN:
+          throttle -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_DOWN_LEFT:
+          throttle -= 1;
+          steer -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_DOWN_RIGHT:
+          throttle -= 1;
+          steer += 1;
+          break;
+        case JoystickMoveDirectional.MOVE_LEFT:
+          steer -= 1;
+          break;
+        case JoystickMoveDirectional.MOVE_RIGHT:
+          steer += 1;
+          break;
+        case JoystickMoveDirectional.IDLE:
+          break;
+      }
+
+      // On-screen controls add to the keyboard input.
+      if (touch?.gas ?? false) throttle += 1;
+      if (touch?.brake ?? false) throttle -= 1;
+      if (touch?.left ?? false) steer -= 1;
+      if (touch?.right ?? false) steer += 1;
+      throttle = throttle.clamp(-1.0, 1.0);
+      steer = steer.clamp(-1.0, 1.0);
     }
-
-    final handbrake = _handbrake;
-
-    // On-screen controls add to the keyboard input.
-    if (touch.gas) throttle += 1;
-    if (touch.brake) throttle -= 1;
-    if (touch.left) steer -= 1;
-    if (touch.right) steer += 1;
-    throttle = throttle.clamp(-1.0, 1.0);
-    steer = steer.clamp(-1.0, 1.0);
 
     // Braking hard enough to leave a mark (the handbrake always does).
     _braking = (throttle < 0 && _speed > 20) || handbrake;
@@ -233,9 +308,13 @@ class F1Car extends Player with WithCollision {
     final topSpeed = offTrack ? spec.maxGrassSpeed : spec.maxSpeed;
 
     if (throttle > 0) {
-      _speed += spec.accelRate * dt * (_speed < 0 ? 3 : 1);
+      // Pedals are analogue: the bot trims the throttle near its target speed
+      // instead of switching between nothing and full power. The keyboard and
+      // the touch buttons still send ±1, so a human feels no difference.
+      _speed += spec.accelRate * throttle * dt * (_speed < 0 ? 3 : 1);
     } else if (throttle < 0) {
-      _speed -= (_speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) * dt;
+      final rate = _speed > 5 ? spec.brakeRate : spec.accelRate * 0.6;
+      _speed += rate * throttle * dt;
     } else {
       // Coasting drag.
       _speed -= _speed * (offTrack ? 2.5 : 0.45) * dt;
@@ -249,8 +328,9 @@ class F1Car extends Player with WithCollision {
     _speed = _speed.clamp(-spec.maxReverse, spec.maxSpeed);
 
     final grip = (_speed / 140).clamp(-1.0, 1.0);
-    // Less steering lock at high speed.
-    final lock = 1 - 0.55 * (_speed.abs() / spec.maxSpeed);
+    // Less steering lock at high speed. [BotController] derives its corner
+    // speeds from this very constant.
+    final lock = 1 - CarSpec.speedLockLoss * (_speed.abs() / spec.maxSpeed);
     _heading += steer * spec.turnRate * lock * grip * dt;
 
     if (_speed.abs() < 1) {
@@ -270,6 +350,29 @@ class F1Car extends Player with WithCollision {
         _speed *= 0.6;
       }
     }
+  }
+
+  /// Asks [controller] for this frame's pedals, applying rubber-banding first.
+  void _driveWith(CarController controller, double dt) {
+    if (controller is BotController) {
+      final player = race.playerEntry;
+      if (player != null) {
+        // A bot that is behind gets a little more top speed, one that is far
+        // ahead a little less, so the pack stays together. Difficulty scales
+        // the pull: an easy opponent is not allowed to hunt you down.
+        controller.boost =
+            (((player.raceDistance - entry.raceDistance) / 8000) *
+                    controller.rubberBand)
+                .clamp(-0.12, 0.15)
+                .toDouble();
+      }
+    }
+    controller.update(
+      position: center,
+      heading: _heading,
+      speed: _speed,
+      dt: dt,
+    );
   }
 
   /// Leaves two black strips behind the rear wheels while the brake is on.
@@ -304,28 +407,72 @@ class F1Car extends Player with WithCollision {
   }
 
   void _trackRace(double dt) {
-    race.tick(
-      dt,
-      _speed.abs() / Track.pxPerMetre * 3.6,
-      signedSpeedPx: _speed,
-    );
-    if (!race.started && _speed.abs() > 10) {
-      // Timer starts on the first throttle press.
-      race.startRace();
+    if (isPlayer) {
+      race.tick(
+        dt,
+        _speed.abs() / Track.pxPerMetre * 3.6,
+        signedSpeedPx: _speed,
+      );
+      if (!race.started && _speed.abs() > 10) {
+        // Timer starts on the first throttle press.
+        race.startRace();
+      }
     }
 
     final progress = track.progressAt(center);
+    final lap = track.length;
     final previous = _progress;
     _progress = progress;
-    if (previous == null) return;
+
+    if (previous == null) {
+      // The bots line up behind the line: on the first frame their progress is
+      // almost a full lap, which is not distance covered yet.
+      _crossedStart = progress <= lap * 0.5;
+      entry.progress = _crossedStart ? progress : 0;
+      return;
+    }
+
+    if (!_crossedStart) {
+      // Rolling up to the line on the grid does not complete a lap — it
+      // starts this car's lap clock.
+      if (previous > lap * 0.75 && progress < lap * 0.25) {
+        _crossedStart = true;
+        entry.lastLapAt = race.elapsed;
+      }
+      entry.progress = 0;
+      return;
+    }
+
+    entry.progress = progress;
 
     // The lap ticks when progress wraps past the start/finish line. Crossing it
     // the other way (0.1 -> 0.9) does not match, so driving backwards never
     // scores a lap.
-    final lap = track.length;
     if (previous > lap * 0.75 && progress < lap * 0.25) {
-      if (race.started) race.completeLap();
+      _completeLap();
     }
+  }
+
+  void _completeLap() {
+    final lapTime = race.elapsed - entry.lastLapAt;
+    entry
+      ..lastLapAt = race.elapsed
+      ..laps += 1;
+
+    // The very first lap of a car that started behind the line can be a few
+    // hundred milliseconds long; it is still a real lap for the timing board.
+    if (lapTime > 0) {
+      entry.lastLap = lapTime;
+      final best = entry.bestLap;
+      if (best == null || lapTime < best) entry.bestLap = lapTime;
+    }
+
+    if (entry.laps >= race.totalLaps && entry.finishTime == null) {
+      entry.finishTime = race.elapsed;
+    }
+
+    if (isPlayer && race.started) race.completeLap();
+    race.checkFinish();
   }
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
@@ -44,8 +46,18 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
         top: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 900;
-            final padding = wide ? 40.0 : 20.0;
+            // Landscape phones are wide but short: two columns of cards fit
+            // and save the player a long scroll through the roster.
+            final landscape = constraints.maxWidth > constraints.maxHeight;
+            final wide = constraints.maxWidth >= 900 ||
+                (landscape && constraints.maxWidth >= 640);
+            final padding = constraints.maxWidth >= 900 ? 40.0 : 24.0;
+            final cardWidth = wide
+                ? math.min(
+                    430.0,
+                    (constraints.maxWidth - padding * 2 - 24) / 2,
+                  )
+                : 430.0;
 
             final cards = [
               for (final base in CarSpec.roster)
@@ -69,7 +81,8 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
                   spacing: 24,
                   runSpacing: 24,
                   children: [
-                    for (final card in cards) SizedBox(width: 430, child: card),
+                    for (final card in cards)
+                      SizedBox(width: cardWidth, child: card),
                   ],
                 ),
               );
@@ -108,95 +121,94 @@ class _CarCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final border = isCurrent ? RaceColors.accent : RaceColors.line;
 
-    return GestureDetector(
-      onTap: onPick,
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [RaceColors.surfaceHigh, RaceColors.surface],
-          ),
-          borderRadius: const BorderRadius.all(Radius.circular(20)),
-          border: Border.all(color: border, width: isCurrent ? 2 : 1),
+    // Only the button picks the car. The card used to be tappable too, which
+    // made a stray tap while choosing a livery select the car by accident.
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [RaceColors.surfaceHigh, RaceColors.surface],
         ),
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        spec.name.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
-                        ),
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        border: Border.all(color: border, width: isCurrent ? 2 : 1),
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      spec.name.toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.2,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        spec.team,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.white54,
-                        ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      spec.team,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white54,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                if (isCurrent)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: const BoxDecoration(
-                      color: RaceColors.accent,
-                      borderRadius: BorderRadius.all(Radius.circular(20)),
-                    ),
-                    child: const Text(
-                      'ATUAL',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _CarPreview(spec: spec),
-            const SizedBox(height: 10),
-            _LiveryPicker(
-              current: spec.livery,
-              baseHue: spec.liveryHue,
-              onChanged: onLivery,
-            ),
-            const SizedBox(height: 14),
-            _StatBar(label: 'ACELERAÇÃO', value: spec.acceleration),
-            _StatBar(label: 'CURVAS', value: spec.cornering),
-            _StatBar(label: 'VELOCIDADE', value: spec.topSpeed),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: onPick,
-                style: FilledButton.styleFrom(
-                  backgroundColor:
-                      isCurrent ? RaceColors.surfaceHigh : RaceColors.accent,
-                  minimumSize: const Size(0, 46),
-                ),
-                child: Text(isCurrent ? 'CORRER COM ESTE' : 'ESCOLHER'),
               ),
+              if (isCurrent)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: RaceColors.accent,
+                    borderRadius: BorderRadius.all(Radius.circular(20)),
+                  ),
+                  child: const Text(
+                    'ATUAL',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _CarPreview(spec: spec),
+          const SizedBox(height: 10),
+          _LiveryPicker(
+            current: spec.livery,
+            baseHue: spec.liveryHue,
+            onChanged: onLivery,
+          ),
+          const SizedBox(height: 14),
+          _StatBar(label: 'ACELERAÇÃO', value: spec.acceleration),
+          _StatBar(label: 'CURVAS', value: spec.cornering),
+          _StatBar(label: 'VELOCIDADE', value: spec.topSpeed),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: onPick,
+              style: FilledButton.styleFrom(
+                backgroundColor:
+                    isCurrent ? RaceColors.surfaceHigh : RaceColors.accent,
+                minimumSize: const Size(0, 46),
+              ),
+              child: Text(isCurrent ? 'CORRER COM ESTE' : 'ESCOLHER'),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

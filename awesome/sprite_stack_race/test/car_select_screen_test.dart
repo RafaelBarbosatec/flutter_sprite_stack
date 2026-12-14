@@ -66,4 +66,80 @@ void main() {
 
     expect(picked?.id, 'f1');
   });
+
+  testWidgets('the garage fits a landscape phone in two columns',
+      (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRaceTheme(),
+        home: const CarSelectScreen(selected: CarSpec.f1),
+      ),
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(tester.takeException(), isNull);
+    // Two cards share the first row instead of one long list. A pixel of
+    // tolerance: the current car carries an "ATUAL" badge that recentres its
+    // title inside the row.
+    expect(
+      tester.getTopLeft(find.text('WHITE')).dy,
+      closeTo(tester.getTopLeft(find.text('F1')).dy, 2),
+    );
+  });
+
+  testWidgets('tapping the card body does not pick the car', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    CarSpec? picked;
+    var opened = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRaceTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  opened = true;
+                  picked = await Navigator.of(context).push<CarSpec>(
+                    MaterialPageRoute<CarSpec>(
+                      builder: (_) =>
+                          const CarSelectScreen(selected: CarSpec.f1),
+                    ),
+                  );
+                },
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('abrir'));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(opened, isTrue);
+
+    // The name sits inside the card but outside the red button: it used to
+    // select the car, which made a stray tap while picking a livery quit.
+    await tester.tap(find.text('F1'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(picked, isNull);
+    expect(find.text('GARAGEM'), findsOneWidget);
+  });
 }

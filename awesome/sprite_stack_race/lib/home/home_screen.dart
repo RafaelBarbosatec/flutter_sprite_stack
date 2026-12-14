@@ -26,9 +26,14 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The car picked in the garage; the F1 until the player changes it.
   CarSpec _car = CarSpec.roster.first;
 
+  /// Laps picked for the next race.
+  int _laps = 3;
+
   void _openRace(BuildContext context) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => RaceScreen(car: _car)),
+      MaterialPageRoute<void>(
+        builder: (_) => RaceScreen(car: _car, laps: _laps),
+      ),
     );
   }
 
@@ -87,14 +92,24 @@ class _HomeScreenState extends State<HomeScreen> {
                 final wide = constraints.maxWidth >= _wideBreakpoint;
                 final padding = wide ? 56.0 : 24.0;
 
+                // Landscape phones are wide but short: the poster has to shrink
+                // (compact hero, no blurb) instead of overflowing.
+                final short = constraints.maxHeight < 540;
+
                 if (wide) {
-                  return Padding(
-                    padding: EdgeInsets.symmetric(horizontal: padding),
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: padding,
+                      vertical: short ? 12 : 24,
+                    ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Expanded(flex: 5, child: _hero(context, wide: true)),
-                        const SizedBox(width: 56),
+                        Expanded(
+                          flex: 5,
+                          child: _hero(context, wide: true, compact: short),
+                        ),
+                        SizedBox(width: short ? 32 : 56),
                         Expanded(flex: 4, child: _circuitCard()),
                       ],
                     ),
@@ -102,9 +117,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 }
 
                 return ListView(
-                  padding: EdgeInsets.fromLTRB(padding, 22, padding, 28),
+                  padding: EdgeInsets.fromLTRB(
+                    padding,
+                    short ? 14 : 22,
+                    padding,
+                    28,
+                  ),
                   children: [
-                    _hero(context, wide: false),
+                    _hero(context, wide: false, compact: short),
                     const SizedBox(height: 28),
                     _circuitCard(),
                   ],
@@ -117,8 +137,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _hero(BuildContext context, {required bool wide}) {
-    final titleSize = wide ? 74.0 : 46.0;
+  Widget _hero(
+    BuildContext context, {
+    required bool wide,
+    bool compact = false,
+  }) {
+    final titleSize = compact ? 42.0 : (wide ? 74.0 : 46.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,16 +166,22 @@ class _HomeScreenState extends State<HomeScreen> {
             color: RaceColors.accent,
           ),
         ),
-        const SizedBox(height: 18),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: const Text(
-            'Pilote o carro empilhado em fatias por Interlagos. Freie forte, '
-            'use a grama para escapar largo e deixe marca preta no asfalto.',
-            style: TextStyle(fontSize: 15, height: 1.45, color: Colors.white70),
+        if (!compact) ...[
+          const SizedBox(height: 18),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: const Text(
+              'Pilote o carro empilhado em fatias por Interlagos. Freie forte, '
+              'use a grama para escapar largo e deixe marca preta no asfalto.',
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.45,
+                color: Colors.white70,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 22),
+        ],
+        SizedBox(height: compact ? 12 : 22),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -174,6 +204,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 10),
+        _LapPicker(
+          value: _laps,
+          onChanged: (laps) => setState(() => _laps = laps),
         ),
         const SizedBox(height: 10),
         SizedBox(
@@ -201,15 +236,17 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 22),
-        const Text(
-          'BUILD 0.1.0 · ENGINE flutter_sprite_stack',
-          style: TextStyle(
-            fontSize: 10,
-            letterSpacing: 1.4,
-            color: Colors.white38,
+        if (!compact) ...[
+          const SizedBox(height: 22),
+          const Text(
+            'BUILD 0.1.0 · ENGINE flutter_sprite_stack',
+            style: TextStyle(
+              fontSize: 10,
+              letterSpacing: 1.4,
+              color: Colors.white38,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -526,4 +563,48 @@ class _CircuitPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CircuitPainter oldDelegate) => false;
+}
+
+/// Laps for the next race: short sprint, standard, or a longer run.
+class _LapPicker extends StatelessWidget {
+  const _LapPicker({required this.value, required this.onChanged});
+
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  static const List<int> _options = [2, 3, 5];
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'VOLTAS',
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.6,
+            color: Colors.white54,
+          ),
+        ),
+        const SizedBox(width: 10),
+        for (final laps in _options)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: Text('$laps'),
+              labelStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+              selected: value == laps,
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => onChanged(laps),
+            ),
+          ),
+      ],
+    );
+  }
 }
