@@ -121,9 +121,12 @@ void main() {
     final outline = find.byWidgetPredicate(
       (widget) => widget is CustomPaint && widget.painter is CircuitPainter,
     );
-    expect(outline, findsOneWidget);
-    final size = tester.getSize(outline);
-    expect(size.width, greaterThan(120));
-    expect(size.height, greaterThan(120));
+    // One painter per circuit card: both shipped tracks are in the carousel.
+    expect(outline, findsNWidgets(kTracks.length));
+    for (var i = 0; i < kTracks.length; i++) {
+      final size = tester.getSize(outline.at(i));
+      expect(size.width, greaterThan(120));
+      expect(size.height, greaterThan(120));
+    }
   });
 }
