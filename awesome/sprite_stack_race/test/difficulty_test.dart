@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:bonfire/bonfire.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/race/bot_controller.dart';
