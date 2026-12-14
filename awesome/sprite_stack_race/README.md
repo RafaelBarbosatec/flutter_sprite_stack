@@ -140,9 +140,16 @@ are baked, and cannot outlive the screen because it is a `GameComponent`, not a
 
 ## Corrida
 
-The home screen picks the number of laps (2, 3 or 5) and the garage only
-selects a car from its button — tapping the card used to quit by accident while
-choosing a paint.
+The flow is short: the home is a poster with a single **Jogar** button; the
+garage picks the car (only its button selects — tapping the card used to quit
+by accident while choosing a paint); one screen then picks the circuit and the
+lap count (2, 3 or 5) and starts the race. The last picks are remembered for the
+next run.
+
+The race opens on a dark loading screen that traces the circuit from the
+start/finish line and fades out over the first frames once the Bonfire world is
+ready — the world itself is built one frame after the loading screen paints, so
+the first thing on screen is never a blank frame.
 
 The race ends when the player crosses the line on the last lap, or when every
 opponent has finished. The result overlay shows the classification: position,

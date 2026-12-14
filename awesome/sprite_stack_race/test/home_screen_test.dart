@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:sprite_stack_race/garage/car_select_screen.dart';
 import 'package:sprite_stack_race/main.dart';
 import 'package:sprite_stack_race/race/race_screen.dart';
+import 'package:sprite_stack_race/setup/track_select_screen.dart';
 
 void main() {
   testWidgets('home fits a phone and a desktop without overflow',
@@ -16,14 +18,31 @@ void main() {
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('CORRER AGORA'), findsOneWidget);
-    expect(find.text('INTERLAGOS'), findsOneWidget);
+    expect(find.text('JOGAR'), findsOneWidget);
 
     tester.view.physicalSize = const Size(1280, 800);
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('CORRER AGORA'), findsOneWidget);
+    expect(find.text('JOGAR'), findsOneWidget);
+  });
+
+  testWidgets('home has a single action: play', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SpriteStackRaceApp());
+    await tester.pump();
+
+    // Car, circuit and laps moved behind this button: the home is a poster
+    // with one way forward. `is` instead of `byType`: FilledButton.icon builds
+    // a private subclass whose runtimeType is not FilledButton.
+    expect(find.byWidgetPredicate((w) => w is FilledButton), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is OutlinedButton), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is TextButton), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is IconButton), findsNothing);
   });
 
   testWidgets('home fits a landscape phone without overflow', (tester) async {
@@ -43,12 +62,11 @@ void main() {
       await tester.pump();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('CORRER AGORA'), findsOneWidget);
-      expect(find.byType(ChoiceChip), findsNWidgets(3));
+      expect(find.text('JOGAR'), findsOneWidget);
     }
   });
 
-  testWidgets('the race button opens the game', (tester) async {
+  testWidgets('play runs garage, then track, then the race', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -57,30 +75,29 @@ void main() {
     await tester.pumpWidget(const SpriteStackRaceApp());
     await tester.pump();
 
-    await tester.tap(find.text('CORRER AGORA'));
+    await tester.tap(find.text('JOGAR'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.byType(RaceScreen), findsOneWidget);
-  });
+    expect(find.byType(CarSelectScreen), findsOneWidget);
 
-  testWidgets('the lap picker travels to the race', (tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(const SpriteStackRaceApp());
+    // The first car in the roster is the current one, so its button is first.
+    await tester.tap(find.text('ESCOLHER').first);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.byType(TrackSelectScreen), findsOneWidget);
 
     await tester.tap(find.text('5'));
     await tester.pump();
 
-    await tester.tap(find.text('CORRER AGORA'));
+    await tester.tap(find.text('INICIAR CORRIDA'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
     final race = tester.widget<RaceScreen>(find.byType(RaceScreen));
+    expect(race.car.id, 'f1');
     expect(race.laps, 5);
+    expect(race.layout.id, 'interlagos');
   });
 }

@@ -59,7 +59,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('F1'), findsOneWidget);
 
-    await tester.tap(find.text('CORRER COM ESTE'));
+    await tester.tap(find.text('ESCOLHER').first);
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -140,6 +140,6 @@ void main() {
     }
 
     expect(picked, isNull);
-    expect(find.text('GARAGEM'), findsOneWidget);
+    expect(find.text('ESCOLHA SEU CARRO'), findsOneWidget);
   });
 }

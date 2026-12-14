@@ -34,18 +34,13 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
   Widget build(BuildContext context) {
     final selected = widget.selected;
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text(
-          'GARAGEM',
-          style: TextStyle(
-              fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 3),
-        ),
-      ),
       body: SafeArea(
-        top: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
+        child: Column(
+          children: [
+            _header(context),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
             // Landscape phones are wide but short: two columns of cards fit
             // and save the player a long scroll through the roster.
             final landscape = constraints.maxWidth > constraints.maxHeight;
@@ -71,34 +66,75 @@ class _CarSelectScreenState extends State<CarSelectScreen> {
                 ),
             ];
 
-            if (wide) {
-              return SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(padding, 8, padding, padding),
-                // Wrap instead of Row: with three cars a single row no longer
-                // fits on a laptop and the last card would sit off-screen in a
-                // horizontal scroll nobody discovers.
-                child: Wrap(
-                  spacing: 24,
-                  runSpacing: 24,
-                  children: [
-                    for (final card in cards)
-                      SizedBox(width: cardWidth, child: card),
-                  ],
-                ),
-              );
-            }
+                  if (wide) {
+                    return SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(padding, 8, padding, padding),
+                      // Wrap instead of Row: with three cars a single row no
+                      // longer fits on a laptop and the last card would sit
+                      // off-screen in a horizontal scroll nobody discovers.
+                      child: Wrap(
+                        spacing: 24,
+                        runSpacing: 24,
+                        children: [
+                          for (final card in cards)
+                            SizedBox(width: cardWidth, child: card),
+                        ],
+                      ),
+                    );
+                  }
 
-            return ListView(
-              padding: EdgeInsets.fromLTRB(padding, 8, padding, 28),
-              children: [
-                for (final card in cards) ...[
-                  card,
-                  const SizedBox(height: 18),
-                ],
-              ],
+                  return ListView(
+                    padding: EdgeInsets.fromLTRB(padding, 8, padding, 28),
+                    children: [
+                      for (final card in cards) ...[
+                        card,
+                        const SizedBox(height: 18),
+                      ],
+                    ],
+                  );
+                },
+              ),
             );
-          },
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Voltar',
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(width: 4),
+          const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'PASSO 1 DE 2',
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.8,
+                  color: Colors.white38,
+                ),
+              ),
+              Text(
+                'ESCOLHA SEU CARRO',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2.4,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -201,11 +237,9 @@ class _CarCard extends StatelessWidget {
             child: FilledButton(
               onPressed: onPick,
               style: FilledButton.styleFrom(
-                backgroundColor:
-                    isCurrent ? RaceColors.surfaceHigh : RaceColors.accent,
                 minimumSize: const Size(0, 46),
               ),
-              child: Text(isCurrent ? 'CORRER COM ESTE' : 'ESCOLHER'),
+              child: const Text('ESCOLHER'),
             ),
           ),
         ],

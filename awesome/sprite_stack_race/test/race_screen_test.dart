@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/race/difficulty.dart';
+import 'package:sprite_stack_race/race/race_loading.dart';
 import 'package:sprite_stack_race/race/race_screen.dart';
 
 Future<void> _pumpRace(WidgetTester tester, RaceScreen screen) async {
@@ -29,5 +30,20 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(RaceScreen), findsOneWidget);
+  });
+
+  testWidgets('the race opens on the dark loading screen', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: RaceScreen()));
+    await tester.pump();
+
+    // The first frame is the loading screen, not an empty scaffold: the
+    // Bonfire world is built on the frame after.
+    expect(find.byType(RaceLoading), findsOneWidget);
+    expect(find.text('PREPARANDO O GRID'), findsOneWidget);
+
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.takeException(), isNull);
   });
 }
