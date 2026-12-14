@@ -33,6 +33,7 @@ picked up by this project without publishing anything.
 | `lib/race/bot_controller.dart` | Stanley opponent: corrects heading and lateral error against the centreline and brakes for the next corner |
 | `lib/race/race_entry.dart` | One car's laps and progress, and the ordering behind the timing board |
 | `lib/race/start_lights.dart` | The five-light gantry: counts down inside the game loop and starts the race |
+| `lib/race/car_collision.dart` | Car-to-car contact: separates the bodies and trades momentum |
 
 ## Cars
 
@@ -112,6 +113,21 @@ line does not count as a lap.
 The whole app is landscape-only on mobile (`SystemChrome.setPreferredOrientations`
 in `main.dart`), and the home and garage layouts switch to compact/two-column
 variants on landscape phones.
+
+## Contato entre carros
+
+Cars have **no blocking hitboxes**. Bonfire's version stopped both cars dead on
+contact and scrubbed 40% of their speed every frame, which reads as a wall.
+`CarCollisions` runs after the cars move and, for every pair that overlaps:
+
+1. separates them by half the overlap each (clamped to the barriers);
+2. trades momentum along the contact normal with restitution `0.35` — a
+   rear-end pushes the car in front and slows the one behind, while a side-by-side
+   rub exchanges almost nothing;
+3. scrubs 2% of speed per contact frame so trading paint costs something.
+
+Cars only carry a scalar speed along their heading, so the impulse is projected
+onto that heading; the lateral part of a hit becomes the positional push.
 
 ## Roadmap
 

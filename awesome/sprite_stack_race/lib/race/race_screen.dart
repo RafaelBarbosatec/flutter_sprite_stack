@@ -10,6 +10,7 @@ import 'f1_car.dart';
 import 'helicopter.dart';
 import 'race_entry.dart';
 import 'race_state.dart';
+import 'car_collision.dart';
 import 'car_spec.dart';
 import 'scenery.dart';
 import 'skid_marks.dart';
@@ -183,6 +184,9 @@ class _RaceScreenState extends State<RaceScreen> {
       status: _lightsStatus,
       onGo: _race.startRace,
     );
+    // Bonfire's blocking hitboxes are gone: this resolves car-to-car contact
+    // by separating the cars and trading momentum instead of freezing both.
+    final collisions = CarCollisions(bodies: [car, ...bots]);
 
     return BonfireWidget(
       map: TrackTileset(_track).buildWorldMap(),
@@ -194,6 +198,7 @@ class _RaceScreenState extends State<RaceScreen> {
         Helicopter(track: _track, onError: _onLoadError),
         _startLights,
         ...bots,
+        collisions,
       ],
       playerControllers: [
         Keyboard(

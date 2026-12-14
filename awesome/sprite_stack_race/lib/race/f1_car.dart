@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'bot_controller.dart';
+import 'car_collision.dart';
 import 'cached_stack.dart';
 import 'car_controller.dart';
 import 'car_spec.dart';
@@ -19,7 +20,7 @@ import 'track.dart';
 /// Player-controlled Formula 1 car drawn with a sprite stack.
 ///
 /// The stack art faces *down* at yaw 0, so `yaw = heading - pi / 2`.
-class F1Car extends Player with WithCollision {
+class F1Car extends Player with WithCollision implements BumpableBody {
   F1Car({
     required Vector2 center,
     required this.spec,
@@ -146,10 +147,38 @@ class F1Car extends Player with WithCollision {
 
   @override
   void onMount() {
-    add(CircleHitbox(radius: _bodySize / 2, position: Vector2.zero()));
-    // Hitting a barrier scrubs speed.
-    collision.onMovementBlockedListener((other, data) => _speed *= 0.6);
+    // No Bonfire hitbox on purpose: a blocking hitbox stops both cars dead
+    // when they touch. Car-to-car contact is resolved by [CarCollisions],
+    // which separates the bodies and trades momentum. Barriers are analytic
+    // (`track.constrain`) and the scenery trunks sit outside them.
     super.onMount();
+  }
+
+  // --- BumpableBody ------------------------------------------------------
+
+  @override
+  double get radius => _bodySize / 2;
+
+  @override
+  Vector2 get velocity {
+    final direction = Vector2(math.cos(_heading), math.sin(_heading));
+    return direction * _speed;
+  }
+
+  @override
+  void bump(Vector2 impulse) {
+    final direction = Vector2(math.cos(_heading), math.sin(_heading));
+    _speed = (_speed + impulse.dot(direction))
+        .clamp(-spec.maxReverse, spec.maxSpeed)
+        .toDouble();
+  }
+
+  @override
+  void separateBy(Vector2 offset) {
+    position += offset;
+    // A push must not shove a car through the barrier.
+    final fixed = track.constrain(center, _bodySize / 2);
+    if (fixed != null) position = fixed - Vector2.all(_bodySize / 2);
   }
 
   @override
