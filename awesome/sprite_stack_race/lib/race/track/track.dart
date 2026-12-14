@@ -198,7 +198,7 @@ class Track {
     final n = _radius.length;
     if (n == 0) return null;
 
-    final base = _indexAt(s);
+    final base = _segmentAt(s % length);
     final steps = math.max(
       1,
       (lookaheadMetres * pxPerMetre / sampleStep).ceil(),
