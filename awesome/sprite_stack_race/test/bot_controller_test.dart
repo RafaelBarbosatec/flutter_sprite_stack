@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/bot_controller.dart';
+import 'package:sprite_stack_race/race/car_spec.dart';
 import 'package:sprite_stack_race/race/track.dart';
 
 /// Arc length of the straightest or tightest sample of the lap.
@@ -32,7 +33,7 @@ void main() {
 
   BotController bot({double skill = 0.85, double lane = 0}) => BotController(
         track: track,
-        maxSpeed: 480,
+        spec: CarSpec.f1,
         skill: skill,
         lane: lane,
       );
@@ -110,6 +111,21 @@ void main() {
       );
 
       expect(controller.steer.abs(), lessThanOrEqualTo(0.14));
+    });
+
+    test('holds lock through a corner with nothing to correct', () {
+      final controller = bot();
+      final index =
+          ((corner.s / track.length) * track.centreline.length).floor() %
+              track.centreline.length;
+
+      // Perfectly on the line, perfectly aligned: every Stanley term is zero.
+      // Without the curvature feedforward the wheel would sit at centre here
+      // and the car would drive straight off the outside of the corner.
+      settle(controller, s: corner.s, speed: 200);
+
+      expect(controller.steer.abs(), greaterThan(0.3));
+      expect(controller.steer.sign, track.turnAt(index));
     });
   });
 
@@ -201,6 +217,124 @@ void main() {
       );
 
       expect(controller.targetSpeed, closeTo(plain * 1.1, 0.01));
+    });
+  });
+
+  group('corner speed matches the car', () {
+    // The car steers at turnRate·lock·steer rad/s and loses `speedLockLoss` of
+    // its lock at top speed. That is the ceiling the bot must respect.
+    double geometricLimit(double radiusPx, {double lockUse = 0.907}) {
+      const loss = CarSpec.speedLockLoss;
+      final k = CarSpec.f1.turnRate * lockUse;
+      return k * radiusPx / (1 + k * radiusPx * loss / CarSpec.f1.maxSpeed);
+    }
+
+    test('the target never asks for more than the steering can hold', () {
+      final controller = bot();
+      final radiusPx = corner.radius * Track.pxPerMetre;
+
+      controller.update(
+        position: track.pointAt(corner.s),
+        heading: _headingAt(track, corner.s),
+        speed: 480,
+        dt: 1 / 60,
+      );
+
+      expect(
+        controller.targetSpeed,
+        lessThanOrEqualTo(geometricLimit(radiusPx) + 1),
+      );
+    });
+
+    test('lifts before the corner instead of at it', () {
+      final controller = bot();
+      // 10 m before the tightest point, still doing top speed.
+      final entryS = corner.s - 40;
+
+      controller.update(
+        position: track.pointAt(entryS),
+        heading: _headingAt(track, entryS),
+        speed: 480,
+        dt: 1 / 60,
+      );
+
+      // The old model was so optimistic that this stayed pinned at the cap
+      // and the car arrived wide; the car can only carry ~300 px/s here.
+      expect(controller.targetSpeed, lessThan(400));
+      expect(controller.throttle, lessThan(0));
+    });
+
+    test('braking starts early enough to reach the corner speed', () {
+      final controller = bot();
+      const brake = 650 * 0.92;
+      final entryS = corner.s - 220;
+      final radiusPx = corner.radius * Track.pxPerMetre;
+      final cornerSpeed = geometricLimit(radiusPx);
+
+      controller.update(
+        position: track.pointAt(entryS),
+        heading: _headingAt(track, entryS),
+        speed: 480,
+        dt: 1 / 60,
+      );
+
+      // Speed the bot is willing to carry 55 m out, plus the speed that
+      // distance can scrub — it must already be at or under that.
+      final allowed = math.sqrt(cornerSpeed * cornerSpeed + 2 * brake * 220);
+      expect(controller.targetSpeed, lessThanOrEqualTo(allowed + 1));
+    });
+  });
+
+  group('closed loop', () {
+    // A copy of F1Car's longitudinal + steering integration. Driving the
+    // controller around the actual lap is the only way to prove that the
+    // corner entry works: a speed number can look sane and still put the car
+    // in the grass 200 px later.
+    test('stays on the asphalt for a full lap', () {
+      const dt = 1 / 60;
+      final controller = bot();
+      final spec = CarSpec.f1;
+
+      var position = track.pointAt(track.startS);
+      var heading = track.startHeading;
+      var speed = 0.0;
+      var worst = 0.0;
+      var travelled = 0.0;
+
+      for (var frame = 0; frame < 60 * 75; frame++) {
+        controller.update(
+          position: position,
+          heading: heading,
+          speed: speed,
+          dt: dt,
+        );
+
+        if (controller.throttle > 0) {
+          speed += spec.accelRate * controller.throttle * dt;
+        } else if (controller.throttle < 0) {
+          speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
+              controller.throttle *
+              dt;
+        } else {
+          speed -= speed * 0.45 * dt;
+        }
+
+        final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
+        final lock = 1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
+        heading += controller.steer * spec.turnRate * lock * grip * dt;
+        final step = Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
+        position += step;
+        travelled += step.length;
+
+        worst = math.max(worst, track.nearest(position).distance);
+
+        if (travelled > track.length * 1.15) break;
+      }
+
+      // Asphalt ends at 68 px from the centreline; allow the kerb (14 px more)
+      // for a wheel on the outside of a corner, but never the grass.
+      expect(travelled, greaterThan(track.length));
+      expect(worst, lessThan(Track.halfWidth + Track.kerbWidth));
     });
   });
 }

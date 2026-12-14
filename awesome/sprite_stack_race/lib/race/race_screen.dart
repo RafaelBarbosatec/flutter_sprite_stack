@@ -167,7 +167,7 @@ class _RaceScreenState extends State<RaceScreen> {
         race: _race,
         controller: BotController(
           track: _track,
-          maxSpeed: spec.maxSpeed,
+          spec: spec,
           skill: i == 0 ? 0.85 : 0.68,
           lane: i == 0 ? -14 : 14,
         ),

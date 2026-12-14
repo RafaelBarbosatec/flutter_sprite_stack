@@ -308,9 +308,13 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     final topSpeed = offTrack ? spec.maxGrassSpeed : spec.maxSpeed;
 
     if (throttle > 0) {
-      _speed += spec.accelRate * dt * (_speed < 0 ? 3 : 1);
+      // Pedals are analogue: the bot trims the throttle near its target speed
+      // instead of switching between nothing and full power. The keyboard and
+      // the touch buttons still send ±1, so a human feels no difference.
+      _speed += spec.accelRate * throttle * dt * (_speed < 0 ? 3 : 1);
     } else if (throttle < 0) {
-      _speed -= (_speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) * dt;
+      final rate = _speed > 5 ? spec.brakeRate : spec.accelRate * 0.6;
+      _speed += rate * throttle * dt;
     } else {
       // Coasting drag.
       _speed -= _speed * (offTrack ? 2.5 : 0.45) * dt;
@@ -324,8 +328,9 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     _speed = _speed.clamp(-spec.maxReverse, spec.maxSpeed);
 
     final grip = (_speed / 140).clamp(-1.0, 1.0);
-    // Less steering lock at high speed.
-    final lock = 1 - 0.55 * (_speed.abs() / spec.maxSpeed);
+    // Less steering lock at high speed. [BotController] derives its corner
+    // speeds from this very constant.
+    final lock = 1 - CarSpec.speedLockLoss * (_speed.abs() / spec.maxSpeed);
     _heading += steer * spec.turnRate * lock * grip * dt;
 
     if (_speed.abs() < 1) {

@@ -81,6 +81,12 @@ class CarSpec {
   /// Steering lock, in radians per second.
   double get turnRate => 1.8 + 0.1 * cornering;
 
+  /// How much of the steering lock the car loses at top speed: at
+  /// `maxSpeed` it can only use `1 - speedLockLoss` of it. Shared with
+  /// [BotController], whose corner-speed model has to match this exactly or
+  /// the bots brake for a car that does not exist.
+  static const double speedLockLoss = 0.55;
+
   /// The car the project shipped with: red and white, 15 slices.
   ///
   /// Its ratings are all 10, so the derived physics is exactly the set of
