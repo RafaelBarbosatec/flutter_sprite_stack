@@ -189,45 +189,48 @@ class Track {
   /// Lap length in metres — the number a circuit card shows.
   double get lengthInMetres => length / pxPerMetre;
 
-  /// Number of corners on the lap: contiguous stretches where the radius drops
-  /// below [kerbRadius].
+  /// Number of corners on the lap.
   ///
-  /// A stretch has to last [_minCornerRun] samples to count. The curvature of a
-  /// resampled polyline wobbles around the threshold exactly at the entry and
-  /// exit of a corner; without the minimum run a plain rectangle reads as
-  /// thirteen corners instead of four.
+  /// A corner is a **local minimum of the radius** below [kerbRadius], and two
+  /// minima closer than [_cornerSeparation] are the same corner. Counting
+  /// "stretches below the threshold" instead looked simpler, but the curvature
+  /// of a resampled polyline wobbles around the threshold at every corner
+  /// entry, which turned a plain rectangle into thirteen corners.
   late final int cornerCount = _countCorners();
 
-  /// 6 samples = 9 m of arc.
-  static const int _minCornerRun = 6;
+  /// Two minima closer than this (40 m) are one corner.
+  static const double _cornerSeparation = 40 * pxPerMetre;
 
   int _countCorners() {
     final n = _radius.length;
     if (n == 0) return 0;
 
-    final inside = List<bool>.generate(
-      n,
-      (i) => _radius[i] < kerbRadius,
-      growable: false,
-    );
-
-    // Start scanning on a straight so a corner across the start line is one
-    // run, not two.
-    final start = inside.indexOf(false);
-    if (start < 0) return 1; // the whole lap bends: one endless corner
-
-    var corners = 0;
-    var run = 0;
-    for (var k = 0; k < n; k++) {
-      if (inside[(start + k) % n]) {
-        run++;
-      } else {
-        if (run >= _minCornerRun) corners++;
-        run = 0;
-      }
+    // Sharpest sample of every corner. The `r < right` tie-break keeps a
+    // plateau (two samples with the same radius) from counting twice.
+    final candidates = <int>[];
+    for (var i = 0; i < n; i++) {
+      final r = _radius[i];
+      if (!r.isFinite || r >= kerbRadius) continue;
+      final left = _radius[(i - 1 + n) % n];
+      final right = _radius[(i + 1) % n];
+      if (r <= left && r < right) candidates.add(i);
     }
-    if (run >= _minCornerRun) corners++;
-    return corners;
+    if (candidates.isEmpty) return 0;
+
+    // Greedy non-maximum suppression: take the tightest corner first and drop
+    // anything within [_cornerSeparation] of it.
+    candidates.sort((a, b) => _radius[a].compareTo(_radius[b]));
+
+    final accepted = <int>[];
+    for (final i in candidates) {
+      final s = i * length / n;
+      final tooClose = accepted.any((j) {
+        final d = (s - j * length / n).abs();
+        return math.min(d, length - d) < _cornerSeparation;
+      });
+      if (!tooClose) accepted.add(i);
+    }
+    return accepted.length;
   }
 
   /// `1` when the inside of the corner at [index] is the `+normal` side,
