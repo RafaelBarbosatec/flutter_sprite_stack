@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/race/difficulty.dart';
+import 'package:sprite_stack_race/race/race_loading.dart';
 import 'package:sprite_stack_race/race/race_screen.dart';
 
 Future<void> _pumpRace(WidgetTester tester, RaceScreen screen) async {
@@ -29,5 +30,41 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(RaceScreen), findsOneWidget);
+  });
+
+  testWidgets('the race opens on the dark loading screen', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: RaceScreen()));
+    await tester.pump();
+
+    // The first frame is the loading screen, not an empty scaffold: the
+    // Bonfire world is built on the frame after.
+    expect(find.byType(RaceLoading), findsOneWidget);
+    expect(find.text('PREPARANDO O GRID'), findsOneWidget);
+
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the loading screen is never cut short (holds for one lap)',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: RaceScreen()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+
+    // Even if the assets were already cached, the screen waits for the pen
+    // to close the lap: at 1.2 s it is still fully opaque.
+    expect(find.byType(RaceLoading), findsOneWidget);
+    final fade = tester.widget<AnimatedOpacity>(
+      find.ancestor(
+        of: find.byType(RaceLoading),
+        matching: find.byType(AnimatedOpacity),
+      ),
+    );
+    expect(fade.opacity, 1.0);
+
+    await tester.pump(const Duration(milliseconds: 3000));
+    expect(tester.takeException(), isNull);
   });
 }

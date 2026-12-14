@@ -16,6 +16,7 @@ import 'fx/skid_marks.dart';
 import 'start_lights.dart';
 import 'hud/race_hud.dart';
 import 'touch_controls.dart';
+import 'race_loading.dart';
 import 'track/interlagos.dart';
 import 'track/starting_grid.dart';
 import 'track/track.dart';
@@ -37,7 +38,7 @@ class RaceScreen extends StatefulWidget {
   /// The car the player picked in the garage.
   final CarSpec car;
 
-  /// How many laps the race is run over, picked on the home screen.
+  /// How many laps the race is run over, picked on the track screen.
   final int laps;
 
   /// The circuit to drive. Any [TrackLayout] works; nothing below knows the
@@ -48,6 +49,32 @@ class RaceScreen extends StatefulWidget {
   /// constant to change; pass a [BotDifficulty] here to expose levels in the
   /// UI later without touching the race code.
   final BotDifficulty difficulty;
+
+  /// Fade-in route for the race.
+  ///
+  /// The loading screen is opaque and dark, so dissolving the setup screen
+  /// into it feels like the lights going down instead of a hard cut.
+  static Route<void> route({
+    CarSpec car = CarSpec.f1,
+    int laps = 3,
+    BotDifficulty difficulty = kBotDifficulty,
+    TrackLayout layout = interlagos,
+  }) {
+    return PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 240),
+      reverseTransitionDuration: const Duration(milliseconds: 200),
+      pageBuilder: (_, __, ___) => RaceScreen(
+        car: car,
+        laps: laps,
+        difficulty: difficulty,
+        layout: layout,
+      ),
+      transitionsBuilder: (_, animation, __, child) => FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+        child: child,
+      ),
+    );
+  }
 
   @override
   State<RaceScreen> createState() => _RaceScreenState();
@@ -71,6 +98,9 @@ class _RaceScreenState extends State<RaceScreen> {
   Widget? _game;
   BonfireGameInterface? _bonfire;
   bool _ready = false;
+  bool _lapDone = false;
+  bool _countdownStarted = false;
+  bool _showLoading = true;
   bool _resultShown = false;
   Object? _error;
 
@@ -78,6 +108,13 @@ class _RaceScreenState extends State<RaceScreen> {
   void initState() {
     super.initState();
     _race.addListener(_onRaceChanged);
+    // Paint the loading screen first, then build the Bonfire world on the next
+    // frame. Building it synchronously here would keep the first frame busy and
+    // the player would only see the loading screen once it was already done.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _game = _buildGame());
+    });
   }
 
   /// The race notifies ten times a second while it runs; this only acts once.
@@ -97,6 +134,35 @@ class _RaceScreenState extends State<RaceScreen> {
 
   void _oLoaded() {
     if (mounted) setState(() => _ready = true);
+    _startCountdown();
+  }
+
+  /// Called once by the loading screen, when the pen closes its first lap.
+  void _onLapComplete() {
+    if (!mounted) return;
+    setState(() => _lapDone = true);
+    _startCountdown();
+  }
+
+  /// The lights only run once the grid is visible: starting them on `onReady`
+  /// would put the countdown behind the loading screen and the player would
+  /// miss the start.
+  void _startCountdown() {
+    if (_countdownStarted || !_canReveal) return;
+    _countdownStarted = true;
+    _startLights.start();
+  }
+
+  /// The loading screen can go away only when both are true: the world is
+  /// ready and the loading animation has completed one full lap of the
+  /// circuit. Whichever is slower sets the pace — no cutting the pen short
+  /// when the assets are cached, and no freezing if the load takes longer.
+  bool get _canReveal => _ready && _lapDone;
+
+  /// Runs when the loading screen has finished fading out over the game.
+  void _onLoadingFaded() {
+    if (!mounted || !_canReveal) return;
+    setState(() => _showLoading = false);
   }
 
   @override
@@ -109,20 +175,40 @@ class _RaceScreenState extends State<RaceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final game = _game ??= _buildGame();
+    final game = _game;
 
     return Scaffold(
-      backgroundColor: widget.layout.palette.backdrop,
+      // Dark until the game is actually on screen: the backdrop of the map is
+      // grass-green, and flashing it under the fading loading screen reads as
+      // a glitch.
+      backgroundColor: RaceColors.background,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          Positioned.fill(child: game),
+          if (game != null) Positioned.fill(child: game),
           if (_error != null)
             Center(child: Text('Failed to load assets: $_error')),
-          if (_error == null && !_ready)
-            Container(
-              color: widget.layout.palette.backdrop,
-              child: const Center(child: CircularProgressIndicator()),
+          if (_error == null && _showLoading)
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: _canReveal,
+                child: AnimatedOpacity(
+                  opacity: _canReveal ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOut,
+                  onEnd: _onLoadingFaded,
+                  child: AnimatedScale(
+                    scale: _canReveal ? 1.04 : 1.0,
+                    duration: const Duration(milliseconds: 450),
+                    curve: Curves.easeOut,
+                    child: RaceLoading(
+                      layout: widget.layout,
+                      laps: widget.laps,
+                      onLapComplete: _onLapComplete,
+                    ),
+                  ),
+                ),
+              ),
             ),
         ],
       ),
@@ -225,8 +311,8 @@ class _RaceScreenState extends State<RaceScreen> {
       onReady: (game) {
         _bonfire = game;
         _oLoaded();
-        // Assets are in: run the countdown, then drop the flag.
-        _startLights.start();
+        // Assets are in. The countdown itself waits for the loading screen to
+        // finish its lap — see [_startCountdown].
       },
       backgroundColor: widget.layout.palette.backdrop,
       overlayBuilderMap: {
@@ -289,13 +375,11 @@ class _RaceScreenState extends State<RaceScreen> {
                 race: _race,
                 onAgain: () {
                   Navigator.of(context).pushReplacement(
-                    MaterialPageRoute<void>(
-                      builder: (_) => RaceScreen(
-                        car: widget.car,
-                        laps: widget.laps,
-                        difficulty: widget.difficulty,
-                        layout: widget.layout,
-                      ),
+                    RaceScreen.route(
+                      car: widget.car,
+                      laps: widget.laps,
+                      difficulty: widget.difficulty,
+                      layout: widget.layout,
                     ),
                   );
                 },

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/app_theme.dart';
 import 'package:sprite_stack_race/garage/car_select_screen.dart';
 import 'package:sprite_stack_race/garage/car_spec.dart';
+import 'package:sprite_stack_race/widgets/page_carousel.dart';
 
 void main() {
   testWidgets('every car in the roster has a loadable slice strip',
@@ -59,7 +61,12 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('F1'), findsOneWidget);
 
-    await tester.tap(find.text('CORRER COM ESTE'));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('car-f1')),
+        matching: find.text('ESCOLHER'),
+      ),
+    );
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -67,7 +74,7 @@ void main() {
     expect(picked?.id, 'f1');
   });
 
-  testWidgets('the garage fits a landscape phone in two columns',
+  testWidgets('the garage is a centred carousel that fits a landscape phone',
       (tester) async {
     tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
@@ -85,12 +92,17 @@ void main() {
     }
 
     expect(tester.takeException(), isNull);
-    // Two cards share the first row instead of one long list. A pixel of
-    // tolerance: the current car carries an "ATUAL" badge that recentres its
-    // title inside the row.
+    // The current car (F1) is the centred page; the next one peeks in from
+    // the right, smaller. A pixel of tolerance: the "ATUAL" badge recentres
+    // the title inside the card.
+    final centre = tester.getCenter(find.byKey(const ValueKey('car-f1'))).dx;
     expect(
-      tester.getTopLeft(find.text('WHITE')).dy,
-      closeTo(tester.getTopLeft(find.text('F1')).dy, 2),
+      centre,
+      closeTo(844 / 2, 3),
+    );
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('car-white'))).dx,
+      greaterThan(centre),
     );
   });
 
@@ -140,6 +152,41 @@ void main() {
     }
 
     expect(picked, isNull);
-    expect(find.text('GARAGEM'), findsOneWidget);
+    expect(find.text('ESCOLHA SEU CARRO'), findsOneWidget);
+  });
+
+  testWidgets('a mouse drag advances the carousel (web)', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRaceTheme(),
+        home: const CarSelectScreen(selected: CarSpec.f1),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // A PageView ignores mouse drags on the web by default; the carousel
+    // handles the gesture itself so dragging with the mouse works.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(PageCarousel)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveBy(const Offset(-400, 0));
+    await gesture.up();
+    await tester.pump();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('car-white'))).dx,
+      closeTo(1280 / 2, 4),
+    );
   });
 }
