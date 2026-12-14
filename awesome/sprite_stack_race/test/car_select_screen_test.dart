@@ -85,10 +85,12 @@ void main() {
     }
 
     expect(tester.takeException(), isNull);
-    // Two cards share the first row instead of one long list.
+    // Two cards share the first row instead of one long list. A pixel of
+    // tolerance: the current car carries an "ATUAL" badge that recentres its
+    // title inside the row.
     expect(
-      tester.getTopLeft(find.text('F1')).dy,
       tester.getTopLeft(find.text('WHITE')).dy,
+      closeTo(tester.getTopLeft(find.text('F1')).dy, 2),
     );
   });
 
