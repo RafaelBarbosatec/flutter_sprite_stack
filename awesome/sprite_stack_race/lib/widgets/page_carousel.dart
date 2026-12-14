@@ -129,16 +129,17 @@ class _PageCarouselState extends State<PageCarousel>
               final width = constraints.maxWidth;
               final height = constraints.maxHeight;
 
-              // Three cards fit side by side: centre plus two full neighbours.
-              final threeUp = width >= 640;
-
               final double cardWidth;
               final double slot;
+
+              // Three cards fit side by side — centre plus two full
+              // neighbours — only when the centre would still be wide enough
+              // to read. On phones it is not: use the peek layout instead.
+              final roomy = (width / 2 - 16 - 12) / (0.5 + widget.sideScale);
+              final threeUp = roomy >= 400;
+
               if (threeUp) {
-                cardWidth = math.min(
-                  (width / 2 - 16 - 12) / (0.5 + widget.sideScale),
-                  widget.maxCardWidth,
-                );
+                cardWidth = math.min(roomy, widget.maxCardWidth);
                 slot = cardWidth / 2 + cardWidth * widget.sideScale / 2 + 16;
               } else {
                 cardWidth = math.min(width * 0.78, widget.maxCardWidth);

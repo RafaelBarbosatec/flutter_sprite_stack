@@ -40,23 +40,34 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(_app(width: 1000, height: 400));
+    await tester.pumpWidget(_app(width: 1200, height: 400));
     await tester.pump();
 
-    // The 1000 px box is centred in the 1280 window: measure relative to it.
+    // Centre the middle card so it has a neighbour on each side.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(PageCarousel)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveBy(const Offset(-400, 0));
+    await gesture.up();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // The 1200 px box is centred in the 1280 window: measure relative to it.
     final origin = tester.getTopLeft(find.byType(PageCarousel)).dx;
 
     for (final index in [0, 1, 2]) {
       final rect = tester.getRect(find.byKey(ValueKey('card-$index')));
       expect(rect.left - origin, greaterThanOrEqualTo(0),
           reason: 'card $index left');
-      expect(rect.right - origin, lessThanOrEqualTo(1000),
+      expect(rect.right - origin, lessThanOrEqualTo(1200),
           reason: 'card $index right');
     }
 
     // The centre card is the big one.
-    final centre = tester.getRect(find.byKey(const ValueKey('card-0')));
-    final side = tester.getRect(find.byKey(const ValueKey('card-1')));
+    final centre = tester.getRect(find.byKey(const ValueKey('card-1')));
+    final side = tester.getRect(find.byKey(const ValueKey('card-0')));
     expect(centre.width, greaterThan(side.width));
   });
 
