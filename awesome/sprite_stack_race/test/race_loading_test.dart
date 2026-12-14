@@ -49,4 +49,40 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('5 VOLTAS'), findsOneWidget);
   });
+
+  testWidgets('the pen closes a full lap before reporting, then loops',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var laps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRaceTheme(),
+        home: Scaffold(
+          body: RaceLoading(
+            layout: interlagos,
+            laps: 3,
+            onLapComplete: () => laps++,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(laps, 0);
+
+    // Halfway through the first lap: the race may not be revealed yet.
+    await tester.pump(const Duration(milliseconds: 1200));
+    expect(laps, 0);
+
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(laps, 1);
+
+    // Still loading: the pen goes around again, and reports only once.
+    await tester.pump(const Duration(milliseconds: 2600));
+    expect(laps, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

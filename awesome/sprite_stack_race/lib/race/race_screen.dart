@@ -98,6 +98,8 @@ class _RaceScreenState extends State<RaceScreen> {
   Widget? _game;
   BonfireGameInterface? _bonfire;
   bool _ready = false;
+  bool _lapDone = false;
+  bool _countdownStarted = false;
   bool _showLoading = true;
   bool _resultShown = false;
   Object? _error;
@@ -132,11 +134,34 @@ class _RaceScreenState extends State<RaceScreen> {
 
   void _oLoaded() {
     if (mounted) setState(() => _ready = true);
+    _startCountdown();
   }
+
+  /// Called once by the loading screen, when the pen closes its first lap.
+  void _onLapComplete() {
+    if (!mounted) return;
+    setState(() => _lapDone = true);
+    _startCountdown();
+  }
+
+  /// The lights only run once the grid is visible: starting them on `onReady`
+  /// would put the countdown behind the loading screen and the player would
+  /// miss the start.
+  void _startCountdown() {
+    if (_countdownStarted || !_canReveal) return;
+    _countdownStarted = true;
+    _startLights.start();
+  }
+
+  /// The loading screen can go away only when both are true: the world is
+  /// ready and the loading animation has completed one full lap of the
+  /// circuit. Whichever is slower sets the pace — no cutting the pen short
+  /// when the assets are cached, and no freezing if the load takes longer.
+  bool get _canReveal => _ready && _lapDone;
 
   /// Runs when the loading screen has finished fading out over the game.
   void _onLoadingFaded() {
-    if (!mounted || !_ready) return;
+    if (!mounted || !_canReveal) return;
     setState(() => _showLoading = false);
   }
 
@@ -166,19 +191,20 @@ class _RaceScreenState extends State<RaceScreen> {
           if (_error == null && _showLoading)
             Positioned.fill(
               child: IgnorePointer(
-                ignoring: _ready,
+                ignoring: _canReveal,
                 child: AnimatedOpacity(
-                  opacity: _ready ? 0.0 : 1.0,
+                  opacity: _canReveal ? 0.0 : 1.0,
                   duration: const Duration(milliseconds: 450),
                   curve: Curves.easeOut,
                   onEnd: _onLoadingFaded,
                   child: AnimatedScale(
-                    scale: _ready ? 1.04 : 1.0,
+                    scale: _canReveal ? 1.04 : 1.0,
                     duration: const Duration(milliseconds: 450),
                     curve: Curves.easeOut,
                     child: RaceLoading(
                       layout: widget.layout,
                       laps: widget.laps,
+                      onLapComplete: _onLapComplete,
                     ),
                   ),
                 ),
@@ -285,8 +311,8 @@ class _RaceScreenState extends State<RaceScreen> {
       onReady: (game) {
         _bonfire = game;
         _oLoaded();
-        // Assets are in: run the countdown, then drop the flag.
-        _startLights.start();
+        // Assets are in. The countdown itself waits for the loading screen to
+        // finish its lap — see [_startCountdown].
       },
       backgroundColor: widget.layout.palette.backdrop,
       overlayBuilderMap: {

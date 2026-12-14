@@ -46,4 +46,25 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the loading screen is never cut short (holds for one lap)',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: RaceScreen()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+
+    // Even if the assets were already cached, the screen waits for the pen
+    // to close the lap: at 1.2 s it is still fully opaque.
+    expect(find.byType(RaceLoading), findsOneWidget);
+    final fade = tester.widget<AnimatedOpacity>(
+      find.ancestor(
+        of: find.byType(RaceLoading),
+        matching: find.byType(AnimatedOpacity),
+      ),
+    );
+    expect(fade.opacity, 1.0);
+
+    await tester.pump(const Duration(milliseconds: 3000));
+    expect(tester.takeException(), isNull);
+  });
 }

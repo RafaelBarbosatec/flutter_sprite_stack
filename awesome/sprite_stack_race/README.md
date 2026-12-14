@@ -159,7 +159,11 @@ flash when you swipe.
 The race opens on a dark loading screen that traces the circuit from the
 start/finish line and fades out over the first frames once the Bonfire world is
 ready — the world itself is built one frame after the loading screen paints, so
-the first thing on screen is never a blank frame.
+the first thing on screen is never a blank frame. The fade only starts after the
+pen has closed one full lap (`RaceLoading.lapDuration`, 2.6 s); if the world is
+still loading when the lap ends, the pen goes around again. The start lights
+wait for that moment too, so the countdown never runs behind the loading
+screen.
 
 The race ends when the player crosses the line on the last lap, or when every
 opponent has finished. The result overlay shows the classification: position,

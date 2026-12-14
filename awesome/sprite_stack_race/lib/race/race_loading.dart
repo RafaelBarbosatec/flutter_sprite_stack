@@ -12,10 +12,25 @@ import 'track/track_layout.dart';
 /// belongs to the track. The race screen fades this out over the first frames
 /// instead of swapping widgets — see `RaceScreen`.
 class RaceLoading extends StatefulWidget {
-  const RaceLoading({super.key, required this.layout, required this.laps});
+  const RaceLoading({
+    super.key,
+    required this.layout,
+    required this.laps,
+    this.onLapComplete,
+  });
 
   final TrackLayout layout;
   final int laps;
+
+  /// Called once, when the pen closes the first full lap of the circuit.
+  ///
+  /// The race holds the loading screen until this fires, so the animation is
+  /// always seen from the start line to the finish line — even when the
+  /// assets were already cached and the world is ready in a few milliseconds.
+  final VoidCallback? onLapComplete;
+
+  /// How long the pen takes to go around the circuit once.
+  static const Duration lapDuration = Duration(milliseconds: 2600);
 
   @override
   State<RaceLoading> createState() => _RaceLoadingState();
@@ -25,8 +40,29 @@ class _RaceLoadingState extends State<RaceLoading>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2600),
-  )..repeat();
+    duration: RaceLoading.lapDuration,
+  );
+
+  bool _lapReported = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener(_onStatus);
+    _controller.forward();
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+
+    if (!_lapReported) {
+      _lapReported = true;
+      widget.onLapComplete?.call();
+    }
+
+    // Still loading: the pen goes around again instead of freezing.
+    _controller.forward(from: 0);
+  }
 
   @override
   void dispose() {
