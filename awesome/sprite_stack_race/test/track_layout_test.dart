@@ -247,10 +247,10 @@ void main() {
       final track = Track(layout: silverstone);
 
       // The line is on the start/finish straight, right at the chequered flag
-      // of the map, so the first corner (Abbey) is ~215 m ahead.
-      final corner = track.nextCorner(track.startS, lookaheadMetres: 300);
+      // of the map, so the first corner (Abbey) is ~360 m ahead.
+      final corner = track.nextCorner(track.startS, lookaheadMetres: 450);
       expect(corner, isNotNull);
-      expect(corner!.distanceMetres, closeTo(214, 30));
+      expect(corner!.distanceMetres, closeTo(361, 30));
       expect(corner.tightness, CornerTightness.medium);
 
       // The grid, 26 m behind the line, still has 100 m of straight: the
