@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/car/bot_controller.dart';
 import 'package:sprite_stack_race/garage/car_spec.dart';
 import 'package:sprite_stack_race/race/difficulty.dart';
+import 'package:sprite_stack_race/race/track/silverstone.dart';
 import 'package:sprite_stack_race/race/track/spa.dart';
 import 'package:sprite_stack_race/race/track/track.dart';
 
@@ -420,6 +421,23 @@ void main() {
       );
 
       expect(lap.travelled, greaterThan(spaTrack.length));
+      expect(lap.worst, lessThan(Track.halfWidth + Track.kerbWidth + 14));
+    });
+
+    test('the bots hold the road on the 5.9 km Silverstone lap too', () {
+      final silverstoneTrack = Track(layout: silverstone);
+      final lap = _driveLap(
+        silverstoneTrack,
+        BotController(
+          track: silverstoneTrack,
+          spec: CarSpec.f1,
+          skill: 0.85,
+          lane: -14,
+        ),
+        seconds: 200,
+      );
+
+      expect(lap.travelled, greaterThan(silverstoneTrack.length));
       expect(lap.worst, lessThan(Track.halfWidth + Track.kerbWidth + 14));
     });
   });
