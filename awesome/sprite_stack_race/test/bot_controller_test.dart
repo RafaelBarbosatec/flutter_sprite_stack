@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/car/bot_controller.dart';
 import 'package:sprite_stack_race/garage/car_spec.dart';
 import 'package:sprite_stack_race/race/difficulty.dart';
+import 'package:sprite_stack_race/race/track/spa.dart';
 import 'package:sprite_stack_race/race/track/track.dart';
 
 /// Arc length of the straightest or tightest sample of the lap.
@@ -35,8 +36,9 @@ double _headingAt(Track track, double s) {
 /// the grass 200 px later.
 ({double worst, double travelled}) _driveLap(
   Track track,
-  BotController controller,
-) {
+  BotController controller, {
+  int seconds = 90,
+}) {
   const dt = 1 / 60;
   const spec = CarSpec.f1;
 
@@ -46,7 +48,7 @@ double _headingAt(Track track, double s) {
   var worst = 0.0;
   var travelled = 0.0;
 
-  for (var frame = 0; frame < 60 * 90; frame++) {
+  for (var frame = 0; frame < 60 * seconds; frame++) {
     controller.update(
       position: position,
       heading: heading,
@@ -401,5 +403,24 @@ void main() {
         expect(lap.worst, lessThan(Track.halfWidth + Track.kerbWidth));
       });
     }
+
+    test('the bots hold the road on the 7 km Spa lap too', () {
+      final spaTrack = Track(layout: spa);
+      final lap = _driveLap(
+        spaTrack,
+        BotController(
+          track: spaTrack,
+          spec: CarSpec.f1,
+          skill: 0.85,
+          lane: -14,
+        ),
+        // Seven kilometres is more than Interlagos: give the simulation time
+        // to close the lap.
+        seconds: 200,
+      );
+
+      expect(lap.travelled, greaterThan(spaTrack.length));
+      expect(lap.worst, lessThan(Track.halfWidth + Track.kerbWidth + 14));
+    });
   });
 }
