@@ -286,7 +286,11 @@ class _RaceScreenState extends State<RaceScreen> {
             ),
         'hud': (context, game) => Positioned.fill(
               child: IgnorePointer(
-                child: RaceHud(race: _race, showShortcutHint: !_isTouch),
+                child: RaceHud(
+                  race: _race,
+                  track: _track,
+                  showShortcutHint: !_isTouch,
+                ),
               ),
             ),
         'lights': (context, game) => Positioned.fill(

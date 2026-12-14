@@ -39,10 +39,11 @@ place that knows cars have wheels; `garage/` owns what a car *is*.
 | `lib/race/car/car_collision.dart` | Car-to-car contact: separates and trades momentum |
 | `lib/race/track/track_layout.dart` | `TrackLayout` + `TrackPalette`: a circuit as data |
 | `lib/race/track/interlagos.dart` | The Interlagos route and `kTracks` |
+| `lib/race/track/upcoming_corner.dart` | The next corner: direction, tightness and distance |
 | `lib/race/track/track.dart` | Centreline, barriers, kerbs and lap progress for a layout |
 | `lib/race/track/track_ground.dart` | The circuit painted once into a `Picture` |
 | `lib/race/track/track_tileset.dart` | The grass bed under the circuit |
-| `lib/race/hud/race_hud.dart` | Position/lap pill, standings and the speed + gear dash |
+| `lib/race/hud/race_hud.dart` | Position/lap pill, standings, corner sign and the speed + gear dash |
 | `lib/race/hud/telemetry.dart` | Acceleration trace and automatic gearbox |
 | `lib/race/world/scenery.dart` | Trees, houses and the grandstand row |
 | `lib/race/world/helicopter.dart` | Pad, flight cycle and cached rotor frames |
@@ -152,6 +153,30 @@ line does not count as a lap.
 The whole app is landscape-only on mobile (`SystemChrome.setPreferredOrientations`
 in `main.dart`), and the home and garage layouts switch to compact/two-column
 variants on landscape phones.
+
+## HUD
+
+The overlay lives on the edges, never over the car:
+
+* **top centre** — position, lap, race time, and last/best lap underneath;
+* **top right** — the running order, one row per car;
+* **bottom centre** — speed, gear and the acceleration trace, in the gap
+  between the steering pad and the pedals (the dash shrinks under 700 px so it
+  cannot slide under a thumb);
+* **top left, under the back button** — the corner sign;
+* **bottom left** — the keyboard legend, desktop only.
+
+Nothing is drawn in the middle: the camera follows the player car there, and
+every panel is translucent.
+
+### Corner sign
+
+While a corner is within 150 m, a small sign shows which way it turns (an
+arrow, mirrored for left-handers), how tight it is and how far away it is:
+the word `ABERTA` / `MÉDIA` / `FECHADA` and the distance in metres. Tightness
+comes from the corner's tightest radius (`< 45 m`, `< 90 m`, otherwise open).
+It is the same curvature the bots brake for, so the sign cannot disagree with
+the track, and it disappears when no corner is close.
 
 ## Dificuldade dos bots
 

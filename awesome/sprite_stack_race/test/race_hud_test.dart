@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/hud/race_hud.dart';
 import 'package:sprite_stack_race/race/race_entry.dart';
 import 'package:sprite_stack_race/race/race_state.dart';
+import 'package:sprite_stack_race/race/track/track.dart';
 
 RaceState _race() {
   final race = RaceState(maxSpeed: 480, totalLaps: 3);
@@ -35,8 +36,13 @@ Future<void> _pump(
 }
 
 void main() {
+  late final Track track = Track();
+
   testWidgets('puts the race numbers in the top pill', (tester) async {
-    await _pump(tester, RaceHud(race: _race(), showShortcutHint: false));
+    await _pump(
+      tester,
+      RaceHud(race: _race(), track: track, showShortcutHint: false),
+    );
 
     expect(find.text('P1'), findsOneWidget);
     expect(find.text('LAP 1/3'), findsOneWidget);
@@ -46,7 +52,10 @@ void main() {
   });
 
   testWidgets('shows the running order', (tester) async {
-    await _pump(tester, RaceHud(race: _race(), showShortcutHint: false));
+    await _pump(
+      tester,
+      RaceHud(race: _race(), track: track, showShortcutHint: false),
+    );
 
     expect(find.text('RANKING'), findsOneWidget);
     expect(find.text('F1'), findsOneWidget);
@@ -55,7 +64,10 @@ void main() {
 
   testWidgets('the dash carries speed and gear, not a full column',
       (tester) async {
-    await _pump(tester, RaceHud(race: _race(), showShortcutHint: false));
+    await _pump(
+      tester,
+      RaceHud(race: _race(), track: track, showShortcutHint: false),
+    );
 
     expect(find.text('0'), findsOneWidget); // speed before the first tick
     expect(find.text('KM/H'), findsOneWidget);
@@ -63,10 +75,16 @@ void main() {
   });
 
   testWidgets('the keyboard legend is desktop only', (tester) async {
-    await _pump(tester, RaceHud(race: _race(), showShortcutHint: true));
+    await _pump(
+      tester,
+      RaceHud(race: _race(), track: track, showShortcutHint: true),
+    );
     expect(find.textContaining('handbrake'), findsOneWidget);
 
-    await _pump(tester, RaceHud(race: _race(), showShortcutHint: false));
+    await _pump(
+      tester,
+      RaceHud(race: _race(), track: track, showShortcutHint: false),
+    );
     expect(find.textContaining('handbrake'), findsNothing);
   });
 
@@ -74,7 +92,7 @@ void main() {
       (tester) async {
     await _pump(
       tester,
-      RaceHud(race: _race(), showShortcutHint: false),
+      RaceHud(race: _race(), track: track, showShortcutHint: false),
       width: 568,
       height: 320,
     );
@@ -85,7 +103,10 @@ void main() {
   });
 
   testWidgets('anchors to the corners, away from the middle', (tester) async {
-    await _pump(tester, RaceHud(race: _race(), showShortcutHint: false));
+    await _pump(
+      tester,
+      RaceHud(race: _race(), track: track, showShortcutHint: false),
+    );
 
     final size = tester.getSize(find.byType(RaceHud));
     final pill = tester.getRect(find.text('LAP 1/3'));
@@ -97,5 +118,57 @@ void main() {
 
     // The standings hug the right edge.
     expect(ranking.right, greaterThan(size.width * 0.75));
+  });
+
+  testWidgets('a corner sign appears only when a corner is close',
+      (tester) async {
+    final race = _race();
+    final player = race.playerEntry!;
+    final n = track.centreline.length;
+
+    // Find a sample with a corner between 20 m and 60 m ahead.
+    var beforeCorner = -1.0;
+    for (var i = 0; i < n && beforeCorner < 0; i++) {
+      final s = i * track.length / n;
+      final corner = track.nextCorner(s, lookaheadMetres: 60);
+      if (corner != null && corner.distanceMetres > 20) {
+        beforeCorner = s;
+      }
+    }
+    expect(beforeCorner, greaterThanOrEqualTo(0));
+
+    player.progress = (beforeCorner - track.startS) % track.length;
+    await _pump(
+      tester,
+      RaceHud(race: race, track: track, showShortcutHint: false),
+    );
+
+    final labels = ['FECHADA', 'MÉDIA', 'ABERTA'];
+    expect(
+      labels.any((label) => find.text(label).evaluate().isNotEmpty),
+      isTrue,
+      reason: 'a corner within 60 m must be announced',
+    );
+
+    // A straight stretch far from any corner shows nothing.
+    var onStraight = -1.0;
+    for (var i = 0; i < n && onStraight < 0; i++) {
+      final s = i * track.length / n;
+      // Same 150 m lookahead the HUD uses.
+      if (track.nextCorner(s) == null) {
+        onStraight = s;
+      }
+    }
+    expect(onStraight, greaterThanOrEqualTo(0));
+
+    player.progress = (onStraight - track.startS) % track.length;
+    await _pump(
+      tester,
+      RaceHud(race: race, track: track, showShortcutHint: false),
+    );
+    expect(
+      labels.any((label) => find.text(label).evaluate().isNotEmpty),
+      isFalse,
+    );
   });
 }
