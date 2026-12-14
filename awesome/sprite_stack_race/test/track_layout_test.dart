@@ -171,6 +171,15 @@ void main() {
       }
 
       expect(twiceArea, greaterThan(0));
+
+      // And the lap really is driven that way: at its highest point the car
+      // heads to the right, which is clockwise-looking on screen.
+      var top = 0;
+      for (var i = 1; i < points.length; i++) {
+        if (points[i].y < points[top].y) top = i;
+      }
+      final next = points[(top + 10) % points.length];
+      expect(next.x - points[top].x, greaterThan(0));
     });
 
     test('Spa measures its own route', () {
@@ -185,10 +194,12 @@ void main() {
     test('Spa starts on the straight, with La Source as the first corner', () {
       final track = Track(layout: spa);
 
-      // The hairpin is ~100 m after the line...
-      final corner = track.nextCorner(track.startS);
+      // The line sits a third of the way down the start/finish straight, as
+      // the chequered flag does on the official map, so La Source is ~345 m
+      // ahead rather than right on top of the grid.
+      final corner = track.nextCorner(track.startS, lookaheadMetres: 450);
       expect(corner, isNotNull);
-      expect(corner!.distanceMetres, closeTo(99, 15));
+      expect(corner!.distanceMetres, closeTo(345, 20));
       expect(corner.tightness, CornerTightness.tight);
 
       // ...and the last grid slot, 26 m behind the line, still has 100 m of

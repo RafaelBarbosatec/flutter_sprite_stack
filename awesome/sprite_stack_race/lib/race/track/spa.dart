@@ -17,8 +17,10 @@ const TrackLayout spa = TrackLayout(
   officialName: 'Circuit de Spa-Francorchamps',
   country: 'Bélgica',
   countryCode: 'BE',
-  // On the start/finish straight, ~105 m before the La Source hairpin: the
-  // grid still has straight behind it and the first corner is the hairpin.
+  // A third of the way down the start/finish straight, measured from La
+  // Source: the chequered flag sits next to turn 18 on the official map, so
+  // the line is ~345 m before the hairpin rather than on top of it. The grid
+  // needs 26 m of straight behind the line and has ~170 m.
   startIndex: 41,
   route: [
     (-1053.2, 381.6),
@@ -62,6 +64,8 @@ const TrackLayout spa = TrackLayout(
     (-506.6, 189.1),
     (-540.7, 143.0),
     (-567.1, 144.1),
+    // Start/finish line, a third of the way down the straight.
+    (-718.5, 236.1),
     (-927.9, 363.2),
     (-1012.5, 414.6),
     (-1049.9, 417.9),
