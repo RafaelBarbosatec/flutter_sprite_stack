@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../race_entry.dart';
 import '../race_state.dart';
+import '../track/track.dart';
+import '../track/upcoming_corner.dart';
 import 'telemetry.dart';
 
 /// The in-race overlay, split across the edges of the screen instead of stacked
@@ -24,10 +26,14 @@ class RaceHud extends StatelessWidget {
   const RaceHud({
     super.key,
     required this.race,
+    required this.track,
     this.showShortcutHint = true,
   });
 
   final RaceState race;
+
+  /// The circuit being driven: the corner sign reads its curvature.
+  final Track track;
 
   /// Desktop shows the key legend; on touch it would sit under the steering
   /// buttons.
@@ -49,6 +55,17 @@ class RaceHud extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.only(top: 6),
               child: _RacePill(race: race),
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment.topLeft,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              // Below the back / touch buttons, which own the top-left corner.
+              padding: const EdgeInsets.only(top: 64, left: 8),
+              child: _CornerSign(race: race, track: track),
             ),
           ),
         ),
@@ -109,6 +126,96 @@ String _fmt(double? seconds) {
   final s = seconds - m * 60;
   return '${m.toString().padLeft(2, '0')}:'
       '${s.toStringAsFixed(3).padLeft(6, '0')}';
+}
+
+/// The next corner: which way, how tight and how far away.
+///
+/// It appears above the left thumb, under the back button, only while a corner
+/// is within [Track.nextCorner]'s lookahead — the rest of the lap the sign is
+/// simply absent. Direction and tightness come from the centreline's own
+/// curvature, so the sign can never disagree with the track the bots brake
+/// for.
+class _CornerSign extends StatelessWidget {
+  const _CornerSign({required this.race, required this.track});
+
+  final RaceState race;
+  final Track track;
+
+  static const _labels = <CornerTightness, String>{
+    CornerTightness.tight: 'FECHADA',
+    CornerTightness.medium: 'MÉDIA',
+    CornerTightness.open: 'ABERTA',
+  };
+
+  static const _tones = <CornerTightness, Color>{
+    CornerTightness.tight: Color(0xFFFF6B5E),
+    CornerTightness.medium: Color(0xFFFFC24B),
+    CornerTightness.open: Color(0xFF8FE3A0),
+  };
+
+  static IconData _icon(UpcomingCorner corner) {
+    final right = corner.isRight;
+    switch (corner.tightness) {
+      case CornerTightness.tight:
+        return right ? Icons.turn_sharp_right : Icons.turn_sharp_left;
+      case CornerTightness.medium:
+        return right ? Icons.turn_right : Icons.turn_left;
+      case CornerTightness.open:
+        return right ? Icons.turn_slight_right : Icons.turn_slight_left;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: race,
+      builder: (context, _) {
+        final entry = race.playerEntry;
+        if (entry == null) return const SizedBox.shrink();
+
+        final s = (track.startS + entry.progress) % track.length;
+        final corner = track.nextCorner(s);
+        if (corner == null) return const SizedBox.shrink();
+
+        final tone = _tones[corner.tightness]!;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: _panel(radius: 12, alpha: 0.42),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(_icon(corner), size: 26, color: tone),
+              const SizedBox(width: 8),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _labels[corner.tightness]!,
+                    style: TextStyle(
+                      fontSize: 8,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                      color: tone,
+                    ),
+                  ),
+                  Text(
+                    '${corner.distanceMetres.round()} m',
+                    style: _tabular.copyWith(
+                      fontSize: 15,
+                      height: 1.1,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Position + lap + race time, with the last and best lap underneath.

@@ -4,6 +4,7 @@ import 'package:bonfire/bonfire.dart';
 
 import 'interlagos.dart';
 import 'track_layout.dart';
+import 'upcoming_corner.dart';
 
 /// What the car is standing on.
 enum TrackCell { asphalt, kerb, grass, wall, scenery }
@@ -185,6 +186,68 @@ class Track {
 
   /// Radius of curvature at sample [index], in metres (infinity on a straight).
   double radiusAt(int index) => _radius[index % _radius.length];
+
+  /// The next corner ahead of arc length [s], or `null` when the road is
+  /// straight for at least [lookaheadMetres].
+  ///
+  /// When [s] is already inside a corner the search skips to the next one: a
+  /// sign that says "corner in 0 m" for the corner you are driving through is
+  /// not information. The distance reported is to the corner entry, and the
+  /// radius is the tightest point of that corner, not the value at the entry.
+  UpcomingCorner? nextCorner(double s, {double lookaheadMetres = 150}) {
+    final n = _radius.length;
+    if (n == 0) return null;
+
+    final base = _segmentAt(s % length);
+    final steps = math.max(
+      1,
+      (lookaheadMetres * pxPerMetre / sampleStep).ceil(),
+    );
+
+    // Already in a corner: wait until it ends before looking for the next.
+    var inside = _radius[base] < kerbRadius;
+
+    for (var k = 1; k <= steps; k++) {
+      final i = (base + k) % n;
+      final r = _radius[i];
+
+      if (inside) {
+        if (r.isFinite && r > _cornerLeave) inside = false;
+        continue;
+      }
+      if (!r.isFinite || r >= kerbRadius) continue;
+
+      return _cornerFrom(i, k * sampleStep);
+    }
+    return null;
+  }
+
+  /// Measures the corner whose entry sample is [entry].
+  UpcomingCorner _cornerFrom(int entry, double distancePx) {
+    final n = _radius.length;
+    var tightest = double.infinity;
+    var sharpest = entry;
+
+    // A corner never runs longer than 120 m on these circuits; the cap keeps
+    // a broken layout from scanning the whole lap.
+    const maxSamples = 80;
+    for (var k = 0; k < maxSamples; k++) {
+      final i = (entry + k) % n;
+      final r = _radius[i];
+      if (!r.isFinite) break;
+      if (k > 0 && r > _cornerLeave) break;
+      if (r < tightest) {
+        tightest = r;
+        sharpest = i;
+      }
+    }
+
+    return UpcomingCorner(
+      direction: _turn[sharpest] == 0 ? 1 : _turn[sharpest],
+      radiusMetres: tightest,
+      distanceMetres: distancePx / pxPerMetre,
+    );
+  }
 
   /// Lap length in metres — the number a circuit card shows.
   double get lengthInMetres => length / pxPerMetre;
