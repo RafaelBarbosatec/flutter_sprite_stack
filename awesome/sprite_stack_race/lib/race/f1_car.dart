@@ -220,8 +220,8 @@ class F1Car extends Player with WithCollision {
     var handbrake = _handbrake;
 
     final controller = this.controller;
-    if (holdOnGrid && !race.started) {
-      // Everything holds until the start lights go out.
+    if (race.finished || (holdOnGrid && !race.started)) {
+      // Held on the grid until the lights, parked once the race is over.
       handbrake = true;
     } else if (controller != null) {
       _driveWith(controller, dt);
@@ -396,8 +396,12 @@ class F1Car extends Player with WithCollision {
     }
 
     if (!_crossedStart) {
-      // Rolling up to the line on the grid does not complete a lap.
-      if (previous > lap * 0.75 && progress < lap * 0.25) _crossedStart = true;
+      // Rolling up to the line on the grid does not complete a lap — it
+      // starts this car's lap clock.
+      if (previous > lap * 0.75 && progress < lap * 0.25) {
+        _crossedStart = true;
+        entry.lastLapAt = race.elapsed;
+      }
       entry.progress = 0;
       return;
     }
@@ -408,9 +412,30 @@ class F1Car extends Player with WithCollision {
     // the other way (0.1 -> 0.9) does not match, so driving backwards never
     // scores a lap.
     if (previous > lap * 0.75 && progress < lap * 0.25) {
-      entry.laps++;
-      if (isPlayer && race.started) race.completeLap();
+      _completeLap();
     }
+  }
+
+  void _completeLap() {
+    final lapTime = race.elapsed - entry.lastLapAt;
+    entry
+      ..lastLapAt = race.elapsed
+      ..laps += 1;
+
+    // The very first lap of a car that started behind the line can be a few
+    // hundred milliseconds long; it is still a real lap for the timing board.
+    if (lapTime > 0) {
+      entry.lastLap = lapTime;
+      final best = entry.bestLap;
+      if (best == null || lapTime < best) entry.bestLap = lapTime;
+    }
+
+    if (entry.laps >= race.totalLaps && entry.finishTime == null) {
+      entry.finishTime = race.elapsed;
+    }
+
+    if (isPlayer && race.started) race.completeLap();
+    race.checkFinish();
   }
 
   @override

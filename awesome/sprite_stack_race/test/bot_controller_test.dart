@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:bonfire/bonfire.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/bot_controller.dart';
 import 'package:sprite_stack_race/race/track.dart';
@@ -19,14 +20,9 @@ import 'package:sprite_stack_race/race/track.dart';
   return (s: bestIndex * track.length / count, radius: best);
 }
 
-({double x, double y, double heading}) _pose(Track track, double s) {
-  final point = track.pointAt(s);
+double _headingAt(Track track, double s) {
   final tangent = track.tangentAtS(s);
-  return (
-    x: point.x,
-    y: point.y,
-    heading: math.atan2(tangent.y, tangent.x),
-  );
+  return math.atan2(tangent.y, tangent.x);
 }
 
 void main() {
@@ -41,54 +37,79 @@ void main() {
         lane: lane,
       );
 
-  group('steering', () {
-    test('drives straight down a straight', () {
-      final controller = bot();
-      final pose = _pose(track, straight.s);
-
+  /// Holds the pose fixed while the steering rate limit settles.
+  void settle(
+    BotController controller, {
+    required double s,
+    double? heading,
+    double speed = 200,
+    int frames = 30,
+    double lateralOffset = 0,
+  }) {
+    final tangent = track.tangentAtS(s);
+    final right = Vector2(-tangent.y, tangent.x);
+    final position = track.pointAt(s) + right * lateralOffset;
+    for (var i = 0; i < frames; i++) {
       controller.update(
-        position: track.pointAt(straight.s),
-        heading: pose.heading,
-        speed: 200,
+        position: position,
+        heading: heading ?? _headingAt(track, s),
+        speed: speed,
         dt: 1 / 60,
       );
+    }
+  }
 
-      expect(controller.steer.abs(), lessThan(0.35));
+  group('Stanley steering', () {
+    test('drives straight down a straight', () {
+      final controller = bot();
+
+      settle(controller, s: straight.s);
+
+      expect(controller.steer.abs(), lessThan(0.1));
     });
 
     test('turns hard when the car points the wrong way', () {
       final controller = bot();
-      final pose = _pose(track, straight.s);
+
+      settle(
+        controller,
+        s: straight.s,
+        heading: _headingAt(track, straight.s) + math.pi,
+      );
+
+      expect(controller.steer.abs(), greaterThan(0.8));
+    });
+
+    test('pulls back to the line when the car drifts right', () {
+      final controller = bot();
+
+      // 30 px to the right of the centreline, still pointing down the track.
+      settle(controller, s: straight.s, lateralOffset: 30);
+
+      expect(controller.steer, lessThan(-0.1));
+    });
+
+    test('the lane offset aims at that line, on the correct side', () {
+      final controller = bot(lane: 18);
+
+      settle(controller, s: straight.s);
+
+      // A lane on the right of the centreline steers right.
+      expect(controller.steer, greaterThan(0.05));
+      expect(controller.steer, lessThan(0.6));
+    });
+
+    test('does not snap the wheel from lock to lock in one frame', () {
+      final controller = bot();
 
       controller.update(
         position: track.pointAt(straight.s),
-        heading: pose.heading + math.pi,
+        heading: _headingAt(track, straight.s) + math.pi,
         speed: 120,
         dt: 1 / 60,
       );
 
-      expect(controller.steer.abs(), greaterThan(0.5));
-    });
-
-    test('a lane offset aims off the centreline', () {
-      final centre = bot();
-      final offset = bot(lane: 18);
-      final pose = _pose(track, straight.s);
-
-      for (final controller in [centre, offset]) {
-        controller.update(
-          position: track.pointAt(straight.s),
-          heading: pose.heading,
-          speed: 200,
-          dt: 1 / 60,
-        );
-      }
-
-      expect(offset.steer, isNot(centre.steer));
-      // It wants its own line, so it steers off the centreline — hard at this
-      // speed, because the aim point is only ~64 px ahead.
-      expect(offset.steer.abs(), greaterThan(0.2));
-      expect(offset.steer.abs(), lessThanOrEqualTo(1.0));
+      expect(controller.steer.abs(), lessThanOrEqualTo(0.14));
     });
   });
 
@@ -98,20 +119,18 @@ void main() {
       // 120 px before the tightest sample: inside the 40..260 px window the
       // bot uses to look for the next corner.
       final entryS = corner.s - 120;
-      final pose = _pose(track, entryS);
 
       controller.update(
         position: track.pointAt(entryS),
-        heading: pose.heading,
+        heading: _headingAt(track, entryS),
         speed: 200,
         dt: 1 / 60,
       );
       final cornerSpeed = controller.targetSpeed;
 
-      final straightPose = _pose(track, straight.s);
       controller.update(
         position: track.pointAt(straight.s),
-        heading: straightPose.heading,
+        heading: _headingAt(track, straight.s),
         speed: 200,
         dt: 1 / 60,
       );
@@ -123,12 +142,11 @@ void main() {
 
     test('full throttle when slow, brake when way over the target', () {
       final controller = bot();
-      final pose = _pose(track, straight.s);
       final position = track.pointAt(straight.s);
 
       controller.update(
         position: position,
-        heading: pose.heading,
+        heading: _headingAt(track, straight.s),
         speed: 0,
         dt: 1 / 60,
       );
@@ -137,7 +155,7 @@ void main() {
       final target = controller.targetSpeed;
       controller.update(
         position: position,
-        heading: pose.heading,
+        heading: _headingAt(track, straight.s),
         speed: target + 120,
         dt: 1 / 60,
       );
@@ -148,13 +166,12 @@ void main() {
       final slow = bot(skill: 0.4);
       final fast = bot(skill: 1);
       final entryS = corner.s - 120;
-      final pose = _pose(track, entryS);
       final position = track.pointAt(entryS);
 
       for (final controller in [slow, fast]) {
         controller.update(
           position: position,
-          heading: pose.heading,
+          heading: _headingAt(track, entryS),
           speed: 100,
           dt: 1 / 60,
         );
@@ -165,12 +182,11 @@ void main() {
 
     test('the rubber-band boost scales the target and never the physics', () {
       final controller = bot();
-      final pose = _pose(track, straight.s);
       final position = track.pointAt(straight.s);
 
       controller.update(
         position: position,
-        heading: pose.heading,
+        heading: _headingAt(track, straight.s),
         speed: 100,
         dt: 1 / 60,
       );
@@ -179,7 +195,7 @@ void main() {
       controller.boost = 0.1;
       controller.update(
         position: position,
-        heading: pose.heading,
+        heading: _headingAt(track, straight.s),
         speed: 100,
         dt: 1 / 60,
       );

@@ -5,9 +5,14 @@ import 'package:bonfire/bonfire.dart';
 import 'car_controller.dart';
 import 'track.dart';
 
-/// Drives a car around [track] with pure pursuit: aim at a point a little
-/// ahead on the centreline, steer at it, and brake for the tightest corner
-/// coming up.
+/// Drives a car around [track] with a Stanley controller: it looks at the
+/// nearest point of the centreline, corrects both the heading error and the
+/// lateral error, and brakes for the tightest corner coming up.
+///
+/// Stanley is the follow-up to pure pursuit. Pure pursuit only chases a point
+/// ahead, so it cuts corners and wobbles when the car is already close to the
+/// line. Stanley adds the cross-track term — "how far off the line am I" — so
+/// the car pulls back to the centre instead of merely pointing at it.
 ///
 /// It feeds the same [CarController] interface as the keyboard, so a bot car
 /// uses the real physics, the real barriers and the real off-track penalty —
@@ -29,13 +34,26 @@ class BotController implements CarController {
   final double skill;
 
   /// Lateral offset from the centreline, in world pixels. Give each bot a
-  /// different one or they will drive in single file.
+  /// different one or they will drive in single file. Positive is the right
+  /// side of the track.
   final double lane;
 
   /// Extra fraction of top speed, used for rubber-banding. The race nudges it
   /// so a bot that fell behind can catch up and one that ran away does not
   /// vanish into the distance.
   double boost = 0;
+
+  // Stanley gains. `crossTrackGain` is how hard a lateral error pulls the wheel
+  // back; `softening` keeps that pull finite at a standstill; `maxSteer` is the
+  // angle that maps to full lock in the car's normalised steering.
+  static const double _crossTrackGain = 2.6;
+  static const double _softening = 60;
+  static const double _maxSteer = 0.9;
+
+  /// How fast the wheel can move, in full-lock units per second. A human does
+  /// not snap the wheel from lock to lock in one frame, and neither should the
+  /// bot: it is what keeps the line smooth at speed.
+  static const double _steerRate = 8;
 
   double _throttle = 0;
   double _steer = 0;
@@ -64,21 +82,38 @@ class BotController implements CarController {
     final near = track.nearest(position);
     final speedAbs = speed.abs();
 
-    // Look further ahead the faster the car is: the aim point has to sit
-    // outside the turning circle, otherwise the bot saws at the wheel.
-    final lookAhead = (speedAbs * 0.32).clamp(45.0, 150.0);
-    final aimS = near.s + lookAhead;
-    final aim = _lanePoint(aimS, lane);
+    // --- Stanley steering -------------------------------------------------
+    // Heading error is measured against a tangent slightly ahead of the
+    // nearest point, not at it: on a polyline sampled every 1.5 m the tangent
+    // at one sample jitters, and a car at 480 px/s does not need to know
+    // about it.
+    final previewS = near.s + (speedAbs * 0.12).clamp(20.0, 60.0);
+    final preview = track.tangentAtS(previewS);
+    final headingError = _wrap(math.atan2(preview.y, preview.x) - heading);
 
-    final desired = math.atan2(aim.y - position.y, aim.x - position.x);
-    final error = _wrap(desired - heading);
-    _steer = (error * 2.4).clamp(-1.0, 1.0);
+    // Signed distance from the line we want to hold. `right` is the track
+    // normal on the driver's right, so `lane` (also right-positive) shifts the
+    // reference line the same way the pursuit version did.
+    final tangent = track.tangentAtS(near.s);
+    final right = Vector2(-tangent.y, tangent.x);
+    final offset = (position - Vector2(near.x, near.y)).dot(right) - lane;
 
+    // The classic Stanley term: atan(k·e / v), softened so it does not explode
+    // when the car is stopped. Positive offset (car right of its line) must
+    // steer left, hence the minus sign.
+    final crossTrack =
+        -math.atan2(_crossTrackGain * offset, speedAbs + _softening);
+
+    final target = ((headingError + crossTrack) / _maxSteer).clamp(-1.0, 1.0);
+    final maxStep = _steerRate * dt;
+    _steer += (target - _steer).clamp(-maxStep, maxStep).toDouble();
+
+    // --- speed ------------------------------------------------------------
     _targetSpeed = _cornerSpeed(near.s) * (1 + boost);
 
     // Pointing the wrong way: lift and let the steering bring it round
     // instead of ploughing into the barrier at full throttle.
-    if (error.abs() > 1.2 && speedAbs > 60) {
+    if (headingError.abs() > 1.2 && speedAbs > 60) {
       _targetSpeed = math.min(_targetSpeed, 80);
     }
 
@@ -89,15 +124,6 @@ class BotController implements CarController {
     } else {
       _throttle = 0;
     }
-  }
-
-  /// A point on the centreline at arc length [s], pushed out by [offset] along
-  /// the track normal (positive is the left side in world space).
-  Vector2 _lanePoint(double s, double offset) {
-    final point = track.pointAt(s);
-    if (offset == 0) return point;
-    final tangent = track.tangentAtS(s);
-    return point + Vector2(-tangent.y, tangent.x) * offset;
   }
 
   /// Top speed the next few metres allow.

@@ -32,6 +32,23 @@ class RaceEntry {
   /// Arc length from the start/finish line, in world pixels.
   double progress = 0;
 
+  /// Race clock (seconds since the start lights went out) at the last time
+  /// this car crossed the line.
+  double lastLapAt = 0;
+
+  /// Duration of the last completed lap, in seconds.
+  double? lastLap;
+
+  /// Best completed lap, in seconds.
+  double? bestLap;
+
+  /// Race clock when the car completed the last lap of the race, or `null`
+  /// while it is still running.
+  double? finishTime;
+
+  /// Whether this car has seen the chequered flag.
+  bool get finished => finishTime != null;
+
   /// Total distance covered since the start, in world pixels.
   double get raceDistance => laps * lapLength + progress;
 
@@ -39,6 +56,6 @@ class RaceEntry {
   int positionIn(List<RaceEntry> standings) => standings.indexOf(this) + 1;
 
   @override
-  String toString() =>
-      'RaceEntry($name, laps: $laps, progress: ${progress.toStringAsFixed(0)})';
+  String toString() => 'RaceEntry($name, laps: $laps, '
+      'progress: ${progress.toStringAsFixed(0)}, finished: $finished)';
 }

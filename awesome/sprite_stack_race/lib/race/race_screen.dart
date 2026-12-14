@@ -4,9 +4,11 @@ import 'package:bonfire/bonfire.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../app_theme.dart';
 import 'bot_controller.dart';
 import 'f1_car.dart';
 import 'helicopter.dart';
+import 'race_entry.dart';
 import 'race_state.dart';
 import 'car_spec.dart';
 import 'scenery.dart';
@@ -21,10 +23,13 @@ import 'track_tileset.dart';
 /// The race itself: a Bonfire game with the sprite-stacked car around
 /// Interlagos.
 class RaceScreen extends StatefulWidget {
-  const RaceScreen({super.key, this.car = CarSpec.f1});
+  const RaceScreen({super.key, this.car = CarSpec.f1, this.laps = 3});
 
   /// The car the player picked in the garage.
   final CarSpec car;
+
+  /// How many laps the race is run over, picked on the home screen.
+  final int laps;
 
   @override
   State<RaceScreen> createState() => _RaceScreenState();
@@ -32,7 +37,10 @@ class RaceScreen extends StatefulWidget {
 
 class _RaceScreenState extends State<RaceScreen> {
   final Track _track = Track();
-  late final RaceState _race = RaceState(maxSpeed: widget.car.maxSpeed);
+  late final RaceState _race = RaceState(
+    maxSpeed: widget.car.maxSpeed,
+    totalLaps: widget.laps,
+  );
   final DriveInput _input = DriveInput();
   late final SkidMarks _skids = SkidMarks(_track);
 
@@ -43,8 +51,23 @@ class _RaceScreenState extends State<RaceScreen> {
   );
   late final StartLights _startLights;
   Widget? _game;
+  BonfireGame? _bonfire;
   bool _ready = false;
+  bool _resultShown = false;
   Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _race.addListener(_onRaceChanged);
+  }
+
+  /// The race notifies ten times a second while it runs; this only acts once.
+  void _onRaceChanged() {
+    if (!_race.finished || _resultShown) return;
+    _resultShown = true;
+    _bonfire?.overlays.add('result');
+  }
 
   bool get _isTouch =>
       defaultTargetPlatform == TargetPlatform.android ||
@@ -60,6 +83,7 @@ class _RaceScreenState extends State<RaceScreen> {
 
   @override
   void dispose() {
+    _race.removeListener(_onRaceChanged);
     _lightsStatus.dispose();
     _race.dispose();
     super.dispose();
@@ -193,7 +217,8 @@ class _RaceScreenState extends State<RaceScreen> {
         speed: _isTouch ? 24 : 14,
         moveOnlyMapArea: true,
       ),
-      onReady: (_) {
+      onReady: (game) {
+        _bonfire = game;
         _oLoaded();
         // Assets are in: run the countdown, then drop the flag.
         _startLights.start();
@@ -249,6 +274,20 @@ class _RaceScreenState extends State<RaceScreen> {
                         _StartLights(status: status),
                   ),
                 ),
+              ),
+            ),
+        'result': (context, game) => Positioned.fill(
+              child: _ResultOverlay(
+                race: _race,
+                onAgain: () {
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          RaceScreen(car: widget.car, laps: widget.laps),
+                    ),
+                  );
+                },
+                onBack: () => Navigator.of(context).maybePop(),
               ),
             ),
         'touch': (context, game) => Positioned.fill(
@@ -313,7 +352,13 @@ class _Hud extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text('LAP ${race.lap == 0 ? '-' : race.lap}', style: style),
+                Text(
+                  race.lap == 0
+                      ? 'LAP -'
+                      : 'LAP ${math.min(race.lap, race.totalLaps)}'
+                          '/${race.totalLaps}',
+                  style: style,
+                ),
                 Text('TIME ${_fmt(race.started ? race.currentLap : null)}',
                     style: style),
                 Text('LAST ${_fmt(race.lastLap)}', style: style),
@@ -601,6 +646,224 @@ class _StartLights extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Final classification: position, laps, best lap and total time.
+class _ResultOverlay extends StatelessWidget {
+  const _ResultOverlay({
+    required this.race,
+    required this.onAgain,
+    required this.onBack,
+  });
+
+  final RaceState race;
+  final VoidCallback onAgain;
+  final VoidCallback onBack;
+
+  static const TextStyle _small = TextStyle(
+    fontSize: 12,
+    color: Colors.white70,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  static String _time(double? seconds) {
+    if (seconds == null) return '—';
+    final minutes = seconds ~/ 60;
+    final rest = seconds - minutes * 60;
+    return '$minutes:${rest.toStringAsFixed(3).padLeft(6, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = race.standings;
+    final winnerTime = results.isEmpty ? null : results.first.finishTime;
+
+    return ColoredBox(
+      color: Colors.black.withValues(alpha: 0.82),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: RaceColors.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: RaceColors.line),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.sports_score,
+                        size: 20,
+                        color: RaceColors.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'RESULTADO',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 2,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${race.totalLaps} VOLTAS',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          letterSpacing: 1.2,
+                          color: Colors.white38,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Row(
+                    children: [
+                      SizedBox(width: 22, child: Text('POS', style: _small)),
+                      SizedBox(width: 16),
+                      Expanded(child: Text('PILOTO', style: _small)),
+                      SizedBox(
+                        width: 54,
+                        child: Text(
+                          'VOLTAS',
+                          textAlign: TextAlign.right,
+                          style: _small,
+                        ),
+                      ),
+                      SizedBox(width: 12),
+                      SizedBox(
+                        width: 74,
+                        child: Text(
+                          'MELHOR',
+                          textAlign: TextAlign.right,
+                          style: _small,
+                        ),
+                      ),
+                      SizedBox(width: 12),
+                      SizedBox(
+                        width: 74,
+                        child: Text(
+                          'TOTAL',
+                          textAlign: TextAlign.right,
+                          style: _small,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Divider(color: Colors.white.withValues(alpha: 0.12)),
+                  for (var i = 0; i < results.length; i++)
+                    _row(i, results[i], winnerTime),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: onAgain,
+                          icon: const Icon(Icons.replay, size: 18),
+                          label: const Text('CORRER DE NOVO'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 46),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: onBack,
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 46),
+                          ),
+                          child: const Text('VOLTAR'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(int index, RaceEntry entry, double? winnerTime) {
+    final finish = entry.finishTime;
+    final gap = finish != null && winnerTime != null && index > 0
+        ? '+${(finish - winnerTime).toStringAsFixed(3)}'
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 22,
+            child: Text(
+              '${index + 1}',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: index == 0 ? RaceColors.accent : Colors.white54,
+              ),
+            ),
+          ),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: entry.color,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              entry.name,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: entry.isPlayer ? FontWeight.w800 : FontWeight.w500,
+                color: entry.isPlayer ? const Color(0xFFFFD54F) : Colors.white,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 54,
+            child: Text(
+              '${entry.laps}/${race.totalLaps}',
+              textAlign: TextAlign.right,
+              style: _small,
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 74,
+            child: Text(
+              _time(entry.bestLap),
+              textAlign: TextAlign.right,
+              style: _small,
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 74,
+            child: Text(
+              gap ?? _time(finish),
+              textAlign: TextAlign.right,
+              style: _small,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

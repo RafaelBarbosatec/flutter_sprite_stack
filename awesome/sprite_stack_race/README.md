@@ -30,7 +30,7 @@ picked up by this project without publishing anything.
 | `lib/race/telemetry.dart` | Acceleration trace and automatic gearbox for the HUD |
 | `lib/race/skid_marks.dart` | Black tyre marks under braking, one draw call |
 | `lib/race/car_controller.dart` | The three numbers a car asks its driver for: throttle, steering, handbrake |
-| `lib/race/bot_controller.dart` | Pure-pursuit opponent: aims ahead on the centreline and brakes for the next corner |
+| `lib/race/bot_controller.dart` | Stanley opponent: corrects heading and lateral error against the centreline and brakes for the next corner |
 | `lib/race/race_entry.dart` | One car's laps and progress, and the ordering behind the timing board |
 | `lib/race/start_lights.dart` | The five-light gantry: counts down inside the game loop and starts the race |
 
@@ -65,12 +65,16 @@ car. They are ordinary `F1Car`s: same physics, same barriers, same off-track
 penalty — the only difference is that [car_controller.dart](lib/race/car_controller.dart)
 asks a `BotController` for throttle and steering instead of the keyboard.
 
-The bot is pure pursuit on the centreline the track already stores:
+The bot is a Stanley controller on the centreline the track already stores:
 
-* it aims at `track.pointAt(nearest.s + lookAhead)`, with the lookahead growing
-  with speed (45–150 px) so it does not saw at the wheel;
-* it steers proportionally to the heading error and brakes for the tightest
-  `radiusAt` in the next 260 px, using `v = sqrt(a · r)` as the tyre model;
+* it measures the **heading error** against a tangent 20–60 px ahead (the
+  preview smooths the polyline) and the **lateral error** from the line,
+  including the car's own `lane` offset;
+* steering is `headingError + atan(k · crossTrack / (v + softening))`, divided
+  by the angle that maps to full lock and rate-limited so the wheel does not
+  snap from lock to lock in one frame;
+* it brakes for the tightest `radiusAt` in the next 260 px, using
+  `v = sqrt(a · r)` as the tyre model;
 * `skill` (0..1) moves the lateral grip and the top-speed cap, so the two bots
   are not clones;
 * `lane` gives each bot its own offset from the centreline, or they drive in
@@ -93,6 +97,22 @@ creeps before the lights; the countdown starts on `onReady`, once the sprites
 are baked, and cannot outlive the screen because it is a `GameComponent`, not a
 `Timer`.
 
+## Corrida
+
+The home screen picks the number of laps (2, 3 or 5) and the garage only
+selects a car from its button — tapping the card used to quit by accident while
+choosing a paint.
+
+The race ends when the player crosses the line on the last lap, or when every
+opponent has finished. The result overlay shows the classification: position,
+laps completed, best lap and total time (gap to the winner after first place).
+A car's lap clock starts when it first crosses the line, so the grid behind the
+line does not count as a lap.
+
+The whole app is landscape-only on mobile (`SystemChrome.setPreferredOrientations`
+in `main.dart`), and the home and garage layouts switch to compact/two-column
+variants on landscape phones.
+
 ## Roadmap
 
 - [x] Drivable Interlagos with variable run-off and kerbs only at corners
@@ -100,4 +120,5 @@ are baked, and cannot outlive the screen because it is a `GameComponent`, not a
 - [x] Garage: rotating preview and acceleration / cornering / top speed per car
 - [x] Helicopter that takes off from a trackside pad, patrols and lands again
 - [x] Two bot opponents on the grid, with a timing board in the HUD
-- [ ] Race weekend (grid, laps, best lap)
+- [x] Race weekend: lap count picker, classification with best laps
+- [ ] Overtaking and car-to-car avoidance

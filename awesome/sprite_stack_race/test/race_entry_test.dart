@@ -66,5 +66,83 @@ void main() {
         ['Player', 'Quick', 'Slow'],
       );
     });
+
+    test('finishers rank ahead of cars still running, by time', () {
+      player.finishTime = 100;
+      quick.finishTime = 90;
+      slow
+        ..laps = 2
+        ..progress = 900;
+
+      expect(
+        state.standings.map((entry) => entry.name),
+        ['Quick', 'Player', 'Slow'],
+      );
+    });
+  });
+
+  group('RaceState finish', () {
+    late RaceState state;
+    late RaceEntry player;
+    late RaceEntry bot;
+
+    setUp(() {
+      state = RaceState(totalLaps: 3);
+      player = RaceEntry(name: 'Player', isPlayer: true, lapLength: 1000);
+      bot = RaceEntry(name: 'Bot', isPlayer: false, lapLength: 1000);
+      state
+        ..addEntry(player)
+        ..addEntry(bot)
+        ..startRace();
+    });
+
+    test('the player crossing the line ends the race', () {
+      player.finishTime = 120;
+
+      state.checkFinish();
+
+      expect(state.finished, isTrue);
+      expect(state.shouldFinish, isTrue);
+    });
+
+    test('every opponent finishing ends the race too', () {
+      bot.finishTime = 130;
+
+      state.checkFinish();
+
+      expect(state.finished, isTrue);
+      expect(state.playerFinished, isFalse);
+      expect(state.opponentsFinished, isTrue);
+    });
+
+    test('nothing finishes while everyone is still out', () {
+      player.laps = 1;
+      bot.laps = 2;
+
+      state.checkFinish();
+
+      expect(state.finished, isFalse);
+    });
+
+    test('the clock stops at the chequered flag', () {
+      state.tick(1.5, 0);
+      expect(state.elapsed, 1.5);
+
+      player.finishTime = 1.5;
+      state.checkFinish();
+      state.tick(2, 0);
+
+      expect(state.elapsed, 1.5);
+    });
+
+    test('startRace resets the clock and the finish flag', () {
+      player.finishTime = 10;
+      state
+        ..checkFinish()
+        ..startRace();
+
+      expect(state.finished, isFalse);
+      expect(state.elapsed, 0);
+    });
   });
 }
