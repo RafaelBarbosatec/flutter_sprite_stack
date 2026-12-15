@@ -936,10 +936,12 @@ class SpriteStack {
           rowOffset,
           shadowArgb,
         );
-        shadowMinX = box.$1;
-        shadowMinY = box.$2;
-        shadowMaxX = box.$3;
-        shadowMaxY = box.$4;
+        if (box.$3 >= box.$1) {
+          shadowMinX = box.$1;
+          shadowMinY = box.$2;
+          shadowMaxX = box.$3;
+          shadowMaxY = box.$4;
+        }
       }
 
       // 2. Body slices, bottom to top, overwriting.
@@ -1007,7 +1009,8 @@ class SpriteStack {
             final ix = sx.toInt();
             final iy = sy.toInt();
             if (ix >= w || iy >= h) continue;
-            final pixel = argbPixels[(rowOffset + iy) * stripWidth + zBase + ix];
+            final pixel =
+                argbPixels[(rowOffset + iy) * stripWidth + zBase + ix];
             if (pixel == 0) continue;
             if (visibility < 1 && !bayerAllows(x, y, visibility)) continue;
             out[idx] = pixel;
@@ -1165,12 +1168,11 @@ class SpriteStack {
       final screenYaw = yaw + part.yaw;
       final cs = math.cos(screenYaw);
       final sn = math.sin(screenYaw);
-      final invScale = 1 / part.scale;
-      final invSquashScale = 1 / (squash * part.scale);
-      final dp = cs * invScale;
-      final dq = -sn * invScale;
-      final rowDp = sn * invSquashScale;
-      final rowDq = cs * invSquashScale;
+      final squashScale = squash * part.scale;
+      final dp = cs / part.scale;
+      final dq = -sn / part.scale;
+      final rowDp = sn / squashScale;
+      final rowDq = cs / squashScale;
       for (var k = 0; k < stack.sliceCount; k++) {
         pieces.add(_CompositePiece(
           stack: stack,
@@ -1523,8 +1525,10 @@ class SpriteStack {
     final sa = frameState.sa;
     final squash = frameState.squash;
 
-    final cc = math.cos(partYaw).abs();
-    final ss = math.sin(partYaw).abs();
+    final cy = math.cos(partYaw);
+    final sy = math.sin(partYaw);
+    final cc = cy.abs();
+    final ss = sy.abs();
     final halfU = partScale * (cc * w / 2 + ss * h / 2);
     final halfV = partScale * (ss * w / 2 + cc * h / 2);
     final xMid = offset.dx * ca - offset.dy * sa + 2;
@@ -1551,8 +1555,6 @@ class SpriteStack {
     final v = -x0 * sa + rise * ca;
     final du = u - offset.dx;
     final dv = v - offset.dy;
-    final cy = math.cos(partYaw);
-    final sy = math.sin(partYaw);
     var pRow = (du * cy + dv * sy) / partScale + w * 0.5;
     var qRow = (-du * sy + dv * cy) / partScale + h * 0.5;
 
@@ -1693,9 +1695,10 @@ class SpriteStack {
       quadCount = 0;
     }
 
+    final strokeWidth = math.max(scale, 0.01);
     for (var y = y0; y <= y1; y++) {
       final top = anchorY + (y - baseY) * scale;
-      final bottom = top + scale;
+      final bottom = top + strokeWidth;
       var idx = y * cw + x0;
       var x = x0;
       while (x <= x1) {
@@ -1713,7 +1716,7 @@ class SpriteStack {
           idx++;
         }
         final left = anchorX + (runStart - cx) * scale;
-        final right = left + (x - runStart) * scale;
+        final right = anchorX + (x - 1 - cx) * scale + strokeWidth;
 
         final p = quadCount * 8;
         pos[p] = left;
@@ -1902,8 +1905,8 @@ class SpriteStack {
   void dispose() => image.dispose();
 }
 
-/// Reusable typed buffers for the software rasterizer, avoiding per-frame
-/// allocations on the hot path.
+/// Reusable typed buffers for the software rasterizer, reducing per-frame
+/// buffer allocations on the hot path.
 class _RasterScratch {
   Uint32List out = Uint32List(0);
   Uint8List alpha = Uint8List(0);

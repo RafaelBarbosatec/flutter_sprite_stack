@@ -168,6 +168,56 @@ void main() {
       final dense6 = groundAt(6);
       final dense24Callback = groundAt(24, colorAt: true);
 
+      final group = SpriteStackGroup(
+        car,
+        children: [
+          SpriteStackChild(
+            stack: car,
+            offset: const ui.Offset(-10, 12),
+            scale: 0.4,
+          ),
+          SpriteStackChild(
+            stack: car,
+            offset: const ui.Offset(10, 12),
+            scale: 0.4,
+          ),
+          SpriteStackChild(
+            stack: car,
+            offset: const ui.Offset(-10, -12),
+            scale: 0.4,
+          ),
+          SpriteStackChild(
+            stack: car,
+            offset: const ui.Offset(10, -12),
+            scale: 0.4,
+          ),
+        ],
+      );
+
+      final perspScene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0.4,
+          pitch: 1.1,
+          distance: 480,
+          target: const SpriteStackPoint(0, 0, 30),
+        ),
+        zoom: 1.2,
+        sky: const SpriteStackSky(
+          top: ui.Color(0xFF070D16),
+          horizon: ui.Color(0xFF27435E),
+          bottom: fade,
+        ),
+        ground: SpriteStackGround(
+          extent: 900,
+          step: 0,
+          textureMode: SpriteStackGroundTextureMode.perspective,
+          texture: SpriteStackGroundTexture.image(
+            car.image,
+            tileSize: 128,
+          ),
+        ),
+      );
+
       // Warm up the JIT and the image cache.
       _measure(scene, size, frames: 12);
       _measure(groundOnly, size, frames: 12);
@@ -182,12 +232,15 @@ void main() {
       _measure(dense12, size, frames: 6);
       _measure(dense6, size, frames: 6);
       _measure(dense24Callback, size, frames: 6);
+      _measureGroup(group, size, frames: 12);
+      _measure(perspScene, size, frames: 6);
 
       // Three rounds in the same process: shared CI runners vary a lot between
       // jobs, so the spread matters as much as the median.
       final full = <_Stats>[];
       final ground = <_Stats>[];
       final single = <_Stats>[];
+      final composite = <_Stats>[];
       final stillOff = <_Stats>[];
       final stillOn = <_Stats>[];
       final tiersOff = <_Stats>[];
@@ -199,10 +252,12 @@ void main() {
       final density12 = <_Stats>[];
       final density6 = <_Stats>[];
       final density24Callback = <_Stats>[];
+      final perspGround = <_Stats>[];
       for (var round = 0; round < 3; round++) {
         full.add(_measure(scene, size, frames: 40));
         ground.add(_measure(groundOnly, size, frames: 40));
         single.add(_measureProp(car, size, frames: 80));
+        composite.add(_measureGroup(group, size, frames: 60));
         stillOff.add(_measureStill(still, size, frames: 40));
         stillOn.add(_measureStill(stillCached, size, frames: 40));
         tiersOff.add(_measure(inkOn, size, frames: 40));
@@ -214,11 +269,13 @@ void main() {
         density12.add(_measure(dense12, size, frames: 24));
         density6.add(_measure(dense6, size, frames: 24));
         density24Callback.add(_measure(dense24Callback, size, frames: 24));
+        perspGround.add(_measure(perspScene, size, frames: 24));
       }
 
       _report('scene_paint_13_props_400_cells', full);
       _report('ground_400_cells', ground);
       _report('single_prop_render', single);
+      _report('composite_group_render', composite);
       _report('still_frame_13_props_no_cache', stillOff);
       _report('still_frame_13_props_cached', stillOn);
       _report('tiny_props_60_ink_and_shadow', tiersOff);
@@ -231,6 +288,7 @@ void main() {
       _report('ground_window_22500_cells_cell12', density12);
       _report('ground_window_90000_cells_cell6', density6);
       _report('ground_window_5625_cells_cell24_colorAt', density24Callback);
+      _report('ground_perspective_mesh', perspGround);
 
       // Loose sanity checks so a catastrophic regression fails the build
       // instead of only printing a slow number.
@@ -303,6 +361,30 @@ _Stats _measureProp(
     final canvas = ui.Canvas(recorder);
     final watch = Stopwatch()..start();
     stack.render(
+      canvas,
+      position: ui.Offset(size.width / 2, size.height * 0.7),
+      yaw: i * 0.03,
+      pitch: 0.9,
+      scale: 4,
+    );
+    watch.stop();
+    recorder.endRecording().dispose();
+    samples.add(watch.elapsedMicroseconds / 1000);
+  }
+  return _stats(samples);
+}
+
+_Stats _measureGroup(
+  SpriteStackGroup group,
+  ui.Size size, {
+  required int frames,
+}) {
+  final samples = <double>[];
+  for (var i = 0; i < frames; i++) {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final watch = Stopwatch()..start();
+    group.render(
       canvas,
       position: ui.Offset(size.width / 2, size.height * 0.7),
       yaw: i * 0.03,

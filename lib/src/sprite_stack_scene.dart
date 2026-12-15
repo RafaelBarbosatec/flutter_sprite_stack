@@ -547,6 +547,7 @@ class SpriteStackScene {
     _stillPicture = null;
     _stillKey = null;
     _stillFrameHits = 0;
+    _disposeGroundShader();
   }
 
   /// Applies a [SpriteStackSceneDetail]: the culling size, the outline and
@@ -1901,7 +1902,10 @@ class SpriteStackScene {
 
   void _paintGround(Canvas canvas, Size size, SpriteStackCameraBasis basis) {
     final ground = this.ground;
-    if (ground == null || ground.extent <= 0) return;
+    if (ground == null || ground.extent <= 0) {
+      _disposeGroundShader();
+      return;
+    }
 
     // The window of world cells and grid lines the floor covers. Anchored at the
     // origin by default; with `followCamera` it recentres on the eye so the
@@ -1939,6 +1943,7 @@ class SpriteStackScene {
       if (perspective) {
         _paintGroundPerspective(canvas, size, basis, ground);
       } else {
+        _disposeGroundShader();
         _paintGroundCells(
           canvas,
           size,
@@ -1950,6 +1955,8 @@ class SpriteStackScene {
           cellParityY,
         );
       }
+    } else {
+      _disposeGroundShader();
     }
     if (step <= 0) return;
 
@@ -2110,96 +2117,102 @@ class SpriteStackScene {
     }
 
     final maxQuads = math.min(16383, cols * rows);
-    _ensureGroundVertexCapacity(maxQuads * 4, maxQuads * 6);
-    final pos = _groundPositions;
-    final tex = _groundTexels;
-    final idxs = _groundIndices;
+    final buffers = _acquireGroundBuffers();
+    try {
+      buffers.ensureVertexCapacity(maxQuads * 4, maxQuads * 6);
+      final pos = buffers.positions;
+      final tex = buffers.texels;
+      final idxs = buffers.indices;
 
-    final tileMode = texture.repeat ? TileMode.repeated : TileMode.decal;
-    if (_groundShader == null ||
-        !identical(_groundShaderImage, image) ||
-        _groundShaderRepeat != texture.repeat ||
-        _groundShaderQuality != texture.filterQuality) {
-      _groundShader?.dispose();
-      _groundShader = ImageShader(
-        image,
-        tileMode,
-        tileMode,
-        _identityMatrix,
-        filterQuality: texture.filterQuality,
-      );
-      _groundShaderImage = image;
-      _groundShaderRepeat = texture.repeat;
-      _groundShaderQuality = texture.filterQuality;
-      _groundShaderPaint.shader = _groundShader;
-    }
-
-    var quadCount = 0;
-    void flush() {
-      if (quadCount == 0) return;
-      final vertices = Vertices.raw(
-        VertexMode.triangles,
-        Float32List.sublistView(pos, 0, quadCount * 8),
-        textureCoordinates: Float32List.sublistView(tex, 0, quadCount * 8),
-        indices: Uint16List.sublistView(idxs, 0, quadCount * 6),
-      );
-      canvas.drawVertices(vertices, BlendMode.srcOver, _groundShaderPaint);
-      vertices.dispose();
-      quadCount = 0;
-    }
-
-    for (var r = 0; r < rows; r++) {
-      final y0 = r * cell;
-      final y1 = math.min(y0 + cell, size.height);
-      final row0 = r * gridCols;
-      final row1 = row0 + gridCols;
-      for (var c = 0; c < cols; c++) {
-        final i00 = row0 + c;
-        final i10 = i00 + 1;
-        final i01 = row1 + c;
-        final i11 = i01 + 1;
-        if (gridValid[i00] == 0 ||
-            gridValid[i10] == 0 ||
-            gridValid[i11] == 0 ||
-            gridValid[i01] == 0) {
-          continue;
-        }
-        final x0 = c * cell;
-        final x1 = math.min(x0 + cell, size.width);
-
-        final p = quadCount * 8;
-        pos[p] = x0;
-        pos[p + 1] = y0;
-        pos[p + 2] = x1;
-        pos[p + 3] = y0;
-        pos[p + 4] = x1;
-        pos[p + 5] = y1;
-        pos[p + 6] = x0;
-        pos[p + 7] = y1;
-
-        tex[p] = gridTexels[i00 * 2];
-        tex[p + 1] = gridTexels[i00 * 2 + 1];
-        tex[p + 2] = gridTexels[i10 * 2];
-        tex[p + 3] = gridTexels[i10 * 2 + 1];
-        tex[p + 4] = gridTexels[i11 * 2];
-        tex[p + 5] = gridTexels[i11 * 2 + 1];
-        tex[p + 6] = gridTexels[i01 * 2];
-        tex[p + 7] = gridTexels[i01 * 2 + 1];
-
-        final vBase = quadCount * 4;
-        final idx = quadCount * 6;
-        idxs[idx] = vBase;
-        idxs[idx + 1] = vBase + 1;
-        idxs[idx + 2] = vBase + 2;
-        idxs[idx + 3] = vBase;
-        idxs[idx + 4] = vBase + 2;
-        idxs[idx + 5] = vBase + 3;
-
-        quadCount++;
-        if (quadCount == 16383) flush();
+      final tileMode = texture.repeat ? TileMode.repeated : TileMode.decal;
+      if (_groundShader == null ||
+          !identical(_groundShaderImage, image) ||
+          _groundShaderRepeat != texture.repeat ||
+          _groundShaderQuality != texture.filterQuality) {
+        final nextShader = ImageShader(
+          image,
+          tileMode,
+          tileMode,
+          _identityMatrix,
+          filterQuality: texture.filterQuality,
+        );
+        _groundShader?.dispose();
+        _groundShader = nextShader;
+        _groundShaderImage = image;
+        _groundShaderRepeat = texture.repeat;
+        _groundShaderQuality = texture.filterQuality;
+        _groundShaderPaint.shader = nextShader;
       }
+
+      var quadCount = 0;
+      void flush() {
+        if (quadCount == 0) return;
+        final vertices = Vertices.raw(
+          VertexMode.triangles,
+          Float32List.sublistView(pos, 0, quadCount * 8),
+          textureCoordinates: Float32List.sublistView(tex, 0, quadCount * 8),
+          indices: Uint16List.sublistView(idxs, 0, quadCount * 6),
+        );
+        canvas.drawVertices(vertices, BlendMode.srcOver, _groundShaderPaint);
+        vertices.dispose();
+        quadCount = 0;
+      }
+
+      for (var r = 0; r < rows; r++) {
+        final y0 = r * cell;
+        final y1 = math.min(y0 + cell, size.height);
+        final row0 = r * gridCols;
+        final row1 = row0 + gridCols;
+        for (var c = 0; c < cols; c++) {
+          final i00 = row0 + c;
+          final i10 = i00 + 1;
+          final i01 = row1 + c;
+          final i11 = i01 + 1;
+          if (gridValid[i00] == 0 ||
+              gridValid[i10] == 0 ||
+              gridValid[i11] == 0 ||
+              gridValid[i01] == 0) {
+            continue;
+          }
+          final x0 = c * cell;
+          final x1 = math.min(x0 + cell, size.width);
+
+          final p = quadCount * 8;
+          pos[p] = x0;
+          pos[p + 1] = y0;
+          pos[p + 2] = x1;
+          pos[p + 3] = y0;
+          pos[p + 4] = x1;
+          pos[p + 5] = y1;
+          pos[p + 6] = x0;
+          pos[p + 7] = y1;
+
+          tex[p] = gridTexels[i00 * 2];
+          tex[p + 1] = gridTexels[i00 * 2 + 1];
+          tex[p + 2] = gridTexels[i10 * 2];
+          tex[p + 3] = gridTexels[i10 * 2 + 1];
+          tex[p + 4] = gridTexels[i11 * 2];
+          tex[p + 5] = gridTexels[i11 * 2 + 1];
+          tex[p + 6] = gridTexels[i01 * 2];
+          tex[p + 7] = gridTexels[i01 * 2 + 1];
+
+          final vBase = quadCount * 4;
+          final idx = quadCount * 6;
+          idxs[idx] = vBase;
+          idxs[idx + 1] = vBase + 1;
+          idxs[idx + 2] = vBase + 2;
+          idxs[idx + 3] = vBase;
+          idxs[idx + 4] = vBase + 2;
+          idxs[idx + 5] = vBase + 3;
+
+          quadCount++;
+          if (quadCount == 16383) flush();
+        }
+      }
+      flush();
+    } finally {
+      buffers.inUse = false;
     }
-    flush();
   }
 
   static final Paint _groundVertexPaint = Paint()
@@ -2212,25 +2225,26 @@ class SpriteStackScene {
   bool? _groundShaderRepeat;
   FilterQuality? _groundShaderQuality;
 
+  void _disposeGroundShader() {
+    _groundShader?.dispose();
+    _groundShader = null;
+    _groundShaderImage = null;
+    _groundShaderRepeat = null;
+    _groundShaderQuality = null;
+    _groundShaderPaint.shader = null;
+  }
+
   Float32List _perspGridTexels = Float32List(0);
   Uint8List _perspGridValid = Uint8List(0);
 
-  Float64List _groundRowA = Float64List(0);
-  Float64List _groundRowB = Float64List(0);
-  Float32List _groundPositions = Float32List(0);
-  Float32List _groundTexels = Float32List(0);
-  Int32List _groundColors = Int32List(0);
-  Uint16List _groundIndices = Uint16List(0);
+  final _GroundBatchBuffers _groundBuffers = _GroundBatchBuffers();
 
-  void _ensureGroundVertexCapacity(int vertexCap, int indexCap) {
-    if (_groundPositions.length < vertexCap * 2) {
-      _groundPositions = Float32List(vertexCap * 2);
-      _groundTexels = Float32List(vertexCap * 2);
-      _groundColors = Int32List(vertexCap);
+  _GroundBatchBuffers _acquireGroundBuffers() {
+    if (!_groundBuffers.inUse) {
+      _groundBuffers.inUse = true;
+      return _groundBuffers;
     }
-    if (_groundIndices.length < indexCap) {
-      _groundIndices = Uint16List(indexCap);
-    }
+    return _GroundBatchBuffers()..inUse = true;
   }
 
   void _paintGroundCells(
@@ -2267,128 +2281,215 @@ class SpriteStackScene {
     final rzRight = rz * right.z;
     final rzUp = rz * up.z;
 
-    final rowFloats = (count + 1) * 3;
-    if (_groundRowA.length < rowFloats) {
-      _groundRowA = Float64List(rowFloats);
-      _groundRowB = Float64List(rowFloats);
-    }
-    var prevRow = _groundRowA;
-    var currRow = _groundRowB;
+    final buffers = _acquireGroundBuffers();
+    try {
+      final rowFloats = (count + 1) * 3;
+      buffers.ensureRowCapacity(rowFloats);
+      var prevRow = buffers.rowA;
+      var currRow = buffers.rowB;
 
-    void projectRow(double wy, Float64List row) {
-      final ry = wy - eye.y;
-      final baseDepth = ry * forward.y + rzFwd;
-      final baseRight = ry * right.y + rzRight;
-      final baseUp = ry * up.y + rzUp;
-      for (var ix = 0; ix <= count; ix++) {
-        final wx = ix == count ? farX : originX + ix * cellSize;
-        final rx = wx - eye.x;
-        final depth = rx * forward.x + baseDepth;
-        final at = ix * 3;
-        row[at] = depth;
-        if (depth >= near) {
-          final s = focal / depth;
-          row[at + 1] = halfWidth + (rx * right.x + baseRight) * s;
-          row[at + 2] = halfHeight - (rx * up.x + baseUp) * s;
+      void projectRow(double wy, Float64List row) {
+        final ry = wy - eye.y;
+        final baseDepth = ry * forward.y + rzFwd;
+        final baseRight = ry * right.y + rzRight;
+        final baseUp = ry * up.y + rzUp;
+        for (var ix = 0; ix <= count; ix++) {
+          final wx = ix == count ? farX : originX + ix * cellSize;
+          final rx = wx - eye.x;
+          final depth = rx * forward.x + baseDepth;
+          final at = ix * 3;
+          row[at] = depth;
+          if (depth >= near) {
+            final s = focal / depth;
+            row[at + 1] = halfWidth + (rx * right.x + baseRight) * s;
+            row[at + 2] = halfHeight - (rx * up.x + baseUp) * s;
+          }
         }
       }
-    }
 
-    _ensureGroundVertexCapacity(4096, 8192);
-    var vertexCount = 0;
-    var indexCount = 0;
+      buffers.ensureVertexCapacity(4096, 6144);
+      var vertexCount = 0;
+      var indexCount = 0;
 
-    void flush() {
-      if (indexCount == 0) return;
-      final vertices = Vertices.raw(
-        VertexMode.triangles,
-        Float32List.sublistView(_groundPositions, 0, vertexCount * 2),
-        colors: Int32List.sublistView(_groundColors, 0, vertexCount),
-        indices: Uint16List.sublistView(_groundIndices, 0, indexCount),
-      );
-      canvas.drawVertices(vertices, BlendMode.modulate, _groundVertexPaint);
-      vertices.dispose();
-      vertexCount = 0;
-      indexCount = 0;
-    }
-
-    void emitPolygon(List<Offset> poly, int argb) {
-      final n = poly.length;
-      if (n < 3) return;
-      final addedIndices = (n - 2) * 3;
-      if (vertexCount + n > 65535) flush();
-      _ensureGroundVertexCapacity(vertexCount + n, indexCount + addedIndices);
-      final pos = _groundPositions;
-      final cols = _groundColors;
-      final idxs = _groundIndices;
-      final base = vertexCount;
-      for (var i = 0; i < n; i++) {
-        final pt = poly[i];
-        final p = (base + i) * 2;
-        pos[p] = pt.dx;
-        pos[p + 1] = pt.dy;
-        cols[base + i] = argb;
+      void flush() {
+        if (indexCount == 0) return;
+        final vertices = Vertices.raw(
+          VertexMode.triangles,
+          Float32List.sublistView(buffers.positions, 0, vertexCount * 2),
+          colors: Int32List.sublistView(buffers.colors, 0, vertexCount),
+          indices: Uint16List.sublistView(buffers.indices, 0, indexCount),
+        );
+        canvas.drawVertices(vertices, BlendMode.modulate, _groundVertexPaint);
+        vertices.dispose();
+        vertexCount = 0;
+        indexCount = 0;
       }
-      for (var i = 1; i < n - 1; i++) {
-        idxs[indexCount++] = base;
-        idxs[indexCount++] = base + i;
-        idxs[indexCount++] = base + i + 1;
+
+      void emitPolygon(List<Offset> poly, int argb) {
+        final n = poly.length;
+        if (n < 3) return;
+        final addedIndices = (n - 2) * 3;
+        if (vertexCount + n > 65535) flush();
+        buffers.ensureVertexCapacity(
+          vertexCount + n,
+          indexCount + addedIndices,
+          usedVertices: vertexCount,
+          usedIndices: indexCount,
+        );
+        final pos = buffers.positions;
+        final cols = buffers.colors;
+        final idxs = buffers.indices;
+        final base = vertexCount;
+        for (var i = 0; i < n; i++) {
+          final pt = poly[i];
+          final p = (base + i) * 2;
+          pos[p] = pt.dx;
+          pos[p + 1] = pt.dy;
+          cols[base + i] = argb;
+        }
+        for (var i = 1; i < n - 1; i++) {
+          idxs[indexCount++] = base;
+          idxs[indexCount++] = base + i;
+          idxs[indexCount++] = base + i + 1;
+        }
+        vertexCount += n;
       }
-      vertexCount += n;
-    }
 
-    final checker = ground.checker;
-    final checkerLen = checker.length;
-    final colorAt = ground.colorAt;
-    final texture = ground.texture;
-    final fill = ground.fill;
-    final fadeColor = ground.fadeColor;
-    final fadeDistance = ground.fadeDistance;
+      final checker = ground.checker;
+      final checkerLen = checker.length;
+      final colorAt = ground.colorAt;
+      final texture = ground.texture;
+      final fill = ground.fill;
+      final fadeColor = ground.fadeColor;
+      final fadeDistance = ground.fadeDistance;
 
-    projectRow(originY, prevRow);
+      projectRow(originY, prevRow);
 
-    for (var iy = 0; iy < count; iy++) {
-      final y0 = originY + iy * cellSize;
-      final y1 = math.min(y0 + cellSize, farY);
-      projectRow(y1, currRow);
+      for (var iy = 0; iy < count; iy++) {
+        final y0 = originY + iy * cellSize;
+        final y1 = math.min(y0 + cellSize, farY);
+        projectRow(y1, currRow);
 
-      for (var ix = 0; ix < count; ix++) {
-        final a0 = ix * 3;
-        final a1 = a0 + 3;
-        final d00 = prevRow[a0];
-        final d10 = prevRow[a1];
-        final d01 = currRow[a0];
-        final d11 = currRow[a1];
+        for (var ix = 0; ix < count; ix++) {
+          final a0 = ix * 3;
+          final a1 = a0 + 3;
+          final d00 = prevRow[a0];
+          final d10 = prevRow[a1];
+          final d01 = currRow[a0];
+          final d11 = currRow[a1];
 
-        // All four corners behind the near plane: cell is invisible.
-        if (d00 < near && d10 < near && d01 < near && d11 < near) continue;
+          // All four corners behind the near plane: cell is invisible.
+          if (d00 < near && d10 < near && d01 < near && d11 < near) continue;
 
-        final allInFront =
-            d00 >= near && d10 >= near && d01 >= near && d11 >= near;
-        if (allInFront) {
-          final sx00 = prevRow[a0 + 1];
-          final sy00 = prevRow[a0 + 2];
-          final sx10 = prevRow[a1 + 1];
-          final sy10 = prevRow[a1 + 2];
-          final sx01 = currRow[a0 + 1];
-          final sy01 = currRow[a0 + 2];
-          final sx11 = currRow[a1 + 1];
-          final sy11 = currRow[a1 + 2];
+          final allInFront =
+              d00 >= near && d10 >= near && d01 >= near && d11 >= near;
+          if (allInFront) {
+            final sx00 = prevRow[a0 + 1];
+            final sy00 = prevRow[a0 + 2];
+            final sx10 = prevRow[a1 + 1];
+            final sy10 = prevRow[a1 + 2];
+            final sx01 = currRow[a0 + 1];
+            final sy01 = currRow[a0 + 2];
+            final sx11 = currRow[a1 + 1];
+            final sy11 = currRow[a1 + 2];
 
-          // Screen-space AABB reject.
-          if ((sx00 < -1 && sx10 < -1 && sx01 < -1 && sx11 < -1) ||
-              (sx00 > maxScreenX &&
-                  sx10 > maxScreenX &&
-                  sx01 > maxScreenX &&
-                  sx11 > maxScreenX) ||
-              (sy00 < -1 && sy10 < -1 && sy01 < -1 && sy11 < -1) ||
-              (sy00 > maxScreenY &&
-                  sy10 > maxScreenY &&
-                  sy01 > maxScreenY &&
-                  sy11 > maxScreenY)) {
+            // Screen-space AABB reject.
+            if ((sx00 < -1 && sx10 < -1 && sx01 < -1 && sx11 < -1) ||
+                (sx00 > maxScreenX &&
+                    sx10 > maxScreenX &&
+                    sx01 > maxScreenX &&
+                    sx11 > maxScreenX) ||
+                (sy00 < -1 && sy10 < -1 && sy01 < -1 && sy11 < -1) ||
+                (sy00 > maxScreenY &&
+                    sy10 > maxScreenY &&
+                    sy01 > maxScreenY &&
+                    sy11 > maxScreenY)) {
+              continue;
+            }
+
+            final x0 = originX + ix * cellSize;
+            final x1 = math.min(x0 + cellSize, farX);
+            final centerX = (x0 + x1) * 0.5;
+            final centerY = (y0 + y1) * 0.5;
+
+            var color = colorAt?.call(centerX, centerY);
+            color ??= texture?.colorAt(centerX, centerY);
+            color ??= checkerLen > 0
+                ? checker[(ix + cellX + iy + cellY) % checkerLen]
+                : fill;
+            if (color == null) continue;
+
+            if (fadeColor != null && fadeDistance > 0) {
+              final depth = (d00 + d10 + d01 + d11) * 0.25;
+              final t = (depth / fadeDistance).clamp(0.0, 1.0).toDouble();
+              if (t > 0) color = Color.lerp(color, fadeColor, t)!;
+            }
+            final argb = color.toARGB32();
+
+            // Fast path: all four corners inside the screen clip rect.
+            if (sx00 >= -1 &&
+                sx00 <= maxScreenX &&
+                sy00 >= -1 &&
+                sy00 <= maxScreenY &&
+                sx10 >= -1 &&
+                sx10 <= maxScreenX &&
+                sy10 >= -1 &&
+                sy10 <= maxScreenY &&
+                sx11 >= -1 &&
+                sx11 <= maxScreenX &&
+                sy11 >= -1 &&
+                sy11 <= maxScreenY &&
+                sx01 >= -1 &&
+                sx01 <= maxScreenX &&
+                sy01 >= -1 &&
+                sy01 <= maxScreenY) {
+              if (vertexCount + 4 > 65535) flush();
+              buffers.ensureVertexCapacity(
+                vertexCount + 4,
+                indexCount + 6,
+                usedVertices: vertexCount,
+                usedIndices: indexCount,
+              );
+              final pos = buffers.positions;
+              final cols = buffers.colors;
+              final idxs = buffers.indices;
+              final base = vertexCount;
+              final p = base * 2;
+              pos[p] = sx00;
+              pos[p + 1] = sy00;
+              pos[p + 2] = sx10;
+              pos[p + 3] = sy10;
+              pos[p + 4] = sx11;
+              pos[p + 5] = sy11;
+              pos[p + 6] = sx01;
+              pos[p + 7] = sy01;
+              cols[base] = argb;
+              cols[base + 1] = argb;
+              cols[base + 2] = argb;
+              cols[base + 3] = argb;
+              idxs[indexCount++] = base;
+              idxs[indexCount++] = base + 1;
+              idxs[indexCount++] = base + 2;
+              idxs[indexCount++] = base;
+              idxs[indexCount++] = base + 2;
+              idxs[indexCount++] = base + 3;
+              vertexCount += 4;
+            } else {
+              final visible = clipGroundPolygonToRect(
+                <Offset>[
+                  Offset(sx00, sy00),
+                  Offset(sx10, sy10),
+                  Offset(sx11, sy11),
+                  Offset(sx01, sy01),
+                ],
+                screenClipRect,
+              );
+              emitPolygon(visible, argb);
+            }
             continue;
           }
 
+          // Straddles the near plane: clip in 3D, project, clip to screen rect.
           final x0 = originX + ix * cellSize;
           final x1 = math.min(x0 + cellSize, farX);
           final centerX = (x0 + x1) * 0.5;
@@ -2406,108 +2507,33 @@ class SpriteStackScene {
             final t = (depth / fadeDistance).clamp(0.0, 1.0).toDouble();
             if (t > 0) color = Color.lerp(color, fadeColor, t)!;
           }
-          final argb = color.toARGB32();
 
-          // Fast path: all four corners inside the screen clip rect.
-          if (sx00 >= -1 &&
-              sx00 <= maxScreenX &&
-              sy00 >= -1 &&
-              sy00 <= maxScreenY &&
-              sx10 >= -1 &&
-              sx10 <= maxScreenX &&
-              sy10 >= -1 &&
-              sy10 <= maxScreenY &&
-              sx11 >= -1 &&
-              sx11 <= maxScreenX &&
-              sy11 >= -1 &&
-              sy11 <= maxScreenY &&
-              sx01 >= -1 &&
-              sx01 <= maxScreenX &&
-              sy01 >= -1 &&
-              sy01 <= maxScreenY) {
-            if (vertexCount + 4 > 65535) flush();
-            _ensureGroundVertexCapacity(vertexCount + 4, indexCount + 6);
-            final pos = _groundPositions;
-            final cols = _groundColors;
-            final idxs = _groundIndices;
-            final base = vertexCount;
-            final p = base * 2;
-            pos[p] = sx00;
-            pos[p + 1] = sy00;
-            pos[p + 2] = sx10;
-            pos[p + 3] = sy10;
-            pos[p + 4] = sx11;
-            pos[p + 5] = sy11;
-            pos[p + 6] = sx01;
-            pos[p + 7] = sy01;
-            cols[base] = argb;
-            cols[base + 1] = argb;
-            cols[base + 2] = argb;
-            cols[base + 3] = argb;
-            idxs[indexCount++] = base;
-            idxs[indexCount++] = base + 1;
-            idxs[indexCount++] = base + 2;
-            idxs[indexCount++] = base;
-            idxs[indexCount++] = base + 2;
-            idxs[indexCount++] = base + 3;
-            vertexCount += 4;
-          } else {
-            final visible = clipGroundPolygonToRect(
-              <Offset>[
-                Offset(sx00, sy00),
-                Offset(sx10, sy10),
-                Offset(sx11, sy11),
-                Offset(sx01, sy01),
-              ],
-              screenClipRect,
-            );
-            emitPolygon(visible, argb);
-          }
-          continue;
+          final clipped = _clipGroundPolygon(
+            <SpriteStackPoint>[
+              SpriteStackPoint(x0, y0, 0),
+              SpriteStackPoint(x1, y0, 0),
+              SpriteStackPoint(x1, y1, 0),
+              SpriteStackPoint(x0, y1, 0),
+            ],
+            basis,
+          );
+          if (clipped.length < 3) continue;
+          final projected = <Offset>[
+            for (final point in clipped) _toScreen(point, size, basis),
+          ];
+          final visible = clipGroundPolygonToRect(projected, screenClipRect);
+          emitPolygon(visible, color.toARGB32());
         }
 
-        // Straddles the near plane: clip in 3D, project, clip to screen rect.
-        final x0 = originX + ix * cellSize;
-        final x1 = math.min(x0 + cellSize, farX);
-        final centerX = (x0 + x1) * 0.5;
-        final centerY = (y0 + y1) * 0.5;
-
-        var color = colorAt?.call(centerX, centerY);
-        color ??= texture?.colorAt(centerX, centerY);
-        color ??= checkerLen > 0
-            ? checker[(ix + cellX + iy + cellY) % checkerLen]
-            : fill;
-        if (color == null) continue;
-
-        if (fadeColor != null && fadeDistance > 0) {
-          final depth = (d00 + d10 + d01 + d11) * 0.25;
-          final t = (depth / fadeDistance).clamp(0.0, 1.0).toDouble();
-          if (t > 0) color = Color.lerp(color, fadeColor, t)!;
-        }
-
-        final clipped = _clipGroundPolygon(
-          <SpriteStackPoint>[
-            SpriteStackPoint(x0, y0, 0),
-            SpriteStackPoint(x1, y0, 0),
-            SpriteStackPoint(x1, y1, 0),
-            SpriteStackPoint(x0, y1, 0),
-          ],
-          basis,
-        );
-        if (clipped.length < 3) continue;
-        final projected = <Offset>[
-          for (final point in clipped) _toScreen(point, size, basis),
-        ];
-        final visible = clipGroundPolygonToRect(projected, screenClipRect);
-        emitPolygon(visible, color.toARGB32());
+        final tmp = prevRow;
+        prevRow = currRow;
+        currRow = tmp;
       }
 
-      final tmp = prevRow;
-      prevRow = currRow;
-      currRow = tmp;
+      flush();
+    } finally {
+      buffers.inUse = false;
     }
-
-    flush();
   }
 
   /// Sutherland-Hodgman against the camera's near plane.
@@ -2593,4 +2619,61 @@ class _Drawable {
   final SpriteStackSceneObject object;
   final SpriteStackSceneProjection projection;
   final int step;
+}
+
+/// Reusable typed buffers for ground cell and perspective mesh batching,
+/// guarded against re-entrant `paint` calls.
+class _GroundBatchBuffers {
+  Float64List rowA = Float64List(0);
+  Float64List rowB = Float64List(0);
+  Float32List positions = Float32List(0);
+  Float32List texels = Float32List(0);
+  Int32List colors = Int32List(0);
+  Uint16List indices = Uint16List(0);
+  bool inUse = false;
+
+  void ensureRowCapacity(int floats) {
+    if (rowA.length < floats) {
+      rowA = Float64List(floats);
+      rowB = Float64List(floats);
+    }
+  }
+
+  void ensureVertexCapacity(
+    int vertexCap,
+    int indexCap, {
+    int usedVertices = 0,
+    int usedIndices = 0,
+  }) {
+    final currentVerts = colors.length;
+    if (currentVerts < vertexCap) {
+      var next = currentVerts == 0 ? 4096 : currentVerts;
+      while (next < vertexCap) {
+        next = math.min(65535, next * 2);
+      }
+      final nextPositions = Float32List(next * 2);
+      final nextTexels = Float32List(next * 2);
+      final nextColors = Int32List(next);
+      if (usedVertices > 0) {
+        nextPositions.setRange(0, usedVertices * 2, positions);
+        nextTexels.setRange(0, usedVertices * 2, texels);
+        nextColors.setRange(0, usedVertices, colors);
+      }
+      positions = nextPositions;
+      texels = nextTexels;
+      colors = nextColors;
+    }
+    final currentIndices = indices.length;
+    if (currentIndices < indexCap) {
+      var next = currentIndices == 0 ? 6144 : currentIndices;
+      while (next < indexCap) {
+        next *= 2;
+      }
+      final nextIndices = Uint16List(next);
+      if (usedIndices > 0) {
+        nextIndices.setRange(0, usedIndices, indices);
+      }
+      indices = nextIndices;
+    }
+  }
 }

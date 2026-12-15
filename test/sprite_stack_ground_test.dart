@@ -150,6 +150,43 @@ void main() {
     }
     expect(gridPixels, greaterThan(0), reason: 'grid lines were all clipped');
   });
+
+  test('a dense floor exceeding the initial batch capacity paints every cell',
+      () async {
+    // 2400 * 2 / 90 = 54x54 = 2916 cells (> 1024 quads / 4096 vertices), so the
+    // ground batcher has to grow its vertex buffer mid-frame without dropping
+    // earlier cells.
+    final dense = SpriteStackScene(
+      camera: SpriteStackCamera.orbit(
+        yaw: 0.4,
+        pitch: 1.15,
+        distance: 520,
+        target: SpriteStackPoint.zero,
+      ),
+      zoom: 1.0,
+      background: const ui.Color(0xFF00FF00),
+      ground: const SpriteStackGround(
+        extent: 2400,
+        step: 0,
+        cellSize: 90,
+        checker: [ui.Color(0xFF101B26), ui.Color(0xFF16232F)],
+      ),
+    );
+
+    final painted = await _render(dense, canvas);
+
+    // Every sample across the entire lower 80% of the canvas must be floor
+    // (never backdrop from a lost/zeroed vertex batch).
+    for (var y = canvas.height * 0.25; y < canvas.height; y += 9) {
+      for (var x = 4.0; x < canvas.width; x += 13) {
+        expect(
+          pixelAt(painted, Offset(x, y)),
+          isNot(backdrop),
+          reason: 'backdrop showing through dense floor at ($x, $y)',
+        );
+      }
+    }
+  });
 }
 
 Future<Uint8List> _render(SpriteStackScene scene, Size size) async {
