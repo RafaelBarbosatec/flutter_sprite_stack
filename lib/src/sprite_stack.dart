@@ -1542,10 +1542,12 @@ class SpriteStack {
     if (bx1 < bx0 || by1 < by0) return (1, 1, 0, 0);
 
     final screenYaw = frameState.yaw + partYaw;
-    final dp = math.cos(screenYaw) / partScale;
-    final dq = -math.sin(screenYaw) / partScale;
-    final rowDp = math.sin(screenYaw) / (squash * partScale);
-    final rowDq = math.cos(screenYaw) / (squash * partScale);
+    final cs = math.cos(screenYaw);
+    final sn = math.sin(screenYaw);
+    final dp = cs / partScale;
+    final dq = -sn / partScale;
+    final rowDp = sn / (squash * partScale);
+    final rowDq = cs / (squash * partScale);
 
     // Undo the shadow's own +2, +3 shift before mapping back to the mask.
     final x0 = (frameState.ix0 + bx0).toDouble() - 2;

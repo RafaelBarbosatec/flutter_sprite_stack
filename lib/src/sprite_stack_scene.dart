@@ -2646,9 +2646,10 @@ class _GroundBatchBuffers {
     int usedIndices = 0,
   }) {
     final currentVerts = colors.length;
-    if (currentVerts < vertexCap) {
+    final targetVerts = math.min(65535, vertexCap);
+    if (currentVerts < targetVerts) {
       var next = currentVerts == 0 ? 4096 : currentVerts;
-      while (next < vertexCap) {
+      while (next < targetVerts) {
         next = math.min(65535, next * 2);
       }
       final nextPositions = Float32List(next * 2);
