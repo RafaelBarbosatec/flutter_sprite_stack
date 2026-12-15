@@ -579,25 +579,22 @@ class SpriteStack {
         gy - heightFor(pitch: pitch, spacing: spacing) * scale * rollPivot;
     final c = math.cos(roll);
     final s = math.sin(roll);
-    var minX = double.infinity;
-    var minY = double.infinity;
-    var maxX = double.negativeInfinity;
-    var maxY = double.negativeInfinity;
-    for (final corner in <Offset>[
-      Offset.zero,
-      Offset(boxW, 0),
-      Offset(boxW, boxH),
-      Offset(0, boxH),
-    ]) {
-      final dx = corner.dx - gx;
-      final dy = corner.dy - pivotY;
-      final x = gx + dx * c - dy * s;
-      final y = pivotY + dx * s + dy * c;
-      minX = math.min(minX, x);
-      minY = math.min(minY, y);
-      maxX = math.max(maxX, x);
-      maxY = math.max(maxY, y);
-    }
+    final dx0 = -gx;
+    final dx1 = boxW - gx;
+    final dy0 = -pivotY;
+    final dy1 = boxH - pivotY;
+    final x0 = gx + dx0 * c - dy0 * s;
+    final y0 = pivotY + dx0 * s + dy0 * c;
+    final x1 = gx + dx1 * c - dy0 * s;
+    final y1 = pivotY + dx1 * s + dy0 * c;
+    final x2 = gx + dx1 * c - dy1 * s;
+    final y2 = pivotY + dx1 * s + dy1 * c;
+    final x3 = gx + dx0 * c - dy1 * s;
+    final y3 = pivotY + dx0 * s + dy1 * c;
+    final minX = math.min(math.min(x0, x1), math.min(x2, x3));
+    final minY = math.min(math.min(y0, y1), math.min(y2, y3));
+    final maxX = math.max(math.max(x0, x1), math.max(x2, x3));
+    final maxY = math.max(math.max(y0, y1), math.max(y2, y3));
     final anchorDx = -(gy - pivotY) * s;
     final anchorDy = (gy - pivotY) * c;
     return SpriteStackBounds(
@@ -843,6 +840,27 @@ class SpriteStack {
 
   Int32List? _opaqueBoundsCache;
 
+  Uint32List? _argbPixelsCache;
+
+  /// Packed `0xAARRGGBB` pixels (with `alpha == 0` normalized to `0`), built
+  /// lazily from [_pixels] so the software rasterizer can read and write one
+  /// 32-bit word per pixel instead of four bytes.
+  Uint32List? get _argbPixels {
+    final cached = _argbPixelsCache;
+    if (cached != null) return cached;
+    final pixels = _pixels;
+    if (pixels == null) return null;
+    final count = pixels.length >> 2;
+    final argb = Uint32List(count);
+    for (var i = 0, p = 0; i < count; i++, p += 4) {
+      final a = pixels[p + 3];
+      if (a == 0) continue;
+      argb[i] =
+          (a << 24) | (pixels[p] << 16) | (pixels[p + 1] << 8) | pixels[p + 2];
+    }
+    return _argbPixelsCache = argb;
+  }
+
   void _renderSoftware(
     Canvas canvas, {
     required Offset position,
@@ -861,7 +879,7 @@ class SpriteStack {
     required Color shadowColor,
     required int sliceStep,
   }) {
-    final pixels = _pixels!;
+    final argbPixels = _argbPixels!;
     final w = sliceWidth;
     final h = sliceHeight;
     final n = sliceCount;
@@ -883,198 +901,173 @@ class SpriteStack {
         8 -
         (shadowPad * squash * 0.45).ceil();
 
-    final out = Uint8List(cw * ch * 4); // RGBA
-    final alpha = Uint8List(cw * ch); // body occupancy
+    final pixelCount = cw * ch;
+    final scratch = _acquireScratch();
+    try {
+      scratch.ensureRaster(pixelCount, clearAlpha: outline);
+      final out = scratch.out;
+      final alpha = scratch.alpha;
 
-    // Bounds of everything actually written into the buffer. The draw and
-    // outline passes only need to visit this region; the rest is padding.
-    var bodyMinX = cw;
-    var bodyMinY = ch;
-    var bodyMaxX = -1;
-    var bodyMaxY = -1;
-    var shadowMinX = cw;
-    var shadowMinY = ch;
-    var shadowMaxX = -1;
-    var shadowMaxY = -1;
+      // Bounds of everything actually written into the buffer. The draw and
+      // outline passes only need to visit this region; the rest is padding.
+      var bodyMinX = cw;
+      var bodyMinY = ch;
+      var bodyMaxX = -1;
+      var bodyMaxY = -1;
+      var shadowMinX = cw;
+      var shadowMinY = ch;
+      var shadowMaxX = -1;
+      var shadowMaxY = -1;
 
-    // 1. Projected ground shadow: the union footprint rendered like one slice,
-    // offset +2,+3 art px from the ground slice centre.
-    if (shadow && _footprintMasks != null) {
-      final shadowArgb = shadowColor.toARGB32();
-      final box = _rasterFootprint(
-        out,
-        cw,
-        ch,
-        cx + 2,
-        baseY + 3,
-        ca,
-        sa,
-        squash,
-        rowOffset,
-        (shadowArgb >> 16) & 0xFF,
-        (shadowArgb >> 8) & 0xFF,
-        shadowArgb & 0xFF,
-        (shadowArgb >> 24) & 0xFF,
-      );
-      shadowMinX = box.$1;
-      shadowMinY = box.$2;
-      shadowMaxX = box.$3;
-      shadowMaxY = box.$4;
-    }
-
-    // 2. Body slices, bottom to top, overwriting.
-    final invSquash = 1 / math.max(squash, 0.1);
-    // The rotated slice rectangle depends only on yaw and pitch; the tight
-    // opaque sub-rectangle of each slice then decides how much of it can
-    // actually receive a pixel.
-    final halfW = (w * ca.abs() + h * sa.abs()) / 2;
-    final halfH = (w * sa.abs() + h * ca.abs()) / 2 * squash;
-    final stripWidth = n * w;
-    final opaque = _opaqueBounds;
-    for (var z = 0; z < n; z++) {
-      // Slice LOD: keep every `step`th cross-section plus the top one. The
-      // lift below is still `z * spacing`, so the drawn slices sit exactly
-      // where they did before — only the in-between sections go away, which
-      // the scene only asks for when they would land under a device pixel.
-      if (step > 1 && z % step != 0 && z != n - 1) continue;
-      final visibility = cut?.visibilityAt(z) ?? 1.0;
-      if (visibility <= 0) continue;
-      final zBase = z * w;
-      final lift = (z * spacing).round();
-      // Motion is applied in whole art pixels: the buffer is 1x, so a fraction
-      // of a pixel cannot be represented without blurring the pixel grid.
-      final shift = motion?.offsetAt(z, n, time) ?? Offset.zero;
-      final sliceCx = cx + shift.dx.round();
-      final yCenter = baseY - lift + shift.dy.round();
-
-      final int xMin;
-      final int xMax;
-      final int yMin;
-      final int yMax;
-      if (opaque == null) {
-        xMin = math.max(0, (sliceCx - halfW).floor() - 1);
-        xMax = math.min(cw - 1, (sliceCx + halfW).ceil() + 1);
-        yMin = math.max(0, (yCenter - halfH).floor() - 1);
-        yMax = math.min(ch - 1, (yCenter + halfH).ceil() + 1);
-      } else {
-        final at = (frame * n + z) * 4;
-        final bx0 = opaque[at];
-        final by0 = opaque[at + 1];
-        final bx1 = opaque[at + 2];
-        final by1 = opaque[at + 3];
-        if (bx1 < bx0) continue; // fully transparent slice
-
-        // Forward-project the four corners of the opaque rectangle with the
-        // inverse of the mapping used in the loop below.
-        final u0 = bx0 - w * 0.5;
-        final u1 = bx1 + 1 - w * 0.5;
-        final v0 = by0 - h * 0.5;
-        final v1 = by1 + 1 - h * 0.5;
-        final p0x = sliceCx + u0 * ca - v0 * sa;
-        final p1x = sliceCx + u1 * ca - v0 * sa;
-        final p2x = sliceCx + u1 * ca - v1 * sa;
-        final p3x = sliceCx + u0 * ca - v1 * sa;
-        final p0y = yCenter + (u0 * sa + v0 * ca) * squash;
-        final p1y = yCenter + (u1 * sa + v0 * ca) * squash;
-        final p2y = yCenter + (u1 * sa + v1 * ca) * squash;
-        final p3y = yCenter + (u0 * sa + v1 * ca) * squash;
-        xMin = math.max(
-            0, math.min(math.min(p0x, p1x), math.min(p2x, p3x)).floor() - 1);
-        xMax = math.min(cw - 1,
-            math.max(math.max(p0x, p1x), math.max(p2x, p3x)).ceil() + 1);
-        yMin = math.max(
-            0, math.min(math.min(p0y, p1y), math.min(p2y, p3y)).floor() - 1);
-        yMax = math.min(ch - 1,
-            math.max(math.max(p0y, p1y), math.max(p2y, p3y)).ceil() + 1);
+      // 1. Projected ground shadow: the union footprint rendered like one slice,
+      // offset +2,+3 art px from the ground slice centre.
+      if (shadow && _footprintMasks != null) {
+        final shadowArgb = shadowColor.toARGB32();
+        final box = _rasterFootprint(
+          out,
+          cw,
+          ch,
+          cx + 2,
+          baseY + 3,
+          ca,
+          sa,
+          squash,
+          frame,
+          rowOffset,
+          shadowArgb,
+        );
+        shadowMinX = box.$1;
+        shadowMinY = box.$2;
+        shadowMaxX = box.$3;
+        shadowMaxY = box.$4;
       }
 
-      for (var y = yMin; y <= yMax; y++) {
-        final dy = (y - yCenter) * invSquash;
-        var sx = (xMin - sliceCx) * ca + dy * sa + w * 0.5;
-        var sy = -(xMin - sliceCx) * sa + dy * ca + h * 0.5;
-        var idx = y * cw + xMin;
-        for (var x = xMin; x <= xMax; x++, idx++, sx += ca, sy -= sa) {
-          if (sx < 0 || sy < 0) continue;
-          // `sx`/`sy` are non-negative here, so truncation is the same as
-          // flooring and skips a libm call per pixel.
-          final ix = sx.toInt();
-          final iy = sy.toInt();
-          if (ix >= w || iy >= h) continue;
-          final sp = ((rowOffset + iy) * stripWidth + zBase + ix) * 4;
-          if (pixels[sp + 3] == 0) continue;
-          if (visibility < 1 && !bayerAllows(x, y, visibility)) continue;
-          final dp = idx * 4;
-          out[dp] = pixels[sp];
-          out[dp + 1] = pixels[sp + 1];
-          out[dp + 2] = pixels[sp + 2];
-          out[dp + 3] = pixels[sp + 3];
-          alpha[idx] = 1;
-          if (x < bodyMinX) bodyMinX = x;
-          if (x > bodyMaxX) bodyMaxX = x;
-          if (y < bodyMinY) bodyMinY = y;
-          if (y > bodyMaxY) bodyMaxY = y;
+      // 2. Body slices, bottom to top, overwriting.
+      final invSquash = 1 / math.max(squash, 0.1);
+      final halfW = (w * ca.abs() + h * sa.abs()) / 2;
+      final halfH = (w * sa.abs() + h * ca.abs()) / 2 * squash;
+      final stripWidth = n * w;
+      final opaque = _opaqueBounds;
+      for (var z = 0; z < n; z++) {
+        if (step > 1 && z % step != 0 && z != n - 1) continue;
+        final visibility = cut?.visibilityAt(z) ?? 1.0;
+        if (visibility <= 0) continue;
+        final zBase = z * w;
+        final lift = (z * spacing).round();
+        final shift = motion?.offsetAt(z, n, time) ?? Offset.zero;
+        final sliceCx = cx + shift.dx.round();
+        final yCenter = baseY - lift + shift.dy.round();
+
+        final int xMin;
+        final int xMax;
+        final int yMin;
+        final int yMax;
+        if (opaque == null) {
+          xMin = math.max(0, (sliceCx - halfW).floor() - 1);
+          xMax = math.min(cw - 1, (sliceCx + halfW).ceil() + 1);
+          yMin = math.max(0, (yCenter - halfH).floor() - 1);
+          yMax = math.min(ch - 1, (yCenter + halfH).ceil() + 1);
+        } else {
+          final at = (frame * n + z) * 4;
+          final bx0 = opaque[at];
+          final by0 = opaque[at + 1];
+          final bx1 = opaque[at + 2];
+          final by1 = opaque[at + 3];
+          if (bx1 < bx0) continue; // fully transparent slice
+
+          final u0 = bx0 - w * 0.5;
+          final u1 = bx1 + 1 - w * 0.5;
+          final v0 = by0 - h * 0.5;
+          final v1 = by1 + 1 - h * 0.5;
+          final p0x = sliceCx + u0 * ca - v0 * sa;
+          final p1x = sliceCx + u1 * ca - v0 * sa;
+          final p2x = sliceCx + u1 * ca - v1 * sa;
+          final p3x = sliceCx + u0 * ca - v1 * sa;
+          final p0y = yCenter + (u0 * sa + v0 * ca) * squash;
+          final p1y = yCenter + (u1 * sa + v0 * ca) * squash;
+          final p2y = yCenter + (u1 * sa + v1 * ca) * squash;
+          final p3y = yCenter + (u0 * sa + v1 * ca) * squash;
+          xMin = math.max(
+              0, math.min(math.min(p0x, p1x), math.min(p2x, p3x)).floor() - 1);
+          xMax = math.min(cw - 1,
+              math.max(math.max(p0x, p1x), math.max(p2x, p3x)).ceil() + 1);
+          yMin = math.max(
+              0, math.min(math.min(p0y, p1y), math.min(p2y, p3y)).floor() - 1);
+          yMax = math.min(ch - 1,
+              math.max(math.max(p0y, p1y), math.max(p2y, p3y)).ceil() + 1);
         }
-      }
-    }
 
-    // 3. Crisp 1 px outer outline (4-connected ring outside the body).
-    if (outline) {
-      final outlineArgb = outlineColor.toARGB32();
-      final or = (outlineArgb >> 16) & 0xFF;
-      final og = (outlineArgb >> 8) & 0xFF;
-      final ob = outlineArgb & 0xFF;
-      final oa = (outlineArgb >> 24) & 0xFF;
-      final ox0 = math.max(1, bodyMinX - 1);
-      final ox1 = math.min(cw - 2, bodyMaxX + 1);
-      final oy0 = math.max(1, bodyMinY - 1);
-      final oy1 = math.min(ch - 2, bodyMaxY + 1);
-      for (var y = oy0; y <= oy1; y++) {
-        var idx = y * cw + ox0;
-        for (var x = ox0; x <= ox1; x++, idx++) {
-          if (alpha[idx] != 0) continue;
-          if (alpha[idx - 1] != 0 ||
-              alpha[idx + 1] != 0 ||
-              alpha[idx - cw] != 0 ||
-              alpha[idx + cw] != 0) {
-            final dp = idx * 4;
-            out[dp] = or;
-            out[dp + 1] = og;
-            out[dp + 2] = ob;
-            out[dp + 3] = oa;
+        for (var y = yMin; y <= yMax; y++) {
+          final dy = (y - yCenter) * invSquash;
+          var sx = (xMin - sliceCx) * ca + dy * sa + w * 0.5;
+          var sy = -(xMin - sliceCx) * sa + dy * ca + h * 0.5;
+          var idx = y * cw + xMin;
+          for (var x = xMin; x <= xMax; x++, idx++, sx += ca, sy -= sa) {
+            if (sx < 0 || sy < 0) continue;
+            final ix = sx.toInt();
+            final iy = sy.toInt();
+            if (ix >= w || iy >= h) continue;
+            final pixel = argbPixels[(rowOffset + iy) * stripWidth + zBase + ix];
+            if (pixel == 0) continue;
+            if (visibility < 1 && !bayerAllows(x, y, visibility)) continue;
+            out[idx] = pixel;
+            if (outline) alpha[idx] = 1;
+            if (x < bodyMinX) bodyMinX = x;
+            if (x > bodyMaxX) bodyMaxX = x;
+            if (y < bodyMinY) bodyMinY = y;
+            if (y > bodyMaxY) bodyMaxY = y;
           }
         }
       }
+
+      // 3. Crisp 1 px outer outline (4-connected ring outside the body).
+      if (outline && bodyMaxX >= bodyMinX) {
+        final outlineArgb = outlineColor.toARGB32();
+        final ox0 = math.max(1, bodyMinX - 1);
+        final ox1 = math.min(cw - 2, bodyMaxX + 1);
+        final oy0 = math.max(1, bodyMinY - 1);
+        final oy1 = math.min(ch - 2, bodyMaxY + 1);
+        for (var y = oy0; y <= oy1; y++) {
+          var idx = y * cw + ox0;
+          for (var x = ox0; x <= ox1; x++, idx++) {
+            if (alpha[idx] != 0) continue;
+            if (alpha[idx - 1] != 0 ||
+                alpha[idx + 1] != 0 ||
+                alpha[idx - cw] != 0 ||
+                alpha[idx + cw] != 0) {
+              out[idx] = outlineArgb;
+            }
+          }
+        }
+      }
+
+      final rawAnchorY = position.dy - h * squash * scale / 2;
+      final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
+      final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+
+      final drawMinX = math.min(bodyMinX, shadowMinX);
+      final drawMinY = math.min(bodyMinY, shadowMinY);
+      final drawMaxX = math.max(bodyMaxX, shadowMaxX);
+      final drawMaxY = math.max(bodyMaxY, shadowMaxY);
+      if (drawMaxX < drawMinX || drawMaxY < drawMinY) return;
+      _drawBuffer(
+        canvas,
+        scratch,
+        out,
+        cw,
+        cx,
+        baseY,
+        x0: math.max(0, drawMinX - 1),
+        y0: math.max(0, drawMinY - 1),
+        x1: math.min(cw - 1, drawMaxX + 1),
+        y1: math.min(ch - 1, drawMaxY + 1),
+        anchorX: anchorX,
+        anchorY: anchorY,
+        scale: scale,
+      );
+    } finally {
+      scratch.inUse = false;
     }
-
-    // The ground slice centre is a fixed anchor, exactly like the reference
-    // viewer's `baseY`. Anchoring to a fixed point keeps the prop from bobbing
-    // while it spins. Snapping it to whole pixels keeps the upscaled grid
-    // aligned when the prop moves by fractions of a pixel.
-    final rawAnchorY = position.dy - h * squash * scale / 2;
-    final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
-    final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
-
-    // Union of the body and the shadow, one pixel out for the outline ring.
-    final drawMinX = math.min(bodyMinX, shadowMinX);
-    final drawMinY = math.min(bodyMinY, shadowMinY);
-    final drawMaxX = math.max(bodyMaxX, shadowMaxX);
-    final drawMaxY = math.max(bodyMaxY, shadowMaxY);
-    if (drawMaxX < drawMinX || drawMaxY < drawMinY) return;
-    _drawBuffer(
-      canvas,
-      out,
-      cw,
-      ch,
-      cx,
-      baseY,
-      x0: math.max(0, drawMinX - 1),
-      y0: math.max(0, drawMinY - 1),
-      x1: math.min(cw - 1, drawMaxX + 1),
-      y1: math.min(ch - 1, drawMaxY + 1),
-      anchorX: anchorX,
-      anchorY: anchorY,
-      scale: scale,
-    );
   }
 
   // ---------------------------------------------------------------------
@@ -1134,6 +1127,10 @@ class SpriteStack {
     // slices never jumps over it.
     final pieces = <_CompositePiece>[];
     var order = 0;
+    final parentDp = ca;
+    final parentDq = -sa;
+    final parentRowDp = sa / squash;
+    final parentRowDq = ca / squash;
     for (var z = 0; z < sliceCount; z++) {
       if (step > 1 && z % step != 0 && z != sliceCount - 1) continue;
       final visibility = cut?.visibilityAt(z) ?? 1.0;
@@ -1143,10 +1140,17 @@ class SpriteStack {
         slice: z,
         frame: frameIndex,
         offset: motion?.offsetAt(z, sliceCount, time) ?? Offset.zero,
-        yaw: 0,
         scale: 1,
         z: z.toDouble(),
         order: order++,
+        cy: 1,
+        sy: 0,
+        cc: 1,
+        ss: 0,
+        dp: parentDp,
+        dq: parentDq,
+        rowDp: parentRowDp,
+        rowDq: parentRowDq,
         visibility: visibility,
       ));
     }
@@ -1154,18 +1158,36 @@ class SpriteStack {
       final stack = part.stack;
       final partFrame =
           stack.frameCount == 1 ? 0 : part.frame.clamp(0, stack.frameCount - 1);
+      final cy = math.cos(part.yaw);
+      final sy = math.sin(part.yaw);
+      final cc = cy.abs();
+      final ss = sy.abs();
+      final screenYaw = yaw + part.yaw;
+      final cs = math.cos(screenYaw);
+      final sn = math.sin(screenYaw);
+      final invScale = 1 / part.scale;
+      final invSquashScale = 1 / (squash * part.scale);
+      final dp = cs * invScale;
+      final dq = -sn * invScale;
+      final rowDp = sn * invSquashScale;
+      final rowDq = cs * invSquashScale;
       for (var k = 0; k < stack.sliceCount; k++) {
         pieces.add(_CompositePiece(
           stack: stack,
           slice: k,
           frame: partFrame,
           offset: part.offset,
-          yaw: part.yaw,
           scale: part.scale,
-          // A slice of a part scaled by `s` sits `s` parent slices above the
-          // one before it, exactly as its own lift does when drawn alone.
           z: part.elevation + k * part.scale,
           order: order++,
+          cy: cy,
+          sy: sy,
+          cc: cc,
+          ss: ss,
+          dp: dp,
+          dq: dq,
+          rowDp: rowDp,
+          rowDq: rowDq,
         ));
       }
     }
@@ -1183,10 +1205,8 @@ class SpriteStack {
     for (final piece in pieces) {
       final w = piece.stack.sliceWidth.toDouble();
       final h = piece.stack.sliceHeight.toDouble();
-      final cc = math.cos(piece.yaw).abs();
-      final ss = math.sin(piece.yaw).abs();
-      final halfU = piece.scale * (cc * w / 2 + ss * h / 2);
-      final halfV = piece.scale * (ss * w / 2 + cc * h / 2);
+      final halfU = piece.scale * (piece.cc * w / 2 + piece.ss * h / 2);
+      final halfV = piece.scale * (piece.ss * w / 2 + piece.cc * h / 2);
       final xMid = piece.offset.dx * ca - piece.offset.dy * sa;
       final xHalf = halfU * ca.abs() + halfV * sa.abs();
       final yMid = (piece.offset.dx * sa + piece.offset.dy * ca) * squash -
@@ -1207,129 +1227,126 @@ class SpriteStack {
     final ch = iy1 - iy0;
     if (cw <= 0 || ch <= 0) return true;
 
-    final out = Uint8List(cw * ch * 4);
-    final alpha = Uint8List(cw * ch);
-    final frameState = _CompositeFrame(
-      out: out,
-      alpha: alpha,
-      cw: cw,
-      ch: ch,
-      ix0: ix0,
-      iy0: iy0,
-      ca: ca,
-      sa: sa,
-      squash: squash,
-      spacing: spacing,
-      yaw: yaw,
-    );
+    final scratch = _acquireScratch();
+    try {
+      scratch.ensureRaster(cw * ch, clearAlpha: outline);
+      final out = scratch.out;
+      final alpha = scratch.alpha;
+      final frameState = _CompositeFrame(
+        out: out,
+        alpha: alpha,
+        cw: cw,
+        ch: ch,
+        ix0: ix0,
+        iy0: iy0,
+        ca: ca,
+        sa: sa,
+        squash: squash,
+        spacing: spacing,
+        yaw: yaw,
+        trackAlpha: outline,
+      );
 
-    // 1. The shadow: the projected footprint of every caster, as one union.
-    var shadowMinX = cw;
-    var shadowMinY = ch;
-    var shadowMaxX = -1;
-    var shadowMaxY = -1;
-    if (shadow) {
-      final argb = shadowColor.toARGB32();
-      final casters = <_CompositeCaster>[
-        (stack: this, part: null),
-        for (final part in parts) (stack: part.stack, part: part),
-      ];
-      for (final caster in casters) {
-        final part = caster.part;
-        final frameOfCaster = part == null
-            ? frameIndex
-            : (caster.stack.frameCount == 1
-                ? 0
-                : part.frame.clamp(0, caster.stack.frameCount - 1));
-        final box = _rasterCompositeMask(
-          frameState,
-          caster.stack,
-          frameOfCaster,
-          part?.offset ?? Offset.zero,
-          part?.yaw ?? 0.0,
-          part?.scale ?? 1.0,
-          argb,
-        );
-        if (box.$3 >= box.$1) {
-          shadowMinX = math.min(shadowMinX, box.$1);
-          shadowMinY = math.min(shadowMinY, box.$2);
-          shadowMaxX = math.max(shadowMaxX, box.$3);
-          shadowMaxY = math.max(shadowMaxY, box.$4);
-        }
-      }
-    }
-
-    // 2. The body: every slice of every stack, bottom to top.
-    var bodyMinX = cw;
-    var bodyMinY = ch;
-    var bodyMaxX = -1;
-    var bodyMaxY = -1;
-    for (final piece in pieces) {
-      final box = _rasterCompositeSlice(frameState, piece);
-      if (box.$3 >= box.$1) {
-        bodyMinX = math.min(bodyMinX, box.$1);
-        bodyMinY = math.min(bodyMinY, box.$2);
-        bodyMaxX = math.max(bodyMaxX, box.$3);
-        bodyMaxY = math.max(bodyMaxY, box.$4);
-      }
-    }
-
-    // 3. One crisp 1 px outline around the union of the group.
-    if (outline && bodyMaxX >= bodyMinX) {
-      final outlineArgb = outlineColor.toARGB32();
-      final or = (outlineArgb >> 16) & 0xFF;
-      final og = (outlineArgb >> 8) & 0xFF;
-      final ob = outlineArgb & 0xFF;
-      final oa = (outlineArgb >> 24) & 0xFF;
-      final ox0 = math.max(1, bodyMinX - 1);
-      final ox1 = math.min(cw - 2, bodyMaxX + 1);
-      final oy0 = math.max(1, bodyMinY - 1);
-      final oy1 = math.min(ch - 2, bodyMaxY + 1);
-      for (var y = oy0; y <= oy1; y++) {
-        var idx = y * cw + ox0;
-        for (var x = ox0; x <= ox1; x++, idx++) {
-          if (alpha[idx] != 0) continue;
-          if (alpha[idx - 1] != 0 ||
-              alpha[idx + 1] != 0 ||
-              alpha[idx - cw] != 0 ||
-              alpha[idx + cw] != 0) {
-            final dp = idx * 4;
-            out[dp] = or;
-            out[dp + 1] = og;
-            out[dp + 2] = ob;
-            out[dp + 3] = oa;
+      // 1. The shadow: the projected footprint of every caster, as one union.
+      var shadowMinX = cw;
+      var shadowMinY = ch;
+      var shadowMaxX = -1;
+      var shadowMaxY = -1;
+      if (shadow) {
+        final argb = shadowColor.toARGB32();
+        final casters = <_CompositeCaster>[
+          (stack: this, part: null),
+          for (final part in parts) (stack: part.stack, part: part),
+        ];
+        for (final caster in casters) {
+          final part = caster.part;
+          final frameOfCaster = part == null
+              ? frameIndex
+              : (caster.stack.frameCount == 1
+                  ? 0
+                  : part.frame.clamp(0, caster.stack.frameCount - 1));
+          final box = _rasterCompositeMask(
+            frameState,
+            caster.stack,
+            frameOfCaster,
+            part?.offset ?? Offset.zero,
+            part?.yaw ?? 0.0,
+            part?.scale ?? 1.0,
+            argb,
+          );
+          if (box.$3 >= box.$1) {
+            shadowMinX = math.min(shadowMinX, box.$1);
+            shadowMinY = math.min(shadowMinY, box.$2);
+            shadowMaxX = math.max(shadowMaxX, box.$3);
+            shadowMaxY = math.max(shadowMaxY, box.$4);
           }
         }
       }
+
+      // 2. The body: every slice of every stack, bottom to top.
+      var bodyMinX = cw;
+      var bodyMinY = ch;
+      var bodyMaxX = -1;
+      var bodyMaxY = -1;
+      for (final piece in pieces) {
+        final box = _rasterCompositeSlice(frameState, piece);
+        if (box.$3 >= box.$1) {
+          bodyMinX = math.min(bodyMinX, box.$1);
+          bodyMinY = math.min(bodyMinY, box.$2);
+          bodyMaxX = math.max(bodyMaxX, box.$3);
+          bodyMaxY = math.max(bodyMaxY, box.$4);
+        }
+      }
+
+      // 3. One crisp 1 px outline around the union of the group.
+      if (outline && bodyMaxX >= bodyMinX) {
+        final outlineArgb = outlineColor.toARGB32();
+        final ox0 = math.max(1, bodyMinX - 1);
+        final ox1 = math.min(cw - 2, bodyMaxX + 1);
+        final oy0 = math.max(1, bodyMinY - 1);
+        final oy1 = math.min(ch - 2, bodyMaxY + 1);
+        for (var y = oy0; y <= oy1; y++) {
+          var idx = y * cw + ox0;
+          for (var x = ox0; x <= ox1; x++, idx++) {
+            if (alpha[idx] != 0) continue;
+            if (alpha[idx - 1] != 0 ||
+                alpha[idx + 1] != 0 ||
+                alpha[idx - cw] != 0 ||
+                alpha[idx + cw] != 0) {
+              out[idx] = outlineArgb;
+            }
+          }
+        }
+      }
+
+      final drawMinX = math.min(bodyMinX, shadowMinX);
+      final drawMinY = math.min(bodyMinY, shadowMinY);
+      final drawMaxX = math.max(bodyMaxX, shadowMaxX);
+      final drawMaxY = math.max(bodyMaxY, shadowMaxY);
+      if (drawMaxX < drawMinX || drawMaxY < drawMinY) return true;
+
+      final rawAnchorY = position.dy - sliceHeight * squash * scale / 2;
+      final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
+      final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+      _drawBuffer(
+        canvas,
+        scratch,
+        out,
+        cw,
+        -ix0,
+        -iy0,
+        x0: math.max(0, drawMinX - 1),
+        y0: math.max(0, drawMinY - 1),
+        x1: math.min(cw - 1, drawMaxX + 1),
+        y1: math.min(ch - 1, drawMaxY + 1),
+        anchorX: anchorX,
+        anchorY: anchorY,
+        scale: scale,
+      );
+      return true;
+    } finally {
+      scratch.inUse = false;
     }
-
-    final drawMinX = math.min(bodyMinX, shadowMinX);
-    final drawMinY = math.min(bodyMinY, shadowMinY);
-    final drawMaxX = math.max(bodyMaxX, shadowMaxX);
-    final drawMaxY = math.max(bodyMaxY, shadowMaxY);
-    if (drawMaxX < drawMinX || drawMaxY < drawMinY) return true;
-
-    // The buffer's (0, 0) is art pixel (ix0, iy0), so passing -ix0 and -iy0
-    // as the buffer's ground point puts every pixel where the projection says.
-    final rawAnchorY = position.dy - sliceHeight * squash * scale / 2;
-    final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
-    final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
-    _drawBuffer(
-      canvas,
-      out,
-      cw,
-      ch,
-      -ix0,
-      -iy0,
-      x0: math.max(0, drawMinX - 1),
-      y0: math.max(0, drawMinY - 1),
-      x1: math.min(cw - 1, drawMaxX + 1),
-      y1: math.min(ch - 1, drawMaxY + 1),
-      anchorX: anchorX,
-      anchorY: anchorY,
-      scale: scale,
-    );
-    return true;
   }
 
   /// Rasterises one placed slice into the composite buffer.
@@ -1347,7 +1364,7 @@ class SpriteStack {
     _CompositePiece piece,
   ) {
     final stack = piece.stack;
-    final pixels = stack._pixels!;
+    final argbPixels = stack._argbPixels!;
     final w = stack.sliceWidth;
     final h = stack.sliceHeight;
     final stripWidth = stack.sliceCount * w;
@@ -1358,26 +1375,83 @@ class SpriteStack {
     final sa = frameState.sa;
     final squash = frameState.squash;
 
-    final cc = math.cos(piece.yaw).abs();
-    final ss = math.sin(piece.yaw).abs();
-    final halfU = piece.scale * (cc * w / 2 + ss * h / 2);
-    final halfV = piece.scale * (ss * w / 2 + cc * h / 2);
-    final xMid = piece.offset.dx * ca - piece.offset.dy * sa;
-    final xHalf = halfU * ca.abs() + halfV * sa.abs();
-    final yMid = (piece.offset.dx * sa + piece.offset.dy * ca) * squash -
-        piece.z * frameState.spacing;
-    final yHalf = (halfU * sa.abs() + halfV * ca.abs()) * squash;
-    final bx0 = math.max(0, (xMid - xHalf).floor() - frameState.ix0 - 1);
-    final bx1 = math.min(cw - 1, (xMid + xHalf).ceil() - frameState.ix0 + 1);
-    final by0 = math.max(0, (yMid - yHalf).floor() - frameState.iy0 - 1);
-    final by1 = math.min(ch - 1, (yMid + yHalf).ceil() - frameState.iy0 + 1);
+    final int bx0;
+    final int bx1;
+    final int by0;
+    final int by1;
+    final opaque = stack._opaqueBounds;
+    if (opaque == null) {
+      final halfU = piece.scale * (piece.cc * w / 2 + piece.ss * h / 2);
+      final halfV = piece.scale * (piece.ss * w / 2 + piece.cc * h / 2);
+      final xMid = piece.offset.dx * ca - piece.offset.dy * sa;
+      final xHalf = halfU * ca.abs() + halfV * sa.abs();
+      final yMid = (piece.offset.dx * sa + piece.offset.dy * ca) * squash -
+          piece.z * frameState.spacing;
+      final yHalf = (halfU * sa.abs() + halfV * ca.abs()) * squash;
+      bx0 = math.max(0, (xMid - xHalf).floor() - frameState.ix0 - 1);
+      bx1 = math.min(cw - 1, (xMid + xHalf).ceil() - frameState.ix0 + 1);
+      by0 = math.max(0, (yMid - yHalf).floor() - frameState.iy0 - 1);
+      by1 = math.min(ch - 1, (yMid + yHalf).ceil() - frameState.iy0 + 1);
+    } else {
+      final at = (piece.frame * stack.sliceCount + piece.slice) * 4;
+      final obx0 = opaque[at];
+      final oby0 = opaque[at + 1];
+      final obx1 = opaque[at + 2];
+      final oby1 = opaque[at + 3];
+      if (obx1 < obx0) return (1, 1, 0, 0);
+
+      final u0 = (obx0 - w * 0.5) * piece.scale;
+      final u1 = (obx1 + 1 - w * 0.5) * piece.scale;
+      final v0 = (oby0 - h * 0.5) * piece.scale;
+      final v1 = (oby1 + 1 - h * 0.5) * piece.scale;
+      final cy = piece.cy;
+      final sy = piece.sy;
+      final ox = piece.offset.dx;
+      final oy = piece.offset.dy;
+      final pu0 = ox + u0 * cy - v0 * sy;
+      final pv0 = oy + u0 * sy + v0 * cy;
+      final pu1 = ox + u1 * cy - v0 * sy;
+      final pv1 = oy + u1 * sy + v0 * cy;
+      final pu2 = ox + u1 * cy - v1 * sy;
+      final pv2 = oy + u1 * sy + v1 * cy;
+      final pu3 = ox + u0 * cy - v1 * sy;
+      final pv3 = oy + u0 * sy + v1 * cy;
+      final zLift = piece.z * frameState.spacing;
+      final p0x = pu0 * ca - pv0 * sa;
+      final p1x = pu1 * ca - pv1 * sa;
+      final p2x = pu2 * ca - pv2 * sa;
+      final p3x = pu3 * ca - pv3 * sa;
+      final p0y = (pu0 * sa + pv0 * ca) * squash - zLift;
+      final p1y = (pu1 * sa + pv1 * ca) * squash - zLift;
+      final p2y = (pu2 * sa + pv2 * ca) * squash - zLift;
+      final p3y = (pu3 * sa + pv3 * ca) * squash - zLift;
+      bx0 = math.max(
+          0,
+          math.min(math.min(p0x, p1x), math.min(p2x, p3x)).floor() -
+              frameState.ix0 -
+              1);
+      bx1 = math.min(
+          cw - 1,
+          math.max(math.max(p0x, p1x), math.max(p2x, p3x)).ceil() -
+              frameState.ix0 +
+              1);
+      by0 = math.max(
+          0,
+          math.min(math.min(p0y, p1y), math.min(p2y, p3y)).floor() -
+              frameState.iy0 -
+              1);
+      by1 = math.min(
+          ch - 1,
+          math.max(math.max(p0y, p1y), math.max(p2y, p3y)).ceil() -
+              frameState.iy0 +
+              1);
+    }
     if (bx1 < bx0 || by1 < by0) return (1, 1, 0, 0);
 
-    final screenYaw = frameState.yaw + piece.yaw;
-    final dp = math.cos(screenYaw) / piece.scale;
-    final dq = -math.sin(screenYaw) / piece.scale;
-    final rowDp = math.sin(screenYaw) / (squash * piece.scale);
-    final rowDq = math.cos(screenYaw) / (squash * piece.scale);
+    final dp = piece.dp;
+    final dq = piece.dq;
+    final rowDp = piece.rowDp;
+    final rowDq = piece.rowDq;
 
     // Buffer pixel (bx0, by0) sits at art pixel (ix0 + bx0, iy0 + by0).
     final x0 = (frameState.ix0 + bx0).toDouble();
@@ -1387,13 +1461,14 @@ class SpriteStack {
     final v = -x0 * sa + rise * ca;
     final du = u - piece.offset.dx;
     final dv = v - piece.offset.dy;
-    final cy = math.cos(piece.yaw);
-    final sy = math.sin(piece.yaw);
+    final cy = piece.cy;
+    final sy = piece.sy;
     var pRow = (du * cy + dv * sy) / piece.scale + w * 0.5;
     var qRow = (-du * sy + dv * cy) / piece.scale + h * 0.5;
 
     final out = frameState.out;
     final alpha = frameState.alpha;
+    final trackAlpha = frameState.trackAlpha;
     final slot = piece.slice * w;
     var minX = cw;
     var minY = ch;
@@ -1408,17 +1483,13 @@ class SpriteStack {
         final ip = p.toInt();
         final iq = q.toInt();
         if (ip >= w || iq >= h) continue;
-        final sp = ((rowOffset + iq) * stripWidth + slot + ip) * 4;
-        if (pixels[sp + 3] == 0) continue;
+        final pixel = argbPixels[(rowOffset + iq) * stripWidth + slot + ip];
+        if (pixel == 0) continue;
         if (piece.visibility < 1 && !bayerAllows(bx, by, piece.visibility)) {
           continue;
         }
-        final dp4 = idx * 4;
-        out[dp4] = pixels[sp];
-        out[dp4 + 1] = pixels[sp + 1];
-        out[dp4 + 2] = pixels[sp + 2];
-        out[dp4 + 3] = pixels[sp + 3];
-        alpha[idx] = 1;
+        out[idx] = pixel;
+        if (trackAlpha) alpha[idx] = 1;
         if (bx < minX) minX = bx;
         if (bx > maxX) maxX = bx;
         if (by < minY) minY = by;
@@ -1486,10 +1557,6 @@ class SpriteStack {
     var qRow = (-du * sy + dv * cy) / partScale + h * 0.5;
 
     final out = frameState.out;
-    final r = (argb >> 16) & 0xFF;
-    final g = (argb >> 8) & 0xFF;
-    final b = argb & 0xFF;
-    final a = (argb >> 24) & 0xFF;
     var minX = cw;
     var minY = ch;
     var maxX = -1;
@@ -1504,11 +1571,7 @@ class SpriteStack {
         final iq = q.toInt();
         if (ip >= w || iq >= h) continue;
         if (mask[(rowOffset + iq) * w + ip] == 0) continue;
-        final dp4 = idx * 4;
-        out[dp4] = r;
-        out[dp4 + 1] = g;
-        out[dp4 + 2] = b;
-        out[dp4 + 3] = a;
+        out[idx] = argb;
         if (bx < minX) minX = bx;
         if (bx > maxX) maxX = bx;
         if (by < minY) minY = by;
@@ -1519,7 +1582,7 @@ class SpriteStack {
   }
 
   (int, int, int, int) _rasterFootprint(
-    Uint8List out,
+    Uint32List out,
     int cw,
     int ch,
     int fcx,
@@ -1527,23 +1590,48 @@ class SpriteStack {
     double ca,
     double sa,
     double squash,
+    int frame,
     int rowOffset,
-    int r,
-    int g,
-    int b,
-    int a,
+    int argb,
   ) {
     final w = sliceWidth;
     final h = sliceHeight;
     final mask = _footprintMasks!;
     final invSquash = 1 / math.max(squash, 0.1);
-    final halfW = (w * ca.abs() + h * sa.abs()) / 2;
-    final halfH = (w * sa.abs() + h * ca.abs()) / 2 * squash;
-    final xMin = math.max(0, (fcx - halfW).floor() - 1);
-    final xMax = math.min(cw - 1, (fcx + halfW).ceil() + 1);
-    final yMin = math.max(0, (fcy - halfH).floor() - 1);
-    final yMax = math.min(ch - 1, (fcy + halfH).ceil() + 1);
+    final int xMin;
+    final int xMax;
+    final int yMin;
+    final int yMax;
+    final footprint = footprintFor(frame: frame);
+    if (footprint == null) {
+      return (1, 1, 0, 0);
+    } else {
+      final u0 = footprint.left - w * 0.5;
+      final u1 = footprint.right - w * 0.5;
+      final v0 = footprint.top - h * 0.5;
+      final v1 = footprint.bottom - h * 0.5;
+      final p0x = fcx + u0 * ca - v0 * sa;
+      final p1x = fcx + u1 * ca - v0 * sa;
+      final p2x = fcx + u1 * ca - v1 * sa;
+      final p3x = fcx + u0 * ca - v1 * sa;
+      final p0y = fcy + (u0 * sa + v0 * ca) * squash;
+      final p1y = fcy + (u1 * sa + v0 * ca) * squash;
+      final p2y = fcy + (u1 * sa + v1 * ca) * squash;
+      final p3y = fcy + (u0 * sa + v1 * ca) * squash;
+      xMin = math.max(
+          0, math.min(math.min(p0x, p1x), math.min(p2x, p3x)).floor() - 1);
+      xMax = math.min(cw - 1,
+          math.max(math.max(p0x, p1x), math.max(p2x, p3x)).ceil() + 1);
+      yMin = math.max(
+          0, math.min(math.min(p0y, p1y), math.min(p2y, p3y)).floor() - 1);
+      yMax = math.min(ch - 1,
+          math.max(math.max(p0y, p1y), math.max(p2y, p3y)).ceil() + 1);
+    }
 
+    var minX = cw;
+    var minY = ch;
+    var maxX = -1;
+    var maxY = -1;
     for (var y = yMin; y <= yMax; y++) {
       final dy = (y - fcy) * invSquash;
       var sx = (xMin - fcx) * ca + dy * sa + w * 0.5;
@@ -1551,25 +1639,29 @@ class SpriteStack {
       var idx = y * cw + xMin;
       for (var x = xMin; x <= xMax; x++, idx++, sx += ca, sy -= sa) {
         if (sx < 0 || sy < 0) continue;
-        final ix = sx.floor();
-        final iy = sy.floor();
+        final ix = sx.toInt();
+        final iy = sy.toInt();
         if (ix >= w || iy >= h) continue;
         if (mask[(rowOffset + iy) * w + ix] == 0) continue;
-        final dp = idx * 4;
-        out[dp] = r;
-        out[dp + 1] = g;
-        out[dp + 2] = b;
-        out[dp + 3] = a;
+        out[idx] = argb;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
       }
     }
-    return (xMin, yMin, xMax, yMax);
+    return (minX, minY, maxX, maxY);
   }
+
+  static final Paint _vertexPaint = Paint()
+    ..color = const Color(0xFFFFFFFF)
+    ..isAntiAlias = false;
 
   void _drawBuffer(
     Canvas canvas,
-    Uint8List out,
+    _RasterScratch scratch,
+    Uint32List out,
     int cw,
-    int ch,
     int cx,
     int baseY, {
     required int x0,
@@ -1580,32 +1672,78 @@ class SpriteStack {
     required double anchorY,
     required double scale,
   }) {
-    final strokeWidth = math.max(scale, 0.01);
-    final pointsByColor = <int, List<Offset>>{};
-    for (var y = y0; y <= y1; y++) {
-      var idx = (y * cw + x0) * 4;
-      for (var x = x0; x <= x1; x++, idx += 4) {
-        if (out[idx + 3] == 0) continue;
-        final color = (out[idx + 3] << 24) |
-            (out[idx] << 16) |
-            (out[idx + 1] << 8) |
-            out[idx + 2];
-        final point = Offset(
-          anchorX + (x - cx) * scale + strokeWidth / 2,
-          anchorY + (y - baseY) * scale + strokeWidth / 2,
-        );
-        pointsByColor.putIfAbsent(color, () => <Offset>[]).add(point);
-      }
+    final maxQuads = math.min(16383, (x1 - x0 + 1) * (y1 - y0 + 1));
+    scratch.ensureQuads(maxQuads);
+    final pos = scratch.positions;
+    final cols = scratch.colors;
+    final idxs = scratch.indices;
+
+    var quadCount = 0;
+
+    void flush() {
+      if (quadCount == 0) return;
+      final vertices = Vertices.raw(
+        VertexMode.triangles,
+        Float32List.sublistView(pos, 0, quadCount * 8),
+        colors: Int32List.sublistView(cols, 0, quadCount * 4),
+        indices: Uint16List.sublistView(idxs, 0, quadCount * 6),
+      );
+      canvas.drawVertices(vertices, BlendMode.modulate, _vertexPaint);
+      vertices.dispose();
+      quadCount = 0;
     }
 
-    for (final entry in pointsByColor.entries) {
-      final paint = Paint()
-        ..color = Color(entry.key)
-        ..strokeWidth = strokeWidth
-        ..isAntiAlias = false
-        ..strokeCap = StrokeCap.butt;
-      canvas.drawPoints(PointMode.points, entry.value, paint);
+    for (var y = y0; y <= y1; y++) {
+      final top = anchorY + (y - baseY) * scale;
+      final bottom = top + scale;
+      var idx = y * cw + x0;
+      var x = x0;
+      while (x <= x1) {
+        final color = out[idx];
+        if (color == 0) {
+          x++;
+          idx++;
+          continue;
+        }
+        final runStart = x;
+        x++;
+        idx++;
+        while (x <= x1 && out[idx] == color) {
+          x++;
+          idx++;
+        }
+        final left = anchorX + (runStart - cx) * scale;
+        final right = left + (x - runStart) * scale;
+
+        final p = quadCount * 8;
+        pos[p] = left;
+        pos[p + 1] = top;
+        pos[p + 2] = right;
+        pos[p + 3] = top;
+        pos[p + 4] = right;
+        pos[p + 5] = bottom;
+        pos[p + 6] = left;
+        pos[p + 7] = bottom;
+
+        final c = quadCount * 4;
+        cols[c] = color;
+        cols[c + 1] = color;
+        cols[c + 2] = color;
+        cols[c + 3] = color;
+
+        final i = quadCount * 6;
+        idxs[i] = c;
+        idxs[i + 1] = c + 1;
+        idxs[i + 2] = c + 2;
+        idxs[i + 3] = c;
+        idxs[i + 4] = c + 2;
+        idxs[i + 5] = c + 3;
+
+        quadCount++;
+        if (quadCount == 16383) flush();
+      }
     }
+    flush();
   }
 
   // ---------------------------------------------------------------------
@@ -1764,6 +1902,48 @@ class SpriteStack {
   void dispose() => image.dispose();
 }
 
+/// Reusable typed buffers for the software rasterizer, avoiding per-frame
+/// allocations on the hot path.
+class _RasterScratch {
+  Uint32List out = Uint32List(0);
+  Uint8List alpha = Uint8List(0);
+  Float32List positions = Float32List(0);
+  Int32List colors = Int32List(0);
+  Uint16List indices = Uint16List(0);
+  bool inUse = false;
+
+  void ensureRaster(int pixelCount, {bool clearAlpha = true}) {
+    if (out.length < pixelCount) {
+      out = Uint32List(pixelCount);
+      alpha = Uint8List(pixelCount);
+    } else {
+      out.fillRange(0, pixelCount, 0);
+      if (clearAlpha) alpha.fillRange(0, pixelCount, 0);
+    }
+  }
+
+  void ensureQuads(int quadCapacity) {
+    final vertexCap = quadCapacity * 4;
+    final posCap = vertexCap * 2;
+    final idxCap = quadCapacity * 6;
+    if (positions.length < posCap) {
+      positions = Float32List(posCap);
+      colors = Int32List(vertexCap);
+      indices = Uint16List(idxCap);
+    }
+  }
+}
+
+final _RasterScratch _sharedScratch = _RasterScratch();
+
+_RasterScratch _acquireScratch() {
+  if (!_sharedScratch.inUse) {
+    _sharedScratch.inUse = true;
+    return _sharedScratch;
+  }
+  return _RasterScratch()..inUse = true;
+}
+
 /// One slice of a composite render: which stack, which slice, where.
 class _CompositePiece {
   const _CompositePiece({
@@ -1771,10 +1951,17 @@ class _CompositePiece {
     required this.slice,
     required this.frame,
     required this.offset,
-    required this.yaw,
     required this.scale,
     required this.z,
     required this.order,
+    required this.cy,
+    required this.sy,
+    required this.cc,
+    required this.ss,
+    required this.dp,
+    required this.dq,
+    required this.rowDp,
+    required this.rowDq,
     this.visibility = 1,
   });
 
@@ -1785,9 +1972,6 @@ class _CompositePiece {
   /// Ground slice centre in the parent's art pixels.
   final Offset offset;
 
-  /// Local turn, added to the parent's yaw.
-  final double yaw;
-
   /// Scale relative to the parent's.
   final double scale;
 
@@ -1796,6 +1980,18 @@ class _CompositePiece {
 
   /// Insertion index, to keep same-height slices in a deterministic order.
   final int order;
+
+  /// Precomputed `cos(partYaw)`, `sin(partYaw)` and their absolute values.
+  final double cy;
+  final double sy;
+  final double cc;
+  final double ss;
+
+  /// Precomputed inverse-mapping step deltas for this piece.
+  final double dp;
+  final double dq;
+  final double rowDp;
+  final double rowDq;
 
   /// `SliceCut` visibility, `1` for a slice the cut does not touch.
   final double visibility;
@@ -1818,13 +2014,17 @@ class _CompositeFrame {
     required this.squash,
     required this.spacing,
     required this.yaw,
+    required this.trackAlpha,
   });
 
-  /// RGBA of the 1x buffer.
-  final Uint8List out;
+  /// Packed `0xAARRGGBB` of the 1x buffer.
+  final Uint32List out;
 
   /// Body occupancy, one byte per buffer pixel, for the outline pass.
   final Uint8List alpha;
+
+  /// Whether [alpha] needs to be updated (true when `outline` is enabled).
+  final bool trackAlpha;
 
   /// Buffer size.
   final int cw;
