@@ -3,13 +3,24 @@ import 'package:flutter_sprite_stack_example/group_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  // rootBundle uses real IO, which testWidgets' fake async blocks, and the
+  // screen loads three strips in sequence. Alternate real time with a pump
+  // until the group is on stage, failing loudly if the screen reports an error.
   Future<void> loadCar(WidgetTester tester) async {
-    // rootBundle uses real IO, which testWidgets' fake async blocks.
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pump(const Duration(milliseconds: 16));
-    await tester.pump(const Duration(milliseconds: 16));
+    final badge = find.text('chassis 15 slices + 4 children');
+    for (var i = 0; i < 80; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump(const Duration(milliseconds: 16));
+      if (badge.evaluate().isNotEmpty) return;
+      final failed = find.textContaining('Failed to load the car:');
+      if (failed.evaluate().isNotEmpty) {
+        final text = tester.widget<Text>(failed).data;
+        fail('the group did not load: $text');
+      }
+    }
+    fail('the group never reached the stage');
   }
 
   for (final size in const [
