@@ -733,11 +733,44 @@ tall wheel on the far side stays visible above the body's low slices instead of
 disappearing behind the whole body. Cost is one buffer for the group, plus the
 children's slices — not a second sprite per child.
 
+### Sockets (named attach points)
+
+A `SpriteStackSocket` names a point on the parent, in the same units a child's
+`offset` and `elevation` use. A child can be attached to a socket instead of
+carrying the numbers, and the group can project the socket for you:
+
+```dart
+final car = SpriteStackGroup(
+  chassis,
+  sockets: const {
+    'wheelFL': SpriteStackSocket(offset: Offset(-12, 18.5)),
+    'wheelFR': SpriteStackSocket(offset: Offset(12, 18.5)),
+    'exhaust': SpriteStackSocket(offset: Offset(2, -21), elevation: 3),
+  },
+  children: [
+    SpriteStackChild(name: 'wheelFL', stack: wheelL, socket: 'wheelFL'),
+    SpriteStackChild(name: 'wheelFR', stack: wheelR, socket: 'wheelFR'),
+  ],
+);
+
+// Where does the exhaust land, with the camera the frame is about to draw?
+final smokeAt = ground + car.socketPosition('exhaust', yaw: heading, scale: 4);
+// ... hang smoke, a muzzle flash, a dust ring or a damage number there.
+```
+
+`socketPosition` runs the same projection as `render` — `yaw`, `pitch`,
+`scale`, `spacing`, `anchor`, `roll` — and returns screen pixels relative to
+the `position` you pass to `render`. A child with a `socket` ignores its own
+`offset` and `elevation`; a name that is not in `sockets` trips an assertion in
+debug builds (and falls back to the child's own `offset` in release).
+
 See `example/lib/group_screen.dart` and `example/sprites/car/make_wheels.py`:
 the demo cuts the **front** tyres out of `slices.png` into `f1_chassis.png`
 (which keeps the rear pair) plus `wheel_front_left.png` /
 `wheel_front_right.png` — two crops rather than a mirror, because each tyre
-carries its yellow band on the outer edge — then steers only those two.
+carries its yellow band on the outer edge — then steers only those two. Both
+tyres attach by **socket**, and the **Sockets** toggle draws every projected
+socket so the markers sit on the tyres and the rear wing as the car turns.
 
 ## Projected bounds
 
@@ -1021,8 +1054,9 @@ produces.
 | `heightFor(pitch:, spacing:)` | Rendered height in source pixels |
 | `SpriteStack.defaultPitch` | `asin(0.75)` rad (~49°) |
 | `dispose()` | Releases the decoded image |
-| `SpriteStackGroup(stack, {children})` / `render(...)` / `boundsFor(...)` | Parent stack with child stacks merged into one strip |
-| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child; mutable pose |
+| `SpriteStackGroup(stack, {children, sockets})` / `render(...)` / `boundsFor(...)` | Parent stack with child stacks merged into one strip |
+| `SpriteStackChild(name:, stack:, socket:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child; mutable pose, placed by `offset` or by `socket` |
+| `SpriteStackSocket(offset:, elevation:)` / `group.socket(name)` / `group.socketPosition(name, ...)` | Named attach point on the parent, and where it lands on screen |
 | `renderComposite(canvas, position:, parts:)` / `SpriteStackPart(...)` | Engine behind the group: every slice of every part in one buffer |
 | `SpriteStackPainter(...)` | `CustomPainter` for plain Flutter |
 

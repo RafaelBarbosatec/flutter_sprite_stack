@@ -281,6 +281,12 @@ car.render(canvas, position: ground, yaw: heading, scale: 4);
   the body is cheaper painted into the parent strip.
 - `group.boundsFor(...)` is the union of parent + visible children; use it for
   culling and picking.
+- **Sockets** (`sockets: {'wheelFL': SpriteStackSocket(offset: Offset(-12, 18.5))}`):
+  a child takes `socket: 'wheelFL'` instead of `offset`/`elevation` (don't set
+  both — asserted), and `group.socketPosition(name, yaw:, pitch:, scale:,
+  spacing:, roll:, anchor:)` returns where it lands on screen, relative to the
+  `render` position — use it to spawn exhaust, muzzle flashes or damage numbers
+  on the part they belong to. Unknown socket name → assertion in debug.
 - One buffer, one outline, one shadow for the whole group — the children cost
   their slices, not a second sprite each. Outline and shadow are group-level.
 - Children with `SpriteStack.fromImage` keep no raw pixels: the group falls

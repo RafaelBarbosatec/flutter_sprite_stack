@@ -958,6 +958,74 @@ void main() {
 
       stack.dispose();
     });
+
+    test('a fixed position keeps the ground point as the prop turns', () async {
+      // One 4x4 slice: the whole prop is the ground slice, so the ink box is
+      // centred on the ground point at every yaw. The bounds, on the other
+      // hand, do grow with yaw — they describe the pose for culling, they are
+      // not where the prop is anchored. (Re-centring a prop on
+      // `boundsFor(...).center` every frame is what made the group demo bob.)
+      final image = await _solidImage(width: 4, height: 4, color: 0xFFFF0000);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      final stack = await SpriteStack.decode(
+        png!.buffer.asUint8List(),
+        sliceCount: 1,
+      );
+      const position = ui.Offset(20, 20);
+      const pitch = math.pi / 2;
+
+      final upright = _inkRect(
+        await _renderToPixels(
+          stack,
+          width: 40,
+          height: 40,
+          position: position,
+          pitch: pitch,
+        ),
+        40,
+        40,
+      )!;
+      final turned = _inkRect(
+        await _renderToPixels(
+          stack,
+          width: 40,
+          height: 40,
+          position: position,
+          pitch: pitch,
+          yaw: math.pi / 4,
+        ),
+        40,
+        40,
+      )!;
+
+      // Ground slice centre sits half a slice above the anchor.
+      expect(upright.center.dx, closeTo(20, 0.6));
+      expect(upright.center.dy, closeTo(18, 0.6));
+      expect(turned.center.dx, closeTo(20, 0.6));
+      expect(turned.center.dy, closeTo(18, 0.6));
+
+      // The bounds really do change with yaw: they are for culling.
+      expect(
+        stack
+            .boundsFor(
+              yaw: math.pi / 4,
+              pitch: pitch,
+              outline: false,
+              shadow: false,
+            )
+            .size
+            .width,
+        greaterThan(
+          stack
+              .boundsFor(pitch: pitch, outline: false, shadow: false)
+              .size
+              .width,
+        ),
+      );
+
+      stack.dispose();
+    });
   });
 }
 

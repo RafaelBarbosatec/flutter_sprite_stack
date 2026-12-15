@@ -30,8 +30,14 @@ class _GroupScreenState extends State<GroupScreen>
   // ground slice to the centre of the tyre that was cut out of it. The nose
   // points down the strip, so the front tyres sit 18.5 px in front of the
   // centre (the 8x13 pair); the 9x14 rear pair is still part of the chassis.
-  static const _frontLeft = Offset(-12, 18.5);
-  static const _frontRight = Offset(12, 18.5);
+  /// Attach points on the chassis, in its art pixels: the same numbers the
+  /// two tyres were cut from, plus one high up for an effect. The children
+  /// refer to them by name instead of repeating the offsets.
+  static const _sockets = <String, SpriteStackSocket>{
+    'wheelFL': SpriteStackSocket(offset: Offset(-12, 18.5)),
+    'wheelFR': SpriteStackSocket(offset: Offset(12, 18.5)),
+    'rearWing': SpriteStackSocket(offset: Offset(0, -21), elevation: 9),
+  };
 
   late final Ticker _ticker;
 
@@ -50,6 +56,7 @@ class _GroupScreenState extends State<GroupScreen>
   bool _showWheels = true;
   bool _outline = true;
   bool _shadow = true;
+  bool _showSockets = false;
   bool _autoSteer = true;
   double _steer = 0;
   double _time = 0;
@@ -90,19 +97,23 @@ class _GroupScreenState extends State<GroupScreen>
       _wheelFL = SpriteStackChild(
         name: 'wheelFL',
         stack: wheelLeft,
-        offset: _frontLeft,
+        socket: 'wheelFL',
       );
       _wheelFR = SpriteStackChild(
         name: 'wheelFR',
         stack: wheelRight,
-        offset: _frontRight,
+        socket: 'wheelFR',
       );
 
       setState(() {
         _chassis = chassis;
         _wheelLeft = wheelLeft;
         _wheelRight = wheelRight;
-        _group = SpriteStackGroup(chassis, children: [_wheelFL, _wheelFR]);
+        _group = SpriteStackGroup(
+          chassis,
+          sockets: _sockets,
+          children: [_wheelFL, _wheelFR],
+        );
       });
     } catch (error) {
       if (mounted) setState(() => _error = error);
@@ -132,23 +143,48 @@ class _GroupScreenState extends State<GroupScreen>
     super.dispose();
   }
 
-  /// Scales the whole group so the widest of the four quarter turns fits.
-  double _fitScale(SpriteStackGroup group, Size stage) {
-    var width = 0.0;
-    var height = 0.0;
-    for (final yaw in [0.0, math.pi / 2]) {
-      final bounds = group.boundsFor(
-        yaw: yaw,
-        pitch: _pitch,
-        outline: _outline,
-        shadow: _shadow,
-      );
-      width = math.max(width, bounds.size.width);
-      height = math.max(height, bounds.size.height);
+  /// The box the group sweeps through a whole turn at this scale and pitch.
+  ///
+  /// A car is longer than it is wide, so its projected box breathes as it
+  /// turns: tall when the length runs up the screen, short when it runs
+  /// across. Centring the box of the *current* yaw every frame therefore moved
+  /// the ground point up and down and the car seemed to bob while spinning.
+  /// The envelope over a turn does not depend on yaw, so it can centre the
+  /// stage once and the car spins in place.
+  Rect _spinEnvelope(
+    SpriteStackGroup group, {
+    double scale = 1,
+    required double pitch,
+    required bool outline,
+    required bool shadow,
+  }) {
+    Rect? box;
+    for (var i = 0; i < 8; i++) {
+      final rect = group
+          .boundsFor(
+            yaw: i * math.pi / 4,
+            pitch: pitch,
+            scale: scale,
+            outline: outline,
+            shadow: shadow,
+          )
+          .rectAt(Offset.zero);
+      box = box == null ? rect : box.expandToInclude(rect);
     }
+    return box!;
+  }
+
+  /// Scales the whole group so its envelope over a turn fits the stage.
+  double _fitScale(SpriteStackGroup group, Size stage) {
+    final envelope = _spinEnvelope(
+      group,
+      pitch: _pitch,
+      outline: _outline,
+      shadow: _shadow,
+    );
     final fit = math.min(
-      (stage.width - 24) / math.max(width, 1),
-      (stage.height - 28) / math.max(height, 1),
+      (stage.width - 24) / math.max(envelope.width, 1),
+      (stage.height - 28) / math.max(envelope.height, 1),
     );
     return fit.clamp(0.8, 10.0);
   }
@@ -228,17 +264,17 @@ class _GroupScreenState extends State<GroupScreen>
 
   Widget _buildStage(SpriteStackGroup group, Size stage, double scale) {
     _applyWheels();
-    // Centre the group's bounds on the stage: `rectAt(Offset.zero)` is the
-    // box the group occupies relative to the position it is drawn at.
-    final box = group
-        .boundsFor(
-          yaw: _yaw,
-          pitch: _pitch,
-          scale: scale,
-          outline: _outline,
-          shadow: _shadow,
-        )
-        .rectAt(Offset.zero);
+    // Centre the envelope of a whole turn, not the box of the current yaw:
+    // `rectAt(Offset.zero)` is the box relative to the position the group is
+    // drawn at, and the envelope is the same at every angle, so the anchor
+    // stays put and the car spins in place instead of bobbing.
+    final box = _spinEnvelope(
+      group,
+      scale: scale,
+      pitch: _pitch,
+      outline: _outline,
+      shadow: _shadow,
+    );
     final position = Offset(
       stage.width / 2 - box.center.dx,
       stage.height / 2 - box.center.dy,
@@ -275,6 +311,7 @@ class _GroupScreenState extends State<GroupScreen>
                   shadow: _shadow,
                   steer: _steer,
                   showWheels: _showWheels,
+                  showSockets: _showSockets,
                 ),
               ),
             ),
@@ -364,6 +401,11 @@ class _GroupScreenState extends State<GroupScreen>
                   label: 'Shadow',
                   value: _shadow,
                   onChanged: (value) => setState(() => _shadow = value),
+                ),
+                _toggle(
+                  label: 'Sockets',
+                  value: _showSockets,
+                  onChanged: (value) => setState(() => _showSockets = value),
                 ),
               ],
             ),
@@ -460,6 +502,7 @@ class _GroupPainter extends CustomPainter {
     required this.shadow,
     required this.steer,
     required this.showWheels,
+    required this.showSockets,
   });
 
   final SpriteStackGroup group;
@@ -475,6 +518,7 @@ class _GroupPainter extends CustomPainter {
   /// notice that a wheel turned while the group itself did not.
   final double steer;
   final bool showWheels;
+  final bool showSockets;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -487,6 +531,21 @@ class _GroupPainter extends CustomPainter {
       outline: outline,
       shadow: shadow,
     );
+    if (!showSockets) return;
+    // Every socket projected through the same camera the group just drew
+    // with: the dots land on the wheels and the rear wing, which is what a
+    // game would use to hang smoke, flashes or damage numbers on the car.
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = const Color(0xFFFFFFFF);
+    final dot = Paint()..color = const Color(0xE6FF2D6F);
+    for (final name in group.sockets.keys) {
+      final point = position +
+          group.socketPosition(name, yaw: yaw, pitch: pitch, scale: scale);
+      canvas.drawCircle(point, 5, dot);
+      canvas.drawCircle(point, 5, ring);
+    }
   }
 
   @override
@@ -499,7 +558,8 @@ class _GroupPainter extends CustomPainter {
       oldDelegate.outline != outline ||
       oldDelegate.shadow != shadow ||
       oldDelegate.steer != steer ||
-      oldDelegate.showWheels != showWheels;
+      oldDelegate.showWheels != showWheels ||
+      oldDelegate.showSockets != showSockets;
 }
 
 class _Badge extends StatelessWidget {

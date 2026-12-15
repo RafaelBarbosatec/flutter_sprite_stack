@@ -97,11 +97,13 @@ car.render(canvas, position: ground, yaw: heading, scale: 4);
 
 | Member | Meaning |
 | --- | --- |
-| `SpriteStackGroup(stack, {children})` | Parent stack + list of children |
+| `SpriteStackGroup(stack, {children, sockets})` | Parent stack + list of children + named attach points |
 | `group.children` / `group.child(name)` | Mutable list of children; the first child with that `name` |
+| `group.sockets` / `group.socket(name)` | `SpriteStackSocket` map and lookup (`offset` + `elevation` on the parent) |
+| `group.socketPosition(name, yaw:, pitch:, scale:, spacing:, roll:, anchor:)` | Where a socket lands on screen, relative to the `render` position |
 | `group.render(canvas, position:, yaw:, pitch:, scale:, spacing:, roll:, ...)` | Draws the parent and every visible child as one strip |
 | `group.boundsFor(...)` | Union of the parent and every visible child |
-| `SpriteStackChild(name:, stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child |
+| `SpriteStackChild(name:, stack:, socket:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child; `socket` takes the place of `offset`/`elevation` |
 | `stack.renderComposite(canvas, position:, parts:)` / `SpriteStackPart(...)` | The engine: every slice of every part sorted by height into one buffer |
 
 `offset` is in the parent's art pixels from the centre of its ground slice

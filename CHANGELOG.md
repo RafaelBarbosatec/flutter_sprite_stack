@@ -27,6 +27,16 @@
   `radius`/`feather`/`screenOffset`/`subjectHeight` shape the window, and
   `scene.stats.cutouts` reports how many layers the frame paid for.
   Example: **Scene cutout (hole / fade)**.
+- **Sockets.** `SpriteStackSocket` names a point on a group's parent stack
+  (`offset`, `elevation` — the same units as a child's own pose) and
+  `SpriteStackGroup(sockets: {...})` takes a map of them. A child with
+  `socket: 'wheelFL'` takes its placement from that socket instead of its own
+  `offset`/`elevation`, `group.socket(name)` reads one back, and
+  `group.socketPosition(name, yaw:, pitch:, scale:, spacing:, roll:, anchor:)`
+  returns where a socket lands on screen, relative to the `render` position, so
+  a game can hang exhaust, a muzzle flash, a dust ring or a damage number on
+  the part it belongs to. Example: the group demo attaches its front tyres by
+  socket and the **Sockets** toggle draws the projected points.
 
 ## 0.8.0 — 2026-12-12
 
