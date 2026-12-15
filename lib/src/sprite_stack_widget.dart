@@ -162,7 +162,12 @@ class _SpriteStackWidgetState extends State<SpriteStackWidget>
     super.didUpdateWidget(oldWidget);
 
     if (oldWidget.stack != widget.stack) {
-      _bodyHeight = _heights[widget.stack];
+      // A recoloured or reloaded stack is a new instance of the same body.
+      // Keep the height measured for the previous one until the new one is
+      // measured: dropping to the slice-box estimate in between lifts the
+      // body by several pixels for a frame or two, which reads as a twitch
+      // whenever a palette swap swaps in a new stack.
+      _bodyHeight = _heights[widget.stack] ?? _bodyHeight;
       _measure();
     }
     if (oldWidget.spin != widget.spin) _syncTicker();
