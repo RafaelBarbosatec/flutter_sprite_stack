@@ -13,9 +13,10 @@ import 'sprite_stack_motion.dart';
 ///
 /// ```dart
 /// final wheel = SpriteStackChild(
+///   name: 'wheelFL',                 // optional, for [SpriteStackGroup.child]
 ///   stack: wheelStack,
-///   offset: const Offset(-14.5, 20), // parent art px from the slice centre
-///   yaw: 0.3,                       // steering, relative to the parent
+///   offset: const Offset(-12, 18.5), // parent art px from the slice centre
+///   yaw: 0.3,                        // steering, relative to the parent
 /// );
 /// ```
 ///
@@ -24,6 +25,7 @@ import 'sprite_stack_motion.dart';
 /// group reads the fields when it draws.
 class SpriteStackChild {
   SpriteStackChild({
+    this.name,
     required this.stack,
     this.offset = Offset.zero,
     this.elevation = 0,
@@ -32,6 +34,10 @@ class SpriteStackChild {
     this.frame = 0,
     this.visible = true,
   }) : assert(scale > 0, 'scale must be greater than 0');
+
+  /// Optional label, so a part can be found again with
+  /// [SpriteStackGroup.child] instead of by list index.
+  final String? name;
 
   /// The stack drawn for this child: its own strip, slice grid and frames.
   final SpriteStack stack;
@@ -43,11 +49,13 @@ class SpriteStackChild {
   /// bottom of the strip (the side the camera looks from at yaw `0`).
   Offset offset;
 
-  /// Height above the parent's ground plane, in parent slices.
+  /// The parent slice the child starts on — its height above the ground plane.
   ///
   /// `0` puts the child's ground slice in the parent's own ground slice, `1`
-  /// lifts it by one [SpriteStackGroup] `spacing`, and so on — the same lift
-  /// the parent's own slices get.
+  /// starts it one slice up, and so on: it is the parent slice index the
+  /// child's first slice sits in. Use it for a small moving part on top of a
+  /// prop — a turret on a roof, a hatch on a deck — and the child is lifted by
+  /// the same [SpriteStackGroup] `spacing` the parent's own slices get.
   double elevation;
 
   /// Local rotation around the vertical axis, in radians, added to the
@@ -142,6 +150,18 @@ class SpriteStackGroup {
   /// at runtime; each [SpriteStackChild] is mutable, so a pose can change
   /// without touching the list at all.
   final List<SpriteStackChild> children;
+
+  /// The first child named [name], or `null` when there is none.
+  ///
+  /// ```dart
+  /// car.child('wheelFL')?.yaw = steer;
+  /// ```
+  SpriteStackChild? child(String name) {
+    for (final child in children) {
+      if (child.name == name) return child;
+    }
+    return null;
+  }
 
   /// Draws the parent stack and every visible child as one strip.
   ///

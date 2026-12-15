@@ -664,27 +664,64 @@ every variant cached.
 
 ## Groups (children)
 
-A stack is one art strip, so every slice turns with the same `yaw`. `SpriteStackGroup`
-adds **children**: other stacks attached to the parent, each with its own offset,
-height, local yaw, scale and frame. Wheels steer, a turret aims, a rotor spins —
-and only the child that moves is redrawn with a new pose:
+A stack is one art strip, so every slice turns with the same `yaw`.
+`SpriteStackGroup` adds **children**: other stacks attached to the parent, each
+with its own offset, height, local yaw, scale and frame. Wheels steer, a turret
+aims, a rotor spins — and only the children that move need a stack of their
+own; the parts that never move relative to the body stay painted in the parent.
 
 ```dart
+// 1. Load the strips once (loading screen, `onLoad`, …).
+final chassis = await SpriteStack.load('sprites/car/f1_chassis.png', sliceCount: 15);
+final wheelL = await SpriteStack.load('sprites/car/wheel_front_left.png', sliceCount: 12);
+final wheelR = await SpriteStack.load('sprites/car/wheel_front_right.png', sliceCount: 12);
+
+// 2. Build the group. Children are named, so they can be found by name.
 final car = SpriteStackGroup(
-  chassis, // the car with its tyres erased
+  chassis, // the car with its front tyres erased; the rear pair stays in the art
   children: [
     SpriteStackChild(
-      stack: wheel,
+      name: 'wheelFL',
+      stack: wheelL,
       offset: const Offset(-12, 18.5), // parent art px, from the ground centre
     ),
-    // ... the other three wheels
+    SpriteStackChild(
+      name: 'wheelFR',
+      stack: wheelR,
+      offset: const Offset(12, 18.5),
+    ),
   ],
 );
 
-// Per frame: steer the front pair, leave the rest alone.
-car.children[0].yaw = steer;
-car.children[1].yaw = steer;
+// 3. Per frame: steer the front pair, leave everything else alone.
+car.child('wheelFL')!.yaw = steer;
+car.child('wheelFR')!.yaw = steer;
 car.render(canvas, position: ground, yaw: heading, scale: 4);
+```
+
+### Adding, removing and reaching children
+
+`children` is a plain, **mutable** list, read on every `render` — no
+invalidate step, no rebuild:
+
+```dart
+// Add a part at runtime (a turret that pops up, a roof rack that falls off).
+car.children.add(SpriteStackChild(
+  name: 'turret',
+  stack: turret,
+  offset: const Offset(0, -4),
+  elevation: 6,        // 6 parent slices above the ground plane
+  yaw: aim,            // its own rotation, on top of the parent's
+));
+
+// Reach it later — by name, by index, or keep your own reference.
+car.child('turret')?.yaw += 0.1;
+car.children[0].visible = false; // hide without touching the list
+
+// Remove it: drop the entry (the stack is yours to dispose, not the group's).
+final turret = car.child('turret');
+car.children.remove(turret);
+car.children.clear();            // every child
 ```
 
 A child rides the parent's projection — same `pitch` squash, same `spacing`
@@ -697,8 +734,10 @@ disappearing behind the whole body. Cost is one buffer for the group, plus the
 children's slices — not a second sprite per child.
 
 See `example/lib/group_screen.dart` and `example/sprites/car/make_wheels.py`:
-the demo strips the tyres out of `slices.png` into `f1_chassis.png` plus
-`wheel_front.png` / `wheel_rear.png`, then steers only the two front children.
+the demo cuts the **front** tyres out of `slices.png` into `f1_chassis.png`
+(which keeps the rear pair) plus `wheel_front_left.png` /
+`wheel_front_right.png` — two crops rather than a mirror, because each tyre
+carries its yellow band on the outer edge — then steers only those two.
 
 ## Projected bounds
 

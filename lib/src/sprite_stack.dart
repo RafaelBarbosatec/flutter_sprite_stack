@@ -57,7 +57,8 @@ class SpriteStackPart {
   /// from the centre of the parent's ground slice.
   final Offset offset;
 
-  /// Height above the parent's ground plane, in parent slices.
+  /// The parent slice the part starts on: its height above the ground plane,
+  /// in parent slices (`0` = the parent's own ground slice).
   final double elevation;
 
   /// Local rotation around the vertical axis, added to the parent's `yaw`.

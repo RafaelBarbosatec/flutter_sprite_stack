@@ -207,6 +207,68 @@ void main() {
     });
   });
 
+  group('SpriteStackGroup children list', () {
+    test('a child can be found by its name', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
+      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+      final group = SpriteStackGroup(parent, children: [
+        SpriteStackChild(name: 'wheelFL', stack: child),
+      ]);
+
+      expect(group.child('wheelFL'), same(group.children.first));
+      expect(group.child('wheelFR'), isNull);
+    });
+
+    test('children added or removed at runtime are drawn or dropped', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
+      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+      final group = SpriteStackGroup(parent);
+
+      // No children: nothing to see over the transparent parent.
+      expect(
+        _inkRect(
+          await _renderGroup(
+            group,
+            position: const ui.Offset(20, 20),
+            pitch: math.pi / 2,
+          ),
+          40,
+          40,
+        ),
+        isNull,
+      );
+
+      final wheel = SpriteStackChild(name: 'wheel', stack: child);
+      group.children.add(wheel);
+      expect(
+        _inkRect(
+          await _renderGroup(
+            group,
+            position: const ui.Offset(20, 20),
+            pitch: math.pi / 2,
+          ),
+          40,
+          40,
+        ),
+        isNotNull,
+      );
+
+      group.children.remove(wheel);
+      expect(
+        _inkRect(
+          await _renderGroup(
+            group,
+            position: const ui.Offset(20, 20),
+            pitch: math.pi / 2,
+          ),
+          40,
+          40,
+        ),
+        isNull,
+      );
+    });
+  });
+
   group('SpriteStackGroup bounds', () {
     test('bounds cover the parent and every visible child', () async {
       final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);

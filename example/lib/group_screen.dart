@@ -8,13 +8,15 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 ///
 /// The car in `sprites/car/slices.png` has its four tyres painted into the
 /// strip, so they can only turn with the body. `make_wheels.py` splits that
-/// strip into `f1_chassis.png` (the same car with the tyres erased) and two
-/// single-tyre stacks, `wheel_front.png` and `wheel_rear.png`.
+/// strip into `f1_chassis.png` (the same car with the **front** tyres erased;
+/// the rear ones stay, they never turn) plus two single-tyre stacks,
+/// `wheel_front_left.png` and `wheel_front_right.png` — two crops, because the
+/// yellow band sits on the outer edge of each tyre.
 ///
-/// The chassis is the parent of a [SpriteStackGroup]; the four tyres are
-/// [SpriteStackChild] stacks placed at the corner each one came from. Only the
-/// two front wheels are steered, which is the whole point: a child has its own
-/// `yaw`, so it can turn while the body does not.
+/// The chassis is the parent of a [SpriteStackGroup]; the two front tyres are
+/// [SpriteStackChild] stacks placed where they were cut from. Only they are
+/// steered, which is the whole point: a child has its own `yaw`, so it can
+/// turn while the body does not.
 class GroupScreen extends StatefulWidget {
   const GroupScreen({super.key});
 
@@ -26,26 +28,21 @@ class _GroupScreenState extends State<GroupScreen>
     with TickerProviderStateMixin {
   // Offsets, in the chassis' art pixels, measured from the centre of its
   // ground slice to the centre of the tyre that was cut out of it. The nose
-  // points down the strip, so the front tyres are the lower pair (8x13 px,
-  // +18.5 px in front of the centre) and the rear pair is 9x14 px, 20 px
-  // behind it. Both run slices 0..11.
+  // points down the strip, so the front tyres sit 18.5 px in front of the
+  // centre (the 8x13 pair); the 9x14 rear pair is still part of the chassis.
   static const _frontLeft = Offset(-12, 18.5);
   static const _frontRight = Offset(12, 18.5);
-  static const _rearLeft = Offset(-14.5, -20);
-  static const _rearRight = Offset(14.5, -20);
 
   late final Ticker _ticker;
 
   SpriteStack? _chassis;
-  SpriteStack? _wheelFront;
-  SpriteStack? _wheelRear;
+  SpriteStack? _wheelLeft;
+  SpriteStack? _wheelRight;
   SpriteStackGroup? _group;
   Object? _error;
 
   late SpriteStackChild _wheelFL;
   late SpriteStackChild _wheelFR;
-  late SpriteStackChild _wheelRL;
-  late SpriteStackChild _wheelRR;
 
   double _yaw = 0.6;
   double _pitch = SpriteStack.defaultPitch;
@@ -72,18 +69,18 @@ class _GroupScreenState extends State<GroupScreen>
         'sprites/car/f1_chassis.png',
         sliceCount: 15,
       );
-      final wheelFront = await SpriteStack.load(
-        'sprites/car/wheel_front.png',
+      final wheelLeft = await SpriteStack.load(
+        'sprites/car/wheel_front_left.png',
         sliceCount: 12,
       );
-      final wheelRear = await SpriteStack.load(
-        'sprites/car/wheel_rear.png',
+      final wheelRight = await SpriteStack.load(
+        'sprites/car/wheel_front_right.png',
         sliceCount: 12,
       );
       if (!mounted) {
         chassis.dispose();
-        wheelFront.dispose();
-        wheelRear.dispose();
+        wheelLeft.dispose();
+        wheelRight.dispose();
         return;
       }
 
@@ -91,30 +88,21 @@ class _GroupScreenState extends State<GroupScreen>
       // so a far-side tyre still shows above the body's lower slices and the
       // whole car occludes the way the original single strip did.
       _wheelFL = SpriteStackChild(
-        stack: wheelFront,
+        name: 'wheelFL',
+        stack: wheelLeft,
         offset: _frontLeft,
       );
       _wheelFR = SpriteStackChild(
-        stack: wheelFront,
+        name: 'wheelFR',
+        stack: wheelRight,
         offset: _frontRight,
-      );
-      _wheelRL = SpriteStackChild(
-        stack: wheelRear,
-        offset: _rearLeft,
-      );
-      _wheelRR = SpriteStackChild(
-        stack: wheelRear,
-        offset: _rearRight,
       );
 
       setState(() {
         _chassis = chassis;
-        _wheelFront = wheelFront;
-        _wheelRear = wheelRear;
-        _group = SpriteStackGroup(
-          chassis,
-          children: [_wheelFL, _wheelFR, _wheelRL, _wheelRR],
-        );
+        _wheelLeft = wheelLeft;
+        _wheelRight = wheelRight;
+        _group = SpriteStackGroup(chassis, children: [_wheelFL, _wheelFR]);
       });
     } catch (error) {
       if (mounted) setState(() => _error = error);
@@ -139,8 +127,8 @@ class _GroupScreenState extends State<GroupScreen>
   void dispose() {
     _ticker.dispose();
     _chassis?.dispose();
-    _wheelFront?.dispose();
-    _wheelRear?.dispose();
+    _wheelLeft?.dispose();
+    _wheelRight?.dispose();
     super.dispose();
   }
 
@@ -166,10 +154,9 @@ class _GroupScreenState extends State<GroupScreen>
   }
 
   void _applyWheels() {
-    for (final wheel in [_wheelFL, _wheelFR, _wheelRL, _wheelRR]) {
-      wheel.visible = _showWheels;
-    }
-    // Only the front tyres steer; the rear ones stay straight.
+    _wheelFL.visible = _showWheels;
+    _wheelFR.visible = _showWheels;
+    // Only the two front tyres steer: the rear pair is part of the chassis.
     _wheelFL.yaw = _steer;
     _wheelFR.yaw = _steer;
   }
@@ -297,7 +284,7 @@ class _GroupScreenState extends State<GroupScreen>
               child: IgnorePointer(
                 child: _Badge(
                   icon: Icons.directions_car,
-                  text: 'chassis 15 slices + 4 children',
+                  text: 'chassis 15 slices + 2 front wheels',
                 ),
               ),
             ),
@@ -346,11 +333,11 @@ class _GroupScreenState extends State<GroupScreen>
             ),
             const SizedBox(height: 6),
             const Text(
-              'The chassis is the parent; the four tyres are children with '
-              'their own offset, yaw, scale and frame. Only the two front '
-              'children are steered — the body never turns them. Every slice '
-              'of every child is sorted into the chassis z order and drawn '
-              'in one buffer, so the car occludes like a single strip.',
+              'The chassis is the parent; the two front tyres are children '
+              'with their own offset, yaw, scale and frame. Only they are '
+              'steered — the body never turns them. Every slice of every '
+              'child is sorted into the chassis z order and drawn in one '
+              'buffer, so the car occludes like a single strip.',
               style: TextStyle(fontSize: 11, color: Colors.white38),
             ),
             const SizedBox(height: 10),
@@ -435,7 +422,8 @@ class _GroupScreenState extends State<GroupScreen>
             const Text(
               'The group renders one buffer, one outline and one shadow for '
               'the whole car — the children cost their slices, not a second '
-              'sprite.',
+              'sprite. The rear tyres stay painted in the chassis: they never '
+              'turn, so they need no child at all.',
               style: TextStyle(fontSize: 11, color: Colors.white24),
             ),
           ],

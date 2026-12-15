@@ -7,7 +7,7 @@ void main() {
   // screen loads three strips in sequence. Alternate real time with a pump
   // until the group is on stage, failing loudly if the screen reports an error.
   Future<void> loadCar(WidgetTester tester) async {
-    final badge = find.text('chassis 15 slices + 4 children');
+    final badge = find.text('chassis 15 slices + 2 front wheels');
     for (var i = 0; i < 80; i++) {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -43,7 +43,7 @@ void main() {
         await loadCar(tester);
 
         // The chassis and the four wheel children loaded and the stage is up.
-        expect(find.text('chassis 15 slices + 4 children'), findsOneWidget);
+        expect(find.text('chassis 15 slices + 2 front wheels'), findsOneWidget);
         expect(find.text('Wheels'), findsOneWidget);
         expect(find.text('Auto steer'), findsOneWidget);
         expect(tester.takeException(), isNull);
