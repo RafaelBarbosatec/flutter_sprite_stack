@@ -165,4 +165,70 @@ void main() {
     final bounds = _opaqueBounds(await _capture(tester, key), 200, 200);
     expect(bounds.bottom, closeTo(200, 2));
   });
+
+  testWidgets('swapping in a new stack of the same body does not lift it',
+      (tester) async {
+    // A strip with transparent padding above a short body: the slice-box
+    // height (`heightFor`) is much bigger than the painted body, so falling
+    // back to it moves the lift for as long as the new stack is unmeasured.
+    Future<ui.Image> paddedStrip() async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final paint = Paint()..color = const Color(0xFF2255AA);
+      for (var i = 0; i < 6; i++) {
+        canvas.drawRect(Rect.fromLTWH(i * 10.0, 14, 10, 6), paint);
+      }
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(60, 20);
+      picture.dispose();
+      return image;
+    }
+
+    final imageA = await tester.runAsync(paddedStrip);
+    final imageB = await tester.runAsync(paddedStrip);
+    final stackA = SpriteStack.fromImage(imageA!, sliceCount: 6);
+    final stackB = SpriteStack.fromImage(imageB!, sliceCount: 6);
+    addTearDown(stackA.dispose);
+    addTearDown(stackB.dispose);
+
+    SpriteStackPainter painterOf(GlobalKey key) => tester
+        .widget<CustomPaint>(
+          find.descendant(
+              of: find.byKey(key), matching: find.byType(CustomPaint)),
+        )
+        .painter! as SpriteStackPainter;
+
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      _host(key, SpriteStackWidget(stack: stackA, scale: 4, shadow: false)),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump();
+
+    final settled = painterOf(key).offset;
+
+    // A palette swap hands the widget a brand new stack instance (the
+    // recoloured copy). Its height has not been measured yet.
+    await tester.pumpWidget(
+      _host(key, SpriteStackWidget(stack: stackB, scale: 4, shadow: false)),
+    );
+    await tester.pump();
+    final whileMeasuring = painterOf(key).offset;
+
+    expect(
+      whileMeasuring,
+      settled,
+      reason: 'the body must not jump while the new stack is measured',
+    );
+
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump();
+    expect(painterOf(key).offset, settled);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -1,3 +1,15 @@
+## Unreleased
+
+### Fixed
+
+- **`SpriteStackWidget` no longer twitches when its stack is swapped for a new
+  instance.** A palette swap (`withPalette` / `withHueShift`) returns a new
+  `SpriteStack`, and `didUpdateWidget` dropped the measured silhouette height
+  until that stack had been measured: for a frame or two the body was centred
+  with the slice-box estimate (`heightFor`, transparent padding included), so
+  it dipped and came back — a visible jump on every livery change. The last
+  measurement is now kept until the new one arrives.
+
 ## 0.9.0 — 2026-12-15
 
 No breaking changes: everything below is additive.
