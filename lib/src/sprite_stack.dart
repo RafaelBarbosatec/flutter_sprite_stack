@@ -1624,12 +1624,12 @@ class SpriteStack {
       final p3y = fcy + (u0 * sa + v1 * ca) * squash;
       xMin = math.max(
           0, math.min(math.min(p0x, p1x), math.min(p2x, p3x)).floor() - 1);
-      xMax = math.min(cw - 1,
-          math.max(math.max(p0x, p1x), math.max(p2x, p3x)).ceil() + 1);
+      xMax = math.min(
+          cw - 1, math.max(math.max(p0x, p1x), math.max(p2x, p3x)).ceil() + 1);
       yMin = math.max(
           0, math.min(math.min(p0y, p1y), math.min(p2y, p3y)).floor() - 1);
-      yMax = math.min(ch - 1,
-          math.max(math.max(p0y, p1y), math.max(p2y, p3y)).ceil() + 1);
+      yMax = math.min(
+          ch - 1, math.max(math.max(p0y, p1y), math.max(p2y, p3y)).ceil() + 1);
     }
 
     var minX = cw;
