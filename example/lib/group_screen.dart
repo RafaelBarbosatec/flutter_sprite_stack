@@ -143,23 +143,48 @@ class _GroupScreenState extends State<GroupScreen>
     super.dispose();
   }
 
-  /// Scales the whole group so the widest of the four quarter turns fits.
-  double _fitScale(SpriteStackGroup group, Size stage) {
-    var width = 0.0;
-    var height = 0.0;
-    for (final yaw in [0.0, math.pi / 2]) {
-      final bounds = group.boundsFor(
-        yaw: yaw,
-        pitch: _pitch,
-        outline: _outline,
-        shadow: _shadow,
-      );
-      width = math.max(width, bounds.size.width);
-      height = math.max(height, bounds.size.height);
+  /// The box the group sweeps through a whole turn at this scale and pitch.
+  ///
+  /// A car is longer than it is wide, so its projected box breathes as it
+  /// turns: tall when the length runs up the screen, short when it runs
+  /// across. Centring the box of the *current* yaw every frame therefore moved
+  /// the ground point up and down and the car seemed to bob while spinning.
+  /// The envelope over a turn does not depend on yaw, so it can centre the
+  /// stage once and the car spins in place.
+  Rect _spinEnvelope(
+    SpriteStackGroup group, {
+    double scale = 1,
+    required double pitch,
+    required bool outline,
+    required bool shadow,
+  }) {
+    Rect? box;
+    for (var i = 0; i < 8; i++) {
+      final rect = group
+          .boundsFor(
+            yaw: i * math.pi / 4,
+            pitch: pitch,
+            scale: scale,
+            outline: outline,
+            shadow: shadow,
+          )
+          .rectAt(Offset.zero);
+      box = box == null ? rect : box.expandToInclude(rect);
     }
+    return box!;
+  }
+
+  /// Scales the whole group so its envelope over a turn fits the stage.
+  double _fitScale(SpriteStackGroup group, Size stage) {
+    final envelope = _spinEnvelope(
+      group,
+      pitch: _pitch,
+      outline: _outline,
+      shadow: _shadow,
+    );
     final fit = math.min(
-      (stage.width - 24) / math.max(width, 1),
-      (stage.height - 28) / math.max(height, 1),
+      (stage.width - 24) / math.max(envelope.width, 1),
+      (stage.height - 28) / math.max(envelope.height, 1),
     );
     return fit.clamp(0.8, 10.0);
   }
@@ -239,17 +264,17 @@ class _GroupScreenState extends State<GroupScreen>
 
   Widget _buildStage(SpriteStackGroup group, Size stage, double scale) {
     _applyWheels();
-    // Centre the group's bounds on the stage: `rectAt(Offset.zero)` is the
-    // box the group occupies relative to the position it is drawn at.
-    final box = group
-        .boundsFor(
-          yaw: _yaw,
-          pitch: _pitch,
-          scale: scale,
-          outline: _outline,
-          shadow: _shadow,
-        )
-        .rectAt(Offset.zero);
+    // Centre the envelope of a whole turn, not the box of the current yaw:
+    // `rectAt(Offset.zero)` is the box relative to the position the group is
+    // drawn at, and the envelope is the same at every angle, so the anchor
+    // stays put and the car spins in place instead of bobbing.
+    final box = _spinEnvelope(
+      group,
+      scale: scale,
+      pitch: _pitch,
+      outline: _outline,
+      shadow: _shadow,
+    );
     final position = Offset(
       stage.width / 2 - box.center.dx,
       stage.height / 2 - box.center.dy,
