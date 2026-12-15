@@ -10,6 +10,7 @@ import 'bounds_screen.dart';
 import 'cutaway_screen.dart';
 import 'cutout_screen.dart';
 import 'flight_screen.dart';
+import 'group_screen.dart';
 import 'helicopter_screen.dart';
 import 'orbit_scene_screen.dart';
 import 'palette_screen.dart';
@@ -39,6 +40,7 @@ const _demos = <_Demo>[
       HelicopterScreen()),
   _Demo(Icons.roofing, 'Roof cutaway (SliceCut)', CutawayScreen()),
   _Demo(Icons.palette, 'Palette swap (withPalette)', PaletteScreen()),
+  _Demo(Icons.widgets, 'Stack group (children / wheels)', GroupScreen()),
   _Demo(Icons.blur_on, 'Scene cutout (hole / fade)', CutoutScreen()),
 ];
 
