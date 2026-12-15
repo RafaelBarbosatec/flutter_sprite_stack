@@ -138,7 +138,10 @@ class SpriteStackChild {
 /// The group does not own any of the stacks: dispose them yourself, as with a
 /// plain [SpriteStack].
 class SpriteStackGroup {
-  SpriteStackGroup(this.stack, {this.children = const []});
+  /// Creates a group around [stack]. [children] defaults to a fresh, growable
+  /// list, so parts can be added after construction.
+  SpriteStackGroup(this.stack, {List<SpriteStackChild>? children})
+      : children = children ?? <SpriteStackChild>[];
 
   /// The stack every child is attached to. Drawn with the parameters given to
   /// [render], exactly as if it had been rendered alone.
