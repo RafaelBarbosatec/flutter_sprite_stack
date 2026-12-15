@@ -120,12 +120,13 @@ void main() {
       );
 
       // One art pixel of ink ring around the 2x2 body: 4x4 in total, with the
-      // body inside and the outline colour on the edge.
+      // body inside and the outline colour on the edge. With no offset the
+      // child sits on the parent ground slice centre, (20, 18).
       final ink = _inkRect(pixels, 40, 40)!;
       expect(ink.width, closeTo(4, 0.6));
       expect(ink.height, closeTo(4, 0.6));
-      expect(_argbAt(pixels, 40, 23, 20), 0xFFFF0000);
-      expect(_argbAt(pixels, 40, 21, 19), 0xFF181C24);
+      expect(_argbAt(pixels, 40, 20, 18), 0xFFFF0000);
+      expect(_argbAt(pixels, 40, 21, 17), 0xFF181C24);
     });
 
     test('a hidden child leaves no ink', () async {
