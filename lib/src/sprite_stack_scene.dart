@@ -925,8 +925,11 @@ class SpriteStackScene {
     Size size,
     SpriteStackCameraBasis basis,
   ) {
-    final relative = object.position - basis.eye;
-    final depth = relative.dot(basis.forward);
+    final rx = object.position.x - basis.eye.x;
+    final ry = object.position.y - basis.eye.y;
+    final rz = object.position.z - basis.eye.z;
+    final depth =
+        rx * basis.forward.x + ry * basis.forward.y + rz * basis.forward.z;
     if (depth < camera.near) return null;
 
     // Pixels per world unit at this depth, from the camera's focal length
@@ -942,8 +945,11 @@ class SpriteStackScene {
     // of staying in its cell.
     final perspective = zoom * camera.distance / depth;
     final screen = Offset(
-      size.width / 2 + relative.dot(basis.right) * perspective,
-      size.height / 2 - relative.dot(basis.up) * perspective,
+      size.width / 2 +
+          (rx * basis.right.x + ry * basis.right.y + rz * basis.right.z) *
+              perspective,
+      size.height / 2 -
+          (rx * basis.up.x + ry * basis.up.y + rz * basis.up.z) * perspective,
     );
     final scale = perspective * object.scale;
 
@@ -960,14 +966,10 @@ class SpriteStackScene {
     //
     // Billboards face the screen, so they keep the camera's pitch: tilting the
     // camera tilts them with the frame.
-    final toCamera = basis.eye - object.position;
-    final horizontal =
-        math.sqrt(toCamera.x * toCamera.x + toCamera.y * toCamera.y);
+    final horizontal = math.sqrt(rx * rx + ry * ry);
     final pitch = object.billboard
         ? camera.pitch
-        : (horizontal < 1e-9
-            ? math.pi / 2
-            : math.atan2(toCamera.z, horizontal));
+        : (horizontal < 1e-9 ? math.pi / 2 : math.atan2(-rz, horizontal));
     final yaw =
         object.billboard ? object.yaw : camera.yaw - object.yaw + math.pi;
 
@@ -2022,34 +2024,25 @@ class SpriteStackScene {
 
     final kx = image.width / texture.tileSize;
     final ky = image.height / texture.tileSize;
-    final worldToTexture = SpriteStackHomography(
-      kx,
-      0,
-      -kx * texture.offset.dx,
-      0,
-      ky,
-      -ky * texture.offset.dy,
-      0,
-      0,
-      1,
-    );
 
     // Flat colour under the texture: the clipped quad is exact and cheap.
-    final projected = <Offset>[
-      for (final point in clipped) _toScreen(point, size, basis),
-    ];
-    final outline = clipGroundPolygonToRect(
-      projected,
-      Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
-    );
-    if (outline.length >= 3) {
-      final path = Path()..moveTo(outline.first.dx, outline.first.dy);
-      for (var i = 1; i < outline.length; i++) {
-        path.lineTo(outline[i].dx, outline[i].dy);
+    final fill = ground.fill;
+    if (fill != null) {
+      final projected = <Offset>[
+        for (final point in clipped) _toScreen(point, size, basis),
+      ];
+      final outline = clipGroundPolygonToRect(
+        projected,
+        Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
+      );
+      if (outline.length >= 3) {
+        final path = Path()..moveTo(outline.first.dx, outline.first.dy);
+        for (var i = 1; i < outline.length; i++) {
+          path.lineTo(outline[i].dx, outline[i].dy);
+        }
+        path.close();
+        canvas.drawPath(path, Paint()..color = fill);
       }
-      path.close();
-      final fill = ground.fill;
-      if (fill != null) canvas.drawPath(path, Paint()..color = fill);
     }
 
     // A **screen-space** grid, not a world-space one.
@@ -2068,79 +2061,176 @@ class SpriteStackScene {
     final forward = basis.forward;
     final axisRight = basis.right;
     final axisUp = basis.up;
+    final halfWidth = size.width / 2;
+    final halfHeight = size.height / 2;
+    final cols = (size.width / cell).ceil();
+    final rows = (size.height / cell).ceil();
+    if (cols <= 0 || rows <= 0) return;
 
-    SpriteStackPoint? groundAt(double sx, double sy) {
-      final alongRight = (sx - size.width / 2) / focal;
-      final alongUp = (size.height / 2 - sy) / focal;
-      final dx = forward.x + axisRight.x * alongRight + axisUp.x * alongUp;
-      final dy = forward.y + axisRight.y * alongRight + axisUp.y * alongUp;
-      final dz = forward.z + axisRight.z * alongRight + axisUp.z * alongUp;
-      if (dz.abs() < 1e-9) return null;
-      final distance = -eye.z / dz;
-      if (distance <= 0) return null;
-      return SpriteStackPoint(
-        eye.x + dx * distance,
-        eye.y + dy * distance,
-        0,
-      );
+    // Ray-cast each grid vertex once instead of four times per shared corner.
+    final gridCols = cols + 1;
+    final gridRows = rows + 1;
+    final gridCount = gridCols * gridRows;
+    if (_perspGridTexels.length < gridCount * 2) {
+      _perspGridTexels = Float32List(gridCount * 2);
+      _perspGridValid = Uint8List(gridCount);
     }
+    final gridTexels = _perspGridTexels;
+    final gridValid = _perspGridValid;
+    final texOffX = texture.offset.dx;
+    final texOffY = texture.offset.dy;
 
-    final positions = <Offset>[];
-    final texels = <Offset>[];
-    final indices = <int>[];
-    for (var y0 = 0.0; y0 < size.height; y0 += cell) {
-      final y1 = math.min(y0 + cell, size.height);
-      for (var x0 = 0.0; x0 < size.width; x0 += cell) {
-        final x1 = math.min(x0 + cell, size.width);
-        final p00 = groundAt(x0, y0);
-        final p10 = groundAt(x1, y0);
-        final p11 = groundAt(x1, y1);
-        final p01 = groundAt(x0, y1);
-        // A corner above the horizon has no ground point: the cell straddles
-        // the sky and is skipped. Everything below the horizon is covered.
-        if (p00 == null || p10 == null || p11 == null || p01 == null) {
+    for (var r = 0; r <= rows; r++) {
+      final sy = math.min(r * cell, size.height);
+      final alongUp = (halfHeight - sy) / focal;
+      final baseDx = forward.x + axisUp.x * alongUp;
+      final baseDy = forward.y + axisUp.y * alongUp;
+      final baseDz = forward.z + axisUp.z * alongUp;
+      final rowBase = r * gridCols;
+      for (var c = 0; c <= cols; c++) {
+        final sx = math.min(c * cell, size.width);
+        final alongRight = (sx - halfWidth) / focal;
+        final dz = baseDz + axisRight.z * alongRight;
+        final vIdx = rowBase + c;
+        if (dz.abs() < 1e-9) {
+          gridValid[vIdx] = 0;
           continue;
         }
-        final base = positions.length;
-        positions
-          ..add(Offset(x0, y0))
-          ..add(Offset(x1, y0))
-          ..add(Offset(x1, y1))
-          ..add(Offset(x0, y1));
-        texels
-          ..add(worldToTexture.apply(p00.x, p00.y))
-          ..add(worldToTexture.apply(p10.x, p10.y))
-          ..add(worldToTexture.apply(p11.x, p11.y))
-          ..add(worldToTexture.apply(p01.x, p01.y));
-        indices.addAll(<int>[
-          base,
-          base + 1,
-          base + 2,
-          base,
-          base + 2,
-          base + 3,
-        ]);
+        final distance = -eye.z / dz;
+        if (distance <= 0) {
+          gridValid[vIdx] = 0;
+          continue;
+        }
+        final wx = eye.x + (baseDx + axisRight.x * alongRight) * distance;
+        final wy = eye.y + (baseDy + axisRight.y * alongRight) * distance;
+        gridValid[vIdx] = 1;
+        gridTexels[vIdx * 2] = (wx - texOffX) * kx;
+        gridTexels[vIdx * 2 + 1] = (wy - texOffY) * ky;
       }
     }
-    if (indices.isEmpty) return;
 
-    final vertices = Vertices(
-      VertexMode.triangles,
-      positions,
-      textureCoordinates: texels,
-      indices: indices,
-    );
+    final maxQuads = math.min(16383, cols * rows);
+    _ensureGroundVertexCapacity(maxQuads * 4, maxQuads * 6);
+    final pos = _groundPositions;
+    final tex = _groundTexels;
+    final idxs = _groundIndices;
+
     final tileMode = texture.repeat ? TileMode.repeated : TileMode.decal;
-    final shader = ImageShader(
-      image,
-      tileMode,
-      tileMode,
-      _identityMatrix,
-      filterQuality: texture.filterQuality,
-    );
-    canvas.drawVertices(vertices, BlendMode.srcOver, Paint()..shader = shader);
-    vertices.dispose();
-    shader.dispose();
+    if (_groundShader == null ||
+        !identical(_groundShaderImage, image) ||
+        _groundShaderRepeat != texture.repeat ||
+        _groundShaderQuality != texture.filterQuality) {
+      _groundShader?.dispose();
+      _groundShader = ImageShader(
+        image,
+        tileMode,
+        tileMode,
+        _identityMatrix,
+        filterQuality: texture.filterQuality,
+      );
+      _groundShaderImage = image;
+      _groundShaderRepeat = texture.repeat;
+      _groundShaderQuality = texture.filterQuality;
+      _groundShaderPaint.shader = _groundShader;
+    }
+
+    var quadCount = 0;
+    void flush() {
+      if (quadCount == 0) return;
+      final vertices = Vertices.raw(
+        VertexMode.triangles,
+        Float32List.sublistView(pos, 0, quadCount * 8),
+        textureCoordinates: Float32List.sublistView(tex, 0, quadCount * 8),
+        indices: Uint16List.sublistView(idxs, 0, quadCount * 6),
+      );
+      canvas.drawVertices(vertices, BlendMode.srcOver, _groundShaderPaint);
+      vertices.dispose();
+      quadCount = 0;
+    }
+
+    for (var r = 0; r < rows; r++) {
+      final y0 = r * cell;
+      final y1 = math.min(y0 + cell, size.height);
+      final row0 = r * gridCols;
+      final row1 = row0 + gridCols;
+      for (var c = 0; c < cols; c++) {
+        final i00 = row0 + c;
+        final i10 = i00 + 1;
+        final i01 = row1 + c;
+        final i11 = i01 + 1;
+        if (gridValid[i00] == 0 ||
+            gridValid[i10] == 0 ||
+            gridValid[i11] == 0 ||
+            gridValid[i01] == 0) {
+          continue;
+        }
+        final x0 = c * cell;
+        final x1 = math.min(x0 + cell, size.width);
+
+        final p = quadCount * 8;
+        pos[p] = x0;
+        pos[p + 1] = y0;
+        pos[p + 2] = x1;
+        pos[p + 3] = y0;
+        pos[p + 4] = x1;
+        pos[p + 5] = y1;
+        pos[p + 6] = x0;
+        pos[p + 7] = y1;
+
+        tex[p] = gridTexels[i00 * 2];
+        tex[p + 1] = gridTexels[i00 * 2 + 1];
+        tex[p + 2] = gridTexels[i10 * 2];
+        tex[p + 3] = gridTexels[i10 * 2 + 1];
+        tex[p + 4] = gridTexels[i11 * 2];
+        tex[p + 5] = gridTexels[i11 * 2 + 1];
+        tex[p + 6] = gridTexels[i01 * 2];
+        tex[p + 7] = gridTexels[i01 * 2 + 1];
+
+        final vBase = quadCount * 4;
+        final idx = quadCount * 6;
+        idxs[idx] = vBase;
+        idxs[idx + 1] = vBase + 1;
+        idxs[idx + 2] = vBase + 2;
+        idxs[idx + 3] = vBase;
+        idxs[idx + 4] = vBase + 2;
+        idxs[idx + 5] = vBase + 3;
+
+        quadCount++;
+        if (quadCount == 16383) flush();
+      }
+    }
+    flush();
+  }
+
+  static final Paint _groundVertexPaint = Paint()
+    ..color = const Color(0xFFFFFFFF)
+    ..isAntiAlias = false;
+
+  final Paint _groundShaderPaint = Paint();
+  ImageShader? _groundShader;
+  Image? _groundShaderImage;
+  bool? _groundShaderRepeat;
+  FilterQuality? _groundShaderQuality;
+
+  Float32List _perspGridTexels = Float32List(0);
+  Uint8List _perspGridValid = Uint8List(0);
+
+  Float64List _groundRowA = Float64List(0);
+  Float64List _groundRowB = Float64List(0);
+  Float32List _groundPositions = Float32List(0);
+  Float32List _groundTexels = Float32List(0);
+  Int32List _groundColors = Int32List(0);
+  Uint16List _groundIndices = Uint16List(0);
+
+  void _ensureGroundVertexCapacity(int vertexCap, int indexCap) {
+    if (_groundPositions.length < vertexCap * 2) {
+      _groundPositions = Float32List(vertexCap * 2);
+      _groundTexels = Float32List(vertexCap * 2);
+      _groundColors = Int32List(vertexCap);
+    }
+    if (_groundIndices.length < indexCap) {
+      _groundIndices = Uint16List(indexCap);
+    }
   }
 
   void _paintGroundCells(
@@ -2157,125 +2247,267 @@ class SpriteStackScene {
     if (cellSize <= 0) return;
 
     final count = (ground.extent * 2 / cellSize).ceil();
+    if (count <= 0) return;
     final farX = originX + ground.extent * 2;
     final farY = originY + ground.extent * 2;
-    final paint = Paint()
-      ..style = PaintingStyle.fill
-      // Adjacent cells share edges; anti-aliasing them shows hairline seams.
-      ..isAntiAlias = false;
 
-    // Per-frame constants for the cheap reject below.
     final eye = basis.eye;
     final forward = basis.forward;
     final right = basis.right;
     final up = basis.up;
     final focal = zoom * camera.distance;
     final near = camera.near;
-    final halfDiag = cellSize * 0.7071067811865476; // half the cell diagonal
     final halfWidth = size.width / 2;
     final halfHeight = size.height / 2;
+    final maxScreenX = size.width + 1;
+    final maxScreenY = size.height + 1;
+    final screenClipRect = Rect.fromLTRB(-1, -1, maxScreenX, maxScreenY);
+    final rz = -eye.z;
+    final rzFwd = rz * forward.z;
+    final rzRight = rz * right.z;
+    final rzUp = rz * up.z;
+
+    final rowFloats = (count + 1) * 3;
+    if (_groundRowA.length < rowFloats) {
+      _groundRowA = Float64List(rowFloats);
+      _groundRowB = Float64List(rowFloats);
+    }
+    var prevRow = _groundRowA;
+    var currRow = _groundRowB;
+
+    void projectRow(double wy, Float64List row) {
+      final ry = wy - eye.y;
+      final baseDepth = ry * forward.y + rzFwd;
+      final baseRight = ry * right.y + rzRight;
+      final baseUp = ry * up.y + rzUp;
+      for (var ix = 0; ix <= count; ix++) {
+        final wx = ix == count ? farX : originX + ix * cellSize;
+        final rx = wx - eye.x;
+        final depth = rx * forward.x + baseDepth;
+        final at = ix * 3;
+        row[at] = depth;
+        if (depth >= near) {
+          final s = focal / depth;
+          row[at + 1] = halfWidth + (rx * right.x + baseRight) * s;
+          row[at + 2] = halfHeight - (rx * up.x + baseUp) * s;
+        }
+      }
+    }
+
+    _ensureGroundVertexCapacity(4096, 8192);
+    var vertexCount = 0;
+    var indexCount = 0;
+
+    void flush() {
+      if (indexCount == 0) return;
+      final vertices = Vertices.raw(
+        VertexMode.triangles,
+        Float32List.sublistView(_groundPositions, 0, vertexCount * 2),
+        colors: Int32List.sublistView(_groundColors, 0, vertexCount),
+        indices: Uint16List.sublistView(_groundIndices, 0, indexCount),
+      );
+      canvas.drawVertices(vertices, BlendMode.modulate, _groundVertexPaint);
+      vertices.dispose();
+      vertexCount = 0;
+      indexCount = 0;
+    }
+
+    void emitPolygon(List<Offset> poly, int argb) {
+      final n = poly.length;
+      if (n < 3) return;
+      final addedIndices = (n - 2) * 3;
+      if (vertexCount + n > 65535) flush();
+      _ensureGroundVertexCapacity(vertexCount + n, indexCount + addedIndices);
+      final pos = _groundPositions;
+      final cols = _groundColors;
+      final idxs = _groundIndices;
+      final base = vertexCount;
+      for (var i = 0; i < n; i++) {
+        final pt = poly[i];
+        final p = (base + i) * 2;
+        pos[p] = pt.dx;
+        pos[p + 1] = pt.dy;
+        cols[base + i] = argb;
+      }
+      for (var i = 1; i < n - 1; i++) {
+        idxs[indexCount++] = base;
+        idxs[indexCount++] = base + i;
+        idxs[indexCount++] = base + i + 1;
+      }
+      vertexCount += n;
+    }
+
+    final checker = ground.checker;
+    final checkerLen = checker.length;
+    final colorAt = ground.colorAt;
+    final texture = ground.texture;
+    final fill = ground.fill;
+    final fadeColor = ground.fadeColor;
+    final fadeDistance = ground.fadeDistance;
+
+    projectRow(originY, prevRow);
 
     for (var iy = 0; iy < count; iy++) {
       final y0 = originY + iy * cellSize;
       final y1 = math.min(y0 + cellSize, farY);
-      for (var ix = 0; ix < count; ix++) {
-        final x0 = originX + ix * cellSize;
-        final x1 = math.min(x0 + cellSize, farX);
-        final centerX = (x0 + x1) / 2;
-        final centerY = (y0 + y1) / 2;
+      projectRow(y1, currRow);
 
-        // Cells fully behind the near plane, or whose projected centre is
-        // farther outside the canvas than the cell's own projected radius,
-        // cannot contribute a pixel. Skipping them here avoids building and
-        // clipping a polygon (and four projected points) per hidden cell —
-        // most of a large floor when the camera looks at one corner.
-        final rx = centerX - eye.x;
-        final ry = centerY - eye.y;
-        final rz = -eye.z;
-        final depth = rx * forward.x + ry * forward.y + rz * forward.z;
-        if (depth + halfDiag <= near) continue;
-        final scale = focal / math.max(depth, near);
-        final screenX =
-            halfWidth + (rx * right.x + ry * right.y + rz * right.z) * scale;
-        final screenY =
-            halfHeight - (rx * up.x + ry * up.y + rz * up.z) * scale;
-        final radius = halfDiag * focal / math.max(depth - halfDiag, near) + 2;
-        if (screenX < -radius ||
-            screenX > size.width + radius ||
-            screenY < -radius ||
-            screenY > size.height + radius) {
+      for (var ix = 0; ix < count; ix++) {
+        final a0 = ix * 3;
+        final a1 = a0 + 3;
+        final d00 = prevRow[a0];
+        final d10 = prevRow[a1];
+        final d01 = currRow[a0];
+        final d11 = currRow[a1];
+
+        // All four corners behind the near plane: cell is invisible.
+        if (d00 < near && d10 < near && d01 < near && d11 < near) continue;
+
+        final allInFront =
+            d00 >= near && d10 >= near && d01 >= near && d11 >= near;
+        if (allInFront) {
+          final sx00 = prevRow[a0 + 1];
+          final sy00 = prevRow[a0 + 2];
+          final sx10 = prevRow[a1 + 1];
+          final sy10 = prevRow[a1 + 2];
+          final sx01 = currRow[a0 + 1];
+          final sy01 = currRow[a0 + 2];
+          final sx11 = currRow[a1 + 1];
+          final sy11 = currRow[a1 + 2];
+
+          // Screen-space AABB reject.
+          if ((sx00 < -1 && sx10 < -1 && sx01 < -1 && sx11 < -1) ||
+              (sx00 > maxScreenX &&
+                  sx10 > maxScreenX &&
+                  sx01 > maxScreenX &&
+                  sx11 > maxScreenX) ||
+              (sy00 < -1 && sy10 < -1 && sy01 < -1 && sy11 < -1) ||
+              (sy00 > maxScreenY &&
+                  sy10 > maxScreenY &&
+                  sy01 > maxScreenY &&
+                  sy11 > maxScreenY)) {
+            continue;
+          }
+
+          final x0 = originX + ix * cellSize;
+          final x1 = math.min(x0 + cellSize, farX);
+          final centerX = (x0 + x1) * 0.5;
+          final centerY = (y0 + y1) * 0.5;
+
+          var color = colorAt?.call(centerX, centerY);
+          color ??= texture?.colorAt(centerX, centerY);
+          color ??= checkerLen > 0
+              ? checker[(ix + cellX + iy + cellY) % checkerLen]
+              : fill;
+          if (color == null) continue;
+
+          if (fadeColor != null && fadeDistance > 0) {
+            final depth = (d00 + d10 + d01 + d11) * 0.25;
+            final t = (depth / fadeDistance).clamp(0.0, 1.0).toDouble();
+            if (t > 0) color = Color.lerp(color, fadeColor, t)!;
+          }
+          final argb = color.toARGB32();
+
+          // Fast path: all four corners inside the screen clip rect.
+          if (sx00 >= -1 &&
+              sx00 <= maxScreenX &&
+              sy00 >= -1 &&
+              sy00 <= maxScreenY &&
+              sx10 >= -1 &&
+              sx10 <= maxScreenX &&
+              sy10 >= -1 &&
+              sy10 <= maxScreenY &&
+              sx11 >= -1 &&
+              sx11 <= maxScreenX &&
+              sy11 >= -1 &&
+              sy11 <= maxScreenY &&
+              sx01 >= -1 &&
+              sx01 <= maxScreenX &&
+              sy01 >= -1 &&
+              sy01 <= maxScreenY) {
+            if (vertexCount + 4 > 65535) flush();
+            _ensureGroundVertexCapacity(vertexCount + 4, indexCount + 6);
+            final pos = _groundPositions;
+            final cols = _groundColors;
+            final idxs = _groundIndices;
+            final base = vertexCount;
+            final p = base * 2;
+            pos[p] = sx00;
+            pos[p + 1] = sy00;
+            pos[p + 2] = sx10;
+            pos[p + 3] = sy10;
+            pos[p + 4] = sx11;
+            pos[p + 5] = sy11;
+            pos[p + 6] = sx01;
+            pos[p + 7] = sy01;
+            cols[base] = argb;
+            cols[base + 1] = argb;
+            cols[base + 2] = argb;
+            cols[base + 3] = argb;
+            idxs[indexCount++] = base;
+            idxs[indexCount++] = base + 1;
+            idxs[indexCount++] = base + 2;
+            idxs[indexCount++] = base;
+            idxs[indexCount++] = base + 2;
+            idxs[indexCount++] = base + 3;
+            vertexCount += 4;
+          } else {
+            final visible = clipGroundPolygonToRect(
+              <Offset>[
+                Offset(sx00, sy00),
+                Offset(sx10, sy10),
+                Offset(sx11, sy11),
+                Offset(sx01, sy01),
+              ],
+              screenClipRect,
+            );
+            emitPolygon(visible, argb);
+          }
           continue;
         }
 
-        var color = ground.colorAt?.call(centerX, centerY);
-        color ??= ground.texture?.colorAt(centerX, centerY);
-        color ??= ground.checker.isNotEmpty
-            // The parity comes from the world cell index, so the checker stays
-            // put in the world when the window re-snaps.
-            ? ground.checker[(ix + cellX + iy + cellY) % ground.checker.length]
-            : ground.fill;
+        // Straddles the near plane: clip in 3D, project, clip to screen rect.
+        final x0 = originX + ix * cellSize;
+        final x1 = math.min(x0 + cellSize, farX);
+        final centerX = (x0 + x1) * 0.5;
+        final centerY = (y0 + y1) * 0.5;
+
+        var color = colorAt?.call(centerX, centerY);
+        color ??= texture?.colorAt(centerX, centerY);
+        color ??= checkerLen > 0
+            ? checker[(ix + cellX + iy + cellY) % checkerLen]
+            : fill;
         if (color == null) continue;
 
-        final fadeColor = ground.fadeColor;
-        if (fadeColor != null && ground.fadeDistance > 0) {
-          final t = (depth / ground.fadeDistance).clamp(0.0, 1.0).toDouble();
+        if (fadeColor != null && fadeDistance > 0) {
+          final depth = (d00 + d10 + d01 + d11) * 0.25;
+          final t = (depth / fadeDistance).clamp(0.0, 1.0).toDouble();
           if (t > 0) color = Color.lerp(color, fadeColor, t)!;
         }
 
-        paint.color = color;
-        _fillGroundCell(
-          canvas,
-          paint,
-          x0,
-          y0,
-          x1,
-          y1,
-          size,
+        final clipped = _clipGroundPolygon(
+          <SpriteStackPoint>[
+            SpriteStackPoint(x0, y0, 0),
+            SpriteStackPoint(x1, y0, 0),
+            SpriteStackPoint(x1, y1, 0),
+            SpriteStackPoint(x0, y1, 0),
+          ],
           basis,
         );
+        if (clipped.length < 3) continue;
+        final projected = <Offset>[
+          for (final point in clipped) _toScreen(point, size, basis),
+        ];
+        final visible = clipGroundPolygonToRect(projected, screenClipRect);
+        emitPolygon(visible, color.toARGB32());
       }
+
+      final tmp = prevRow;
+      prevRow = currRow;
+      currRow = tmp;
     }
-  }
 
-  void _fillGroundCell(
-    Canvas canvas,
-    Paint paint,
-    double x0,
-    double y0,
-    double x1,
-    double y1,
-    Size size,
-    SpriteStackCameraBasis basis,
-  ) {
-    final corners = <SpriteStackPoint>[
-      SpriteStackPoint(x0, y0, 0),
-      SpriteStackPoint(x1, y0, 0),
-      SpriteStackPoint(x1, y1, 0),
-      SpriteStackPoint(x0, y1, 0),
-    ];
-    final clipped = _clipGroundPolygon(corners, basis);
-    if (clipped.length < 3) return;
-
-    // Bound the projected coordinates to the canvas *before* building the path.
-    // A corner just past the near plane projects millions of pixels away, and a
-    // fill at that magnitude overflows the rasteriser's fixed point — the stray
-    // wedges that flicker over the floor. Clipping in screen space is exact, so
-    // the visible pixels are unchanged.
-    final projected = <Offset>[
-      for (final point in clipped) _toScreen(point, size, basis),
-    ];
-    final visible = clipGroundPolygonToRect(
-      projected,
-      Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
-    );
-    if (visible.length < 3) return;
-
-    final path = Path()..moveTo(visible.first.dx, visible.first.dy);
-    for (var i = 1; i < visible.length; i++) {
-      path.lineTo(visible[i].dx, visible[i].dy);
-    }
-    path.close();
-    canvas.drawPath(path, paint);
+    flush();
   }
 
   /// Sutherland-Hodgman against the camera's near plane.
