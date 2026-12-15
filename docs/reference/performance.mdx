@@ -23,6 +23,14 @@ description: Draw budgets, outline cost, culling and when to bake sprites.
   `BakedSpriteStackImage`, and drawing it is **one `drawImageRect`** regardless
   of slice or colour count. `SpriteStackImageTurntable` does that per yaw
   bucket; `await warmUp()` bakes the set at load time.
+- **A group costs one prop, not one per child.** `SpriteStackGroup.render`
+  merges every slice of every child into the parent's buffer: one 1x buffer, one
+  outline pass, one shadow and one draw call for the whole group, plus the pixel
+  work of the children's slices (a rotated child adds a couple of multiplies per
+  pixel to the inverse mapping). Five parts cost about a third more than the
+  parent alone, not five times as much. Splitting a prop into children also
+  means only the parts that move need a stack of their own: anything that never
+  moves relative to the body is cheaper painted into the parent strip.
 - **Palette variants are load-time work.** `withPalette` / `withHueShift` rewrite
   the RGBA strip and decode a new image once; keep the result (and bake it) and
   never call them per frame. A variant costs one RGBA pass plus one decode.
