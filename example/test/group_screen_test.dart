@@ -69,4 +69,51 @@ void main() {
     expect(find.textContaining('steer '), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the car spins in place: the anchor does not move',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(home: GroupScreen()));
+    await loadCar(tester);
+
+    // The stage painter is private to the screen; read its public fields off
+    // the live painter. They are the exact inputs `group.render` gets.
+    dynamic stagePainter() {
+      for (final paint in tester.widgetList<CustomPaint>(
+        find.byType(CustomPaint),
+      )) {
+        final painter = paint.painter;
+        if (painter == null) continue;
+        if (painter.runtimeType.toString().contains('GroupPainter')) {
+          return painter;
+        }
+      }
+      fail('the group stage painter is not mounted');
+    }
+
+    final first = stagePainter();
+    final anchor = first.position as Offset;
+    final scale = first.scale as double;
+    final yaw0 = first.yaw as double;
+
+    for (var i = 0; i < 24; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      final painter = stagePainter();
+      expect(
+        painter.position,
+        anchor,
+        reason: 'the stage anchor must not drift while the car spins',
+      );
+      expect(painter.scale, scale, reason: 'the fit scale must stay put');
+    }
+
+    // The spin really happened, so the check above is not vacuous.
+    final finalYaw = stagePainter().yaw as double;
+    expect((finalYaw - yaw0).abs(), greaterThan(0.5));
+    expect(tester.takeException(), isNull);
+  });
 }
