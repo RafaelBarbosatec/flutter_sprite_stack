@@ -14,11 +14,7 @@ void main() {
       final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
       final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
       final group = SpriteStackGroup(parent, children: [
-        SpriteStackChild(
-          stack: child,
-          offset: const Offset(3, 2),
-          outline: false,
-        ),
+        SpriteStackChild(stack: child, offset: const Offset(3, 2)),
       ]);
 
       final pixels = await _renderGroup(
@@ -39,7 +35,7 @@ void main() {
       final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
       final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
       final group = SpriteStackGroup(parent, children: [
-        SpriteStackChild(stack: child, elevation: 2, outline: false),
+        SpriteStackChild(stack: child, elevation: 2),
       ]);
 
       final pixels = await _renderGroup(
@@ -59,7 +55,7 @@ void main() {
       final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
       final child = await _stack(colors: [0xFFFF0000], width: 4, height: 2);
       final group = SpriteStackGroup(parent, children: [
-        SpriteStackChild(stack: child, outline: false),
+        SpriteStackChild(stack: child),
       ]);
 
       final upright = _inkRect(
@@ -92,7 +88,7 @@ void main() {
       final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
       final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
       final group = SpriteStackGroup(parent, children: [
-        SpriteStackChild(stack: child, scale: 2, outline: false),
+        SpriteStackChild(stack: child, scale: 2),
       ]);
 
       final pixels = await _renderGroup(
@@ -104,29 +100,6 @@ void main() {
       final ink = _inkRect(pixels, 40, 40)!;
       expect(ink.width, closeTo(4, 0.8));
       expect(ink.height, closeTo(4, 0.8));
-    });
-
-    test('a child draws its own outline by default', () async {
-      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
-      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
-      final group = SpriteStackGroup(parent, children: [
-        SpriteStackChild(stack: child),
-      ]);
-
-      final pixels = await _renderGroup(
-        group,
-        position: const ui.Offset(20, 20),
-        pitch: math.pi / 2,
-      );
-
-      // One art pixel of ink ring around the 2x2 body: 4x4 in total, with the
-      // body inside and the outline colour on the edge. With no offset the
-      // child sits on the parent ground slice centre, (20, 18).
-      final ink = _inkRect(pixels, 40, 40)!;
-      expect(ink.width, closeTo(4, 0.6));
-      expect(ink.height, closeTo(4, 0.6));
-      expect(_argbAt(pixels, 40, 20, 18), 0xFFFF0000);
-      expect(_argbAt(pixels, 40, 21, 17), 0xFF181C24);
     });
 
     test('a hidden child leaves no ink', () async {
@@ -145,9 +118,9 @@ void main() {
     });
   });
 
-  group('SpriteStackGroup layers', () {
-    test('inFront draws the child over the parent', () async {
-      final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
+  group('SpriteStackGroup occlusion', () {
+    test('the group outlines the child along with the parent', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
       final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
       final group = SpriteStackGroup(parent, children: [
         SpriteStackChild(stack: child),
@@ -157,19 +130,42 @@ void main() {
         group,
         position: const ui.Offset(20, 20),
         pitch: math.pi / 2,
+        outline: true,
       );
 
+      // One ink ring around the 2x2 body: 4x4 in total. With no offset the
+      // child sits on the parent ground slice centre, (20, 18).
+      final ink = _inkRect(pixels, 40, 40)!;
+      expect(ink.width, closeTo(4, 0.6));
+      expect(ink.height, closeTo(4, 0.6));
       expect(_argbAt(pixels, 40, 20, 18), 0xFFFF0000);
+      expect(_argbAt(pixels, 40, 21, 17), 0xFF181C24);
     });
 
-    test('behind draws the child under the parent', () async {
-      final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
-      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+    test('a tall child behind the body still shows above the low slices',
+        () async {
+      // The chassis: a 4x4 slab two slices tall. The child: a 2x2 column five
+      // slices tall, one pixel behind the body's ground centre. Layer by
+      // layer the body would cover the child's foot; slice by slice the
+      // child's higher slices paint over the body, as they would in one strip.
+      final parent = await _stack(
+        colors: [0xFF00FF00, 0xFF00FF00],
+        width: 4,
+        height: 4,
+      );
+      final child = await _stack(
+        colors: [
+          0xFFFF0000,
+          0xFFFF0000,
+          0xFFFF0000,
+          0xFFFF0000,
+          0xFFFF0000,
+        ],
+        width: 2,
+        height: 2,
+      );
       final group = SpriteStackGroup(parent, children: [
-        SpriteStackChild(
-          stack: child,
-          layer: SpriteStackChildLayer.behind,
-        ),
+        SpriteStackChild(stack: child, offset: const Offset(0, -1)),
       ]);
 
       final pixels = await _renderGroup(
@@ -178,25 +174,25 @@ void main() {
         pitch: math.pi / 2,
       );
 
-      // Hidden by the body, whatever the child colour is.
+      // Row 15 is where the body's top slice and the child's second slice
+      // meet: the child is higher, so it wins.
+      expect(_argbAt(pixels, 40, 20, 15), 0xFFFF0000);
+      // The child's column also clears the body above its top slice.
+      expect(_argbAt(pixels, 40, 20, 12), 0xFFFF0000);
+      // The body is untouched below.
       expect(_argbAt(pixels, 40, 20, 18), 0xFF00FF00);
     });
 
-    test('auto puts the near-side child in front and the far one behind',
-        () async {
+    test('a child on top of the body wins where they overlap', () async {
       final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
-      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
-      final near = SpriteStackChild(
-        stack: child,
-        offset: const Offset(0, 2),
-        layer: SpriteStackChildLayer.auto,
+      final child = await _stack(
+        colors: [0xFFFF0000, 0xFFFF0000],
+        width: 2,
+        height: 2,
       );
-      final far = SpriteStackChild(
-        stack: child,
-        offset: const Offset(0, -2),
-        layer: SpriteStackChildLayer.auto,
-      );
-      final group = SpriteStackGroup(parent, children: [near, far]);
+      final group = SpriteStackGroup(parent, children: [
+        SpriteStackChild(stack: child, elevation: 1),
+      ]);
 
       final pixels = await _renderGroup(
         group,
@@ -204,10 +200,10 @@ void main() {
         pitch: math.pi / 2,
       );
 
-      // At yaw 0 the +y child is on the camera side: it paints over the body.
-      expect(_argbAt(pixels, 40, 20, 20), 0xFFFF0000);
-      // The -y child is on the far side: the body paints over it.
-      expect(_argbAt(pixels, 40, 20, 16), 0xFF00FF00);
+      // Both slices of the child are above the body's single slice: the
+      // child's ground slice covers row 16, one row above the body's bottom.
+      expect(_argbAt(pixels, 40, 20, 16), 0xFFFF0000);
+      expect(_argbAt(pixels, 40, 20, 18), 0xFF00FF00);
     });
   });
 
@@ -216,11 +212,7 @@ void main() {
       final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
       final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
       final group = SpriteStackGroup(parent, children: [
-        SpriteStackChild(
-          stack: child,
-          offset: const Offset(3, 2),
-          outline: false,
-        ),
+        SpriteStackChild(stack: child, offset: const Offset(3, 2)),
       ]);
 
       final bounds = group.boundsFor(
@@ -235,6 +227,28 @@ void main() {
       expect(bounds.size.height, closeTo(5, 0.01));
       expect(bounds.ground.dx, closeTo(2, 0.01));
       expect(bounds.ground.dy, closeTo(4, 0.01));
+    });
+
+    test('the outline grows the bounds by one art pixel', () async {
+      final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
+      final group = SpriteStackGroup(parent);
+
+      final withOutline = group.boundsFor(
+        pitch: math.pi / 2,
+        scale: 2,
+        shadow: false,
+      );
+      final without = group.boundsFor(
+        pitch: math.pi / 2,
+        scale: 2,
+        outline: false,
+        shadow: false,
+      );
+
+      expect(
+        withOutline.size.width - without.size.width,
+        closeTo(4, 0.01), // 1 art px * scale on each side
+      );
     });
 
     test('a hidden child does not widen the bounds', () async {
@@ -256,6 +270,26 @@ void main() {
 
       expect(bounds.size.width, closeTo(4, 0.01));
       expect(bounds.size.height, closeTo(4, 0.01));
+    });
+  });
+
+  group('SpriteStackGroup fallback', () {
+    test('draws stacks without raw pixels one after the other', () async {
+      final parent = await _plainStack(0xFF00FF00, width: 4, height: 4);
+      final child = await _plainStack(0xFFFF0000, width: 2, height: 2);
+      final group = SpriteStackGroup(parent, children: [
+        SpriteStackChild(stack: child),
+      ]);
+
+      final pixels = await _renderGroup(
+        group,
+        position: const ui.Offset(20, 20),
+        pitch: math.pi / 2,
+      );
+
+      // fromImage stacks cannot merge, so the child is drawn over the parent.
+      expect(_inkRect(pixels, 40, 40), isNotNull);
+      expect(_argbAt(pixels, 40, 20, 18), 0xFFFF0000);
     });
   });
 }
@@ -281,6 +315,21 @@ Future<SpriteStack> _stack({
     sliceCount: sliceCount,
   );
   image.dispose();
+  return stack;
+}
+
+/// A single-slice stack built with `fromImage`: it keeps no raw pixels.
+Future<SpriteStack> _plainStack(
+  int color, {
+  required int width,
+  required int height,
+}) async {
+  final pixels = Uint8List(width * height * 4);
+  for (var i = 0; i < width * height; i++) {
+    _writeColor(pixels, i * 4, color);
+  }
+  final image = await _decode(pixels, width, height);
+  final stack = SpriteStack.fromImage(image, sliceCount: 1);
   return stack;
 }
 

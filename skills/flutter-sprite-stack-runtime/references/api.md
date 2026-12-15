@@ -98,17 +98,18 @@ car.render(canvas, position: ground, yaw: heading, scale: 4);
 | Member | Meaning |
 | --- | --- |
 | `SpriteStackGroup(stack, {children})` | Parent stack + list of children |
-| `group.render(canvas, position:, yaw:, pitch:, scale:, spacing:, roll:, ...)` | Draws behind children, the parent, then in-front children |
+| `group.render(canvas, position:, yaw:, pitch:, scale:, spacing:, roll:, ...)` | Draws the parent and every visible child as one strip |
 | `group.boundsFor(...)` | Union of the parent and every visible child |
-| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, layer:, outline:, shadow:, visible:)` | One child |
+| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child |
+| `stack.renderComposite(canvas, position:, parts:)` / `SpriteStackPart(...)` | The engine: every slice of every part sorted by height into one buffer |
 
 `offset` is in the parent's art pixels from the centre of its ground slice
 (`+x` right, `+y` towards the camera at yaw 0); `elevation` lifts it in parent
 slices; `yaw` is local, added to the parent's; `scale` multiplies the parent's.
 Fields are mutable, so a loop can animate one child without rebuilding the
-group. `layer` is `behind`, `inFront` or `auto` (near-side children in front,
-far-side behind). A child is one more stack render, so it costs a draw per
-slice like any other prop.
+group. Children are **merged slice by slice** into the parent's z order, so the
+group occludes like one strip: one buffer, one outline, one shadow, and a
+part behind the body still shows above the body's lower slices.
 
 ## SpriteStackAnimation
 

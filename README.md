@@ -675,8 +675,7 @@ final car = SpriteStackGroup(
   children: [
     SpriteStackChild(
       stack: wheel,
-      offset: const Offset(-14.5, -20), // parent art px, from the ground centre
-      layer: SpriteStackChildLayer.auto, // near side in front, far side behind
+      offset: const Offset(-12, 18.5), // parent art px, from the ground centre
     ),
     // ... the other three wheels
   ],
@@ -689,10 +688,13 @@ car.render(canvas, position: ground, yaw: heading, scale: 4);
 ```
 
 A child rides the parent's projection — same `pitch` squash, same `spacing`
-lift, same `scale` — and adds its own `elevation` and `yaw`. Draw order is
-behind children, then the parent, then in-front children; `auto` swaps sides as
-the turntable turns. Each child is one more stack render, so five parts on a
-car cost five draws for that car.
+lift, same `scale` — and adds its own `elevation` and `yaw`. The group does not
+paint the children on top of the parent: every slice of every child is sorted
+into the parent's slice order and rasterised into **one** buffer, with one
+outline and one shadow, so the group occludes exactly like a single strip. A
+tall wheel on the far side stays visible above the body's low slices instead of
+disappearing behind the whole body. Cost is one buffer for the group, plus the
+children's slices — not a second sprite per child.
 
 See `example/lib/group_screen.dart` and `example/sprites/car/make_wheels.py`:
 the demo strips the tyres out of `slices.png` into `f1_chassis.png` plus
@@ -980,8 +982,9 @@ produces.
 | `heightFor(pitch:, spacing:)` | Rendered height in source pixels |
 | `SpriteStack.defaultPitch` | `asin(0.75)` rad (~49°) |
 | `dispose()` | Releases the decoded image |
-| `SpriteStackGroup(stack, {children})` / `render(...)` / `boundsFor(...)` | Parent stack with child stacks under one projection |
-| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, layer:, outline:, shadow:, visible:)` | One child; mutable pose, `layer` = `behind` / `inFront` / `auto` |
+| `SpriteStackGroup(stack, {children})` / `render(...)` / `boundsFor(...)` | Parent stack with child stacks merged into one strip |
+| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child; mutable pose |
+| `renderComposite(canvas, position:, parts:)` / `SpriteStackPart(...)` | Engine behind the group: every slice of every part in one buffer |
 | `SpriteStackPainter(...)` | `CustomPainter` for plain Flutter |
 
 `pitch` is clamped to `0..π/2` and its squash to `0.08..1`, so the stack never

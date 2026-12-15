@@ -25,12 +25,14 @@ class GroupScreen extends StatefulWidget {
 class _GroupScreenState extends State<GroupScreen>
     with TickerProviderStateMixin {
   // Offsets, in the chassis' art pixels, measured from the centre of its
-  // ground slice to the centre of the tyre that was cut out of it. The front
-  // tyres are 9x14 px, the rear ones 8x13 px, and both run slices 0..11.
-  static const _frontLeft = Offset(-14.5, -20);
-  static const _frontRight = Offset(14.5, -20);
-  static const _rearLeft = Offset(-12, 18.5);
-  static const _rearRight = Offset(12, 18.5);
+  // ground slice to the centre of the tyre that was cut out of it. The nose
+  // points down the strip, so the front tyres are the lower pair (8x13 px,
+  // +18.5 px in front of the centre) and the rear pair is 9x14 px, 20 px
+  // behind it. Both run slices 0..11.
+  static const _frontLeft = Offset(-12, 18.5);
+  static const _frontRight = Offset(12, 18.5);
+  static const _rearLeft = Offset(-14.5, -20);
+  static const _rearRight = Offset(14.5, -20);
 
   late final Ticker _ticker;
 
@@ -85,27 +87,24 @@ class _GroupScreenState extends State<GroupScreen>
         return;
       }
 
-      // `auto` keeps the tyre on the near side in front of the body and the
-      // far one behind it as the car turns.
+      // The group merges the children's slices into the chassis' own z order,
+      // so a far-side tyre still shows above the body's lower slices and the
+      // whole car occludes the way the original single strip did.
       _wheelFL = SpriteStackChild(
         stack: wheelFront,
         offset: _frontLeft,
-        layer: SpriteStackChildLayer.auto,
       );
       _wheelFR = SpriteStackChild(
         stack: wheelFront,
         offset: _frontRight,
-        layer: SpriteStackChildLayer.auto,
       );
       _wheelRL = SpriteStackChild(
         stack: wheelRear,
         offset: _rearLeft,
-        layer: SpriteStackChildLayer.auto,
       );
       _wheelRR = SpriteStackChild(
         stack: wheelRear,
         offset: _rearRight,
-        layer: SpriteStackChildLayer.auto,
       );
 
       setState(() {
@@ -349,7 +348,9 @@ class _GroupScreenState extends State<GroupScreen>
             const Text(
               'The chassis is the parent; the four tyres are children with '
               'their own offset, yaw, scale and frame. Only the two front '
-              'children are steered — the body never turns them.',
+              'children are steered — the body never turns them. Every slice '
+              'of every child is sorted into the chassis z order and drawn '
+              'in one buffer, so the car occludes like a single strip.',
               style: TextStyle(fontSize: 11, color: Colors.white38),
             ),
             const SizedBox(height: 10),
@@ -432,9 +433,9 @@ class _GroupScreenState extends State<GroupScreen>
             ),
             const SizedBox(height: 4),
             const Text(
-              'Children ride the parent\'s projection: same pitch, spacing and '
-              'scale, plus their own local yaw. Each child is one more stack '
-              'render — five draws for this car instead of one.',
+              'The group renders one buffer, one outline and one shadow for '
+              'the whole car — the children cost their slices, not a second '
+              'sprite.',
               style: TextStyle(fontSize: 11, color: Colors.white24),
             ),
           ],

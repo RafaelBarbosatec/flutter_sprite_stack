@@ -6,36 +6,16 @@ import 'sprite_stack.dart';
 import 'sprite_stack_bounds.dart';
 import 'sprite_stack_motion.dart';
 
-/// Where a [SpriteStackChild] is drawn relative to its parent's stack.
-enum SpriteStackChildLayer {
-  /// Drawn before the parent, so the parent paints over it.
-  ///
-  /// Use it for a part that should be hidden whenever the body covers it.
-  behind,
-
-  /// Drawn after the parent, on top of it.
-  inFront,
-
-  /// Picks [behind] or [inFront] per frame from the child's ground position.
-  ///
-  /// The projection puts the camera at the bottom of the screen, so a child
-  /// standing on the near side of the parent's ground centre is in front of it
-  /// and one on the far side is behind it. A wheel that orbits the body as the
-  /// turntable turns therefore swaps sides on its own instead of being stuck
-  /// on the wrong one half of the time.
-  auto,
-}
-
 /// One stack drawn as part of a [SpriteStackGroup].
 ///
-/// A child is a whole [SpriteStack] of its own (its own strip, slice size,
-/// frame atlas and outline), positioned in the parent's local space:
+/// A child is a whole [SpriteStack] of its own (its own strip, slice size and
+/// frame atlas), positioned in the parent's local space:
 ///
 /// ```dart
 /// final wheel = SpriteStackChild(
 ///   stack: wheelStack,
-///   offset: const Offset(-14.5, -20), // parent art px from the slice centre
-///   yaw: 0.3,                        // steering, relative to the parent
+///   offset: const Offset(-14.5, 20), // parent art px from the slice centre
+///   yaw: 0.3,                       // steering, relative to the parent
 /// );
 /// ```
 ///
@@ -50,9 +30,6 @@ class SpriteStackChild {
     this.yaw = 0,
     this.scale = 1,
     this.frame = 0,
-    this.layer = SpriteStackChildLayer.inFront,
-    this.outline = true,
-    this.shadow = false,
     this.visible = true,
   }) : assert(scale > 0, 'scale must be greater than 0');
 
@@ -87,21 +64,6 @@ class SpriteStackChild {
   /// Row of the child's frame atlas to draw (clamped like [SpriteStack.render]).
   int frame;
 
-  /// Which side of the parent the child is drawn on. See
-  /// [SpriteStackChildLayer].
-  SpriteStackChildLayer layer;
-
-  /// Whether the child's own 1 px outline is drawn. Its own [SpriteStack]
-  /// outline, independent of the parent's.
-  bool outline;
-
-  /// Whether the child draws its own projected ground shadow.
-  ///
-  /// Off by default: a child usually sits on the parent's own shadow, and a
-  /// second shadow under a wheel reads as dirt. Turn it on for a child that
-  /// really touches the ground on its own.
-  bool shadow;
-
   /// Whether the child is drawn at all — a cheaper way to hide a part than
   /// rebuilding the child list.
   bool visible;
@@ -120,8 +82,8 @@ class SpriteStackChild {
 /// final car = SpriteStackGroup(
 ///   chassis,
 ///   children: [
-///     SpriteStackChild(stack: wheel, offset: const Offset(-14.5, -20)),
-///     SpriteStackChild(stack: wheel, offset: const Offset(14.5, -20)),
+///     SpriteStackChild(stack: wheel, offset: const Offset(-12, 18.5)),
+///     SpriteStackChild(stack: wheel, offset: const Offset(12, 18.5)),
 ///     // ...
 ///   ],
 /// );
@@ -132,29 +94,38 @@ class SpriteStackChild {
 /// car.render(canvas, position: groundPoint, yaw: heading, scale: 4);
 /// ```
 ///
-/// **Projection.** Every child is drawn by [SpriteStack.render] with the same
-/// `pitch`, `spacing` and `scale` as the parent, at the screen point the
-/// parent's own projection gives its ground slice centre. The child therefore
-/// inherits the parent's camera exactly: it squashes with the same `pitch`,
-/// lifts with the same `spacing`, turns around the same vertical axis (plus
-/// its local `yaw`) and lands on the parent's ground plane (plus its
-/// `elevation`). Nothing is re-projected or baked per pose.
+/// **One strip, not a stack of layers.** The group does not paint the children
+/// as separate sprites on top of (or under) the parent. Every slice of every
+/// child is placed in the parent's art space and sorted with the parent's own
+/// slices by height, then rasterised together into one buffer
+/// ([SpriteStack.renderComposite]). The children therefore take part in the
+/// parent's z order: a tall wheel on the far side still shows above the body's
+/// lower slices, the way it does when the wheels are painted into the strip,
+/// instead of vanishing behind the whole body at some angles. The outline and
+/// the ground shadow are drawn once, around the union of the group, exactly as
+/// they would be for a single stack.
 ///
-/// **Cost.** A child is one more stack render: one texture draw per slice (or
-/// the fallback `drawImageRect` path). Four wheels on a car cost the same as
-/// four extra cars' worth of draws for that car — fine for a handful of parts,
-/// but keep it in mind for a crowd of 200 props, and bake a child's stack with
-/// `SpriteStack.bakeImage`/`SpriteStackImageTurntable` if it is drawn hundreds
-/// of times (its local yaw then has to come from a bucket of its own).
+/// **Projection.** Every child is drawn with the same `pitch`, `spacing` and
+/// `scale` as the parent, at the screen point the parent's own projection
+/// gives its ground slice centre. A child inherits the parent's camera
+/// exactly: same squash, same lift, same vertical axis (plus its local `yaw`)
+/// and the same ground plane (plus its `elevation`). Nothing is re-projected or
+/// baked per pose.
+///
+/// **Cost.** One buffer and one outline pass for the whole group — the same
+/// fixed overhead as the parent alone, plus the pixel work of the children's
+/// slices. Four wheels on a car therefore cost about a third more than the
+/// chassis, not five times as much. A stack built with `SpriteStack.fromImage`
+/// keeps no raw pixels, so a group containing one cannot merge: the parent and
+/// the children are then drawn one after another, children on top
+/// (documented limitation of that constructor).
 ///
 /// **Limits.** A child rotates around the vertical axis and translates; there
 /// is no rotation around a horizontal axis (a wheel rolling, a part tipping
-/// over) except what the child's own frame atlas draws. Children do not
-/// receive the parent's [StackMotion], [SliceCut] or `roll` — roll is applied
-/// to the whole group in screen space, motion and cut apply to the parent's
-/// slices only. Occlusion is per child, not per slice: a child is drawn
-/// entirely before or entirely after the parent (see
-/// [SpriteStackChildLayer.auto]).
+/// over) except what the child's own frame atlas draws. The parent's
+/// [StackMotion], [SliceCut] and `sliceStep` apply to the parent's slices
+/// only; `roll` tilts the whole group in screen space. Outline and shadow
+/// belong to the group, not to an individual child.
 ///
 /// The group does not own any of the stacks: dispose them yourself, as with a
 /// plain [SpriteStack].
@@ -165,14 +136,14 @@ class SpriteStackGroup {
   /// [render], exactly as if it had been rendered alone.
   final SpriteStack stack;
 
-  /// Parts drawn around [stack], in drawing order within each layer.
+  /// Parts drawn around [stack], bottom slice first in the shared z order.
   ///
   /// The list is read on every [render], so children can be added or removed
   /// at runtime; each [SpriteStackChild] is mutable, so a pose can change
   /// without touching the list at all.
   final List<SpriteStackChild> children;
 
-  /// Draws the parent stack and every visible child.
+  /// Draws the parent stack and every visible child as one strip.
   ///
   /// The parameters are the ones [SpriteStack.render] takes and apply to the
   /// parent: [position] is the parent's anchor point (see [anchor]), [yaw] the
@@ -181,9 +152,6 @@ class SpriteStackGroup {
   ///
   /// [roll] tilts the finished group in screen space around [rollPivot] of the
   /// parent's height, so the children tilt with it.
-  ///
-  /// Draw order is: children with a [SpriteStackChildLayer.behind] layer (in
-  /// list order), then the parent, then the children in front (in list order).
   void render(
     Canvas canvas, {
     required Offset position,
@@ -240,30 +208,26 @@ class SpriteStackGroup {
       canvas.translate(-pivot.dx, -pivot.dy);
     }
 
-    // Centre of the parent's ground slice: the origin child offsets are
-    // measured from, and the point the parent's own projection places there.
-    final ground = Offset(
-      drawPosition.dx,
-      drawPosition.dy - stack.sliceHeight * squash * scale / 2,
-    );
+    final parts = <SpriteStackPart>[
+      for (final child in children)
+        if (child.visible)
+          SpriteStackPart(
+            stack: child.stack,
+            offset: child.offset,
+            elevation: child.elevation,
+            yaw: child.yaw,
+            scale: child.scale,
+            frame: child.frame,
+          ),
+    ];
 
-    _drawChildren(
-      canvas,
-      inFront: false,
-      ground: ground,
-      yaw: yaw,
-      pitch: pitch,
-      squash: squash,
-      scale: scale,
-      spacing: spacing,
-      outlineColor: outlineColor,
-      shadowColor: shadowColor,
-      pixelSnap: pixelSnap,
-    );
-
-    stack.render(
+    // Merged path: every slice of the group, sorted by height, into one
+    // buffer. This is the normal case and it is the only one that occludes
+    // like a single strip.
+    final merged = stack.renderComposite(
       canvas,
       position: drawPosition,
+      parts: parts,
       yaw: yaw,
       pitch: pitch,
       scale: scale,
@@ -280,83 +244,63 @@ class SpriteStackGroup {
       sliceStep: sliceStep,
     );
 
-    _drawChildren(
-      canvas,
-      inFront: true,
-      ground: ground,
-      yaw: yaw,
-      pitch: pitch,
-      squash: squash,
-      scale: scale,
-      spacing: spacing,
-      outlineColor: outlineColor,
-      shadowColor: shadowColor,
-      pixelSnap: pixelSnap,
-    );
+    if (!merged) {
+      // A stack built with `fromImage` has no pixels to merge, so the parts
+      // are drawn one at a time, children after the parent.
+      stack.render(
+        canvas,
+        position: drawPosition,
+        yaw: yaw,
+        pitch: pitch,
+        scale: scale,
+        spacing: spacing,
+        frame: frameIndex,
+        motion: motion,
+        time: time,
+        cut: cut,
+        outline: outline,
+        shadow: shadow,
+        pixelSnap: pixelSnap,
+        outlineColor: outlineColor,
+        shadowColor: shadowColor,
+        sliceStep: sliceStep,
+      );
+      final ground = Offset(
+        drawPosition.dx,
+        drawPosition.dy - stack.sliceHeight * squash * scale / 2,
+      );
+      for (final part in parts) {
+        part.stack.render(
+          canvas,
+          position: _partPosition(
+            part,
+            ground: ground,
+            yaw: yaw,
+            squash: squash,
+            scale: scale,
+            spacing: spacing,
+          ),
+          yaw: yaw + part.yaw,
+          pitch: pitch,
+          scale: scale * part.scale,
+          spacing: spacing,
+          frame: part.frame,
+          outline: outline,
+          shadow: shadow,
+          pixelSnap: pixelSnap,
+          outlineColor: outlineColor,
+          shadowColor: shadowColor,
+        );
+      }
+    }
 
     if (pivot != null) canvas.restore();
   }
 
-  void _drawChildren(
-    Canvas canvas, {
-    required bool inFront,
-    required Offset ground,
-    required double yaw,
-    required double pitch,
-    required double squash,
-    required double scale,
-    required double spacing,
-    required Color outlineColor,
-    required Color shadowColor,
-    required bool pixelSnap,
-  }) {
-    for (final child in children) {
-      if (!child.visible) continue;
-      if (_drawsInFront(child, yaw) != inFront) continue;
-      child.stack.render(
-        canvas,
-        position: _childPosition(
-          child,
-          ground: ground,
-          yaw: yaw,
-          squash: squash,
-          scale: scale,
-          spacing: spacing,
-        ),
-        yaw: yaw + child.yaw,
-        pitch: pitch,
-        scale: scale * child.scale,
-        spacing: spacing,
-        frame: child.frame,
-        outline: child.outline,
-        shadow: child.shadow,
-        pixelSnap: pixelSnap,
-        outlineColor: outlineColor,
-        shadowColor: shadowColor,
-      );
-    }
-  }
-
-  /// Resolves [SpriteStackChildLayer.auto]: the ground-plane depth of the
-  /// child's anchor along the camera direction is the same term the projection
-  /// uses for screen `y`, so a positive value is on the near side.
-  bool _drawsInFront(SpriteStackChild child, double yaw) {
-    switch (child.layer) {
-      case SpriteStackChildLayer.behind:
-        return false;
-      case SpriteStackChildLayer.inFront:
-        return true;
-      case SpriteStackChildLayer.auto:
-        return child.offset.dx * math.sin(yaw) +
-                child.offset.dy * math.cos(yaw) >=
-            0;
-    }
-  }
-
-  /// The `position` to hand [SpriteStack.render] for [child]: the bottom-centre
-  /// of the child's ground slice, placed by the parent's projection.
-  Offset _childPosition(
-    SpriteStackChild child, {
+  /// The `position` to hand [SpriteStack.render] for [part]: the bottom-centre
+  /// of the part's ground slice, placed by the parent's projection.
+  Offset _partPosition(
+    SpriteStackPart part, {
     required Offset ground,
     required double yaw,
     required double squash,
@@ -365,14 +309,14 @@ class SpriteStackGroup {
   }) {
     final ca = math.cos(yaw);
     final sa = math.sin(yaw);
-    final childScale = scale * child.scale;
-    final dx = (child.offset.dx * ca - child.offset.dy * sa) * scale;
-    final dy = ((child.offset.dx * sa + child.offset.dy * ca) * squash -
-            child.elevation * spacing) *
+    final partScale = scale * part.scale;
+    final dx = (part.offset.dx * ca - part.offset.dy * sa) * scale;
+    final dy = ((part.offset.dx * sa + part.offset.dy * ca) * squash -
+            part.elevation * spacing) *
         scale;
     return Offset(
       ground.dx + dx,
-      ground.dy + dy + child.stack.sliceHeight * squash * childScale / 2,
+      ground.dy + dy + part.stack.sliceHeight * squash * partScale / 2,
     );
   }
 
@@ -380,8 +324,9 @@ class SpriteStackGroup {
   ///
   /// The union of the parent's bounds and every visible child's own bounds,
   /// placed where [render] puts them, so culling a group never clips a wheel
-  /// that sticks out past the body. Like [SpriteStack.boundsFor], `shadow`
-  /// widens the box of the stacks that draw one.
+  /// that sticks out past the body. Because the group draws one outline around
+  /// the union, the box grows by one art pixel when [outline] is `true` and
+  /// by the shadow margin when [shadow] is `true`.
   SpriteStackBounds boundsFor({
     double yaw = 0,
     double pitch = SpriteStack.defaultPitch,
@@ -415,7 +360,7 @@ class SpriteStackGroup {
           scale: scale,
           spacing: spacing,
           cut: cut,
-          outline: outline,
+          outline: false,
           shadow: shadow,
           anchor: anchor,
           frame: frameIndex,
@@ -428,28 +373,41 @@ class SpriteStackGroup {
     );
     for (final child in children) {
       if (!child.visible) continue;
-      final childBounds = child.stack.boundsFor(
-        yaw: yaw + child.yaw,
-        pitch: pitch,
-        scale: scale * child.scale,
-        spacing: spacing,
-        outline: child.outline,
-        shadow: child.shadow,
+      final part = SpriteStackPart(
+        stack: child.stack,
+        offset: child.offset,
+        elevation: child.elevation,
+        yaw: child.yaw,
+        scale: child.scale,
         frame: child.frame,
       );
       box = box.expandToInclude(
-        childBounds.rectAt(
-          _childPosition(
-            child,
-            ground: ground,
-            yaw: yaw,
-            squash: squash,
-            scale: scale,
-            spacing: spacing,
-          ),
-        ),
+        child.stack
+            .boundsFor(
+              yaw: yaw + child.yaw,
+              pitch: pitch,
+              scale: scale * child.scale,
+              spacing: spacing,
+              outline: false,
+              shadow: shadow,
+              frame: child.frame,
+            )
+            .rectAt(
+              _partPosition(
+                part,
+                ground: ground,
+                yaw: yaw,
+                squash: squash,
+                scale: scale,
+                spacing: spacing,
+              ),
+            ),
       );
     }
+
+    // One ink ring around the union, in destination pixels: one art pixel
+    // times the scale.
+    if (outline) box = box.inflate(scale);
 
     final size = Size(box.width, box.height);
     final groundPoint = -box.topLeft;

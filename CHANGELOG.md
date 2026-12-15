@@ -6,9 +6,11 @@
   stacks that move on their own: wheels that steer, a turret that aims, a rotor
   that spins. A child has its own `offset`, `elevation`, local `yaw`, `scale`
   and `frame`, is drawn through the parent's projection (`pitch`, `spacing`,
-  `scale`), and can sit `behind`, `inFront` or `auto` (near side in front, far
-  side behind). Fields are mutable, so a loop animates one child without
-  rebuilding the group. `boundsFor` returns the union of the group.
+  `scale`), and is merged slice by slice into the parent's z order, so the
+  group occludes like a single strip (one buffer, one outline, one shadow — and
+  no child vanishing behind the body). Fields are mutable, so a loop animates
+  one child without rebuilding the group. `boundsFor` returns the union of the
+  group. Engine: `SpriteStack.renderComposite(...)` with `SpriteStackPart`.
   Example: **Stack group (children / wheels)** — the F1 car split into
   `f1_chassis.png` plus `wheel_front.png`/`wheel_rear.png` by
   `sprites/car/make_wheels.py`, with only the two front wheels steered.
