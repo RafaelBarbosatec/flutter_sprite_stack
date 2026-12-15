@@ -29,6 +29,7 @@ stack.render(canvas, position: groundPoint, yaw: 0.6, scale: 4);
 | the same prop repeated many times | `stack.bakeImage(...)` → `BakedSpriteStackImage` |
 | prop spins constantly | `SpriteStackTurntable` (Pictures) / `SpriteStackImageTurntable` (textures) |
 | recolour art at runtime (paint, team, damage) | `withPalette` / `withHueShift` |
+| a part that moves on its own (steering wheels, turret) | `SpriteStackGroup` + `SpriteStackChild` |
 | many instances of the same asset | `SpriteStackCache` |
 | prop needs volume for a 3D scene or collision | `stack.toVolume()` + `SpriteStackMesher` |
 | rotating 3D diorama over a ground plane | `SpriteStackScene` + `SpriteStackCamera` |

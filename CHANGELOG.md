@@ -2,6 +2,16 @@
 
 ### Added
 
+- **`SpriteStackGroup` and `SpriteStackChild`.** A parent stack plus child
+  stacks that move on their own: wheels that steer, a turret that aims, a rotor
+  that spins. A child has its own `offset`, `elevation`, local `yaw`, `scale`
+  and `frame`, is drawn through the parent's projection (`pitch`, `spacing`,
+  `scale`), and can sit `behind`, `inFront` or `auto` (near side in front, far
+  side behind). Fields are mutable, so a loop animates one child without
+  rebuilding the group. `boundsFor` returns the union of the group.
+  Example: **Stack group (children / wheels)** — the F1 car split into
+  `f1_chassis.png` plus `wheel_front.png`/`wheel_rear.png` by
+  `sprites/car/make_wheels.py`, with only the two front wheels steered.
 - **`SpriteStackSceneCutout`.** Keeps the camera where it is and cuts through
   whatever covers the avatar: the window most isometric and open-world games
   use. It follows a subject (`subject`, or a fixed `center`), and each prop in

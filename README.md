@@ -39,6 +39,8 @@ slices (ground slice on the left)
   `drawImageRect`, or bake a turntable of textures for a spinning prop.
 - **Runtime recolouring**: swap exact ARGB marker colours or rotate a hue
   window, once per variant.
+- **Groups**: attach child stacks to a parent (wheels, turrets, rotors) and
+  give each its own offset, height, local yaw, scale and frame.
 - **Pixel-art finish**: crisp 1 px ink outline and a projected ground shadow,
   matching the reference `viewer.html` look.
 - **Tiny API**: load a strip, call `render`.
@@ -660,6 +662,42 @@ See `example/lib/palette_screen.dart` — the **Palette swap** demo in the
 example app — for the same car repainted by exact keys and by hue window, with
 every variant cached.
 
+## Groups (children)
+
+A stack is one art strip, so every slice turns with the same `yaw`. `SpriteStackGroup`
+adds **children**: other stacks attached to the parent, each with its own offset,
+height, local yaw, scale and frame. Wheels steer, a turret aims, a rotor spins —
+and only the child that moves is redrawn with a new pose:
+
+```dart
+final car = SpriteStackGroup(
+  chassis, // the car with its tyres erased
+  children: [
+    SpriteStackChild(
+      stack: wheel,
+      offset: const Offset(-14.5, -20), // parent art px, from the ground centre
+      layer: SpriteStackChildLayer.auto, // near side in front, far side behind
+    ),
+    // ... the other three wheels
+  ],
+);
+
+// Per frame: steer the front pair, leave the rest alone.
+car.children[0].yaw = steer;
+car.children[1].yaw = steer;
+car.render(canvas, position: ground, yaw: heading, scale: 4);
+```
+
+A child rides the parent's projection — same `pitch` squash, same `spacing`
+lift, same `scale` — and adds its own `elevation` and `yaw`. Draw order is
+behind children, then the parent, then in-front children; `auto` swaps sides as
+the turntable turns. Each child is one more stack render, so five parts on a
+car cost five draws for that car.
+
+See `example/lib/group_screen.dart` and `example/sprites/car/make_wheels.py`:
+the demo strips the tyres out of `slices.png` into `f1_chassis.png` plus
+`wheel_front.png` / `wheel_rear.png`, then steers only the two front children.
+
 ## Projected bounds
 
 `size` used to ignore yaw, so a 45° prop drew ~40% wider than its hit box.
@@ -942,6 +980,8 @@ produces.
 | `heightFor(pitch:, spacing:)` | Rendered height in source pixels |
 | `SpriteStack.defaultPitch` | `asin(0.75)` rad (~49°) |
 | `dispose()` | Releases the decoded image |
+| `SpriteStackGroup(stack, {children})` / `render(...)` / `boundsFor(...)` | Parent stack with child stacks under one projection |
+| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, layer:, outline:, shadow:, visible:)` | One child; mutable pose, `layer` = `behind` / `inFront` / `auto` |
 | `SpriteStackPainter(...)` | `CustomPainter` for plain Flutter |
 
 `pitch` is clamped to `0..π/2` and its squash to `0.08..1`, so the stack never

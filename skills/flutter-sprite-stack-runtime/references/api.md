@@ -77,6 +77,39 @@ envelope.
 inside it. `rectAt(groundPosition)` places the rect in world space,
 `localRect` is it relative to the ground point.
 
+## SpriteStackGroup
+
+A parent stack plus child stacks that move on their own — wheels that steer, a
+turret that aims, a rotor that spins — all under one projection.
+
+```dart
+final car = SpriteStackGroup(
+  chassis,
+  children: [
+    SpriteStackChild(stack: wheel, offset: const Offset(-14.5, -20)),
+    SpriteStackChild(stack: wheel, offset: const Offset(14.5, -20)),
+  ],
+);
+
+car.children[0].yaw = steer; // per frame; the other child is untouched
+car.render(canvas, position: ground, yaw: heading, scale: 4);
+```
+
+| Member | Meaning |
+| --- | --- |
+| `SpriteStackGroup(stack, {children})` | Parent stack + list of children |
+| `group.render(canvas, position:, yaw:, pitch:, scale:, spacing:, roll:, ...)` | Draws behind children, the parent, then in-front children |
+| `group.boundsFor(...)` | Union of the parent and every visible child |
+| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, layer:, outline:, shadow:, visible:)` | One child |
+
+`offset` is in the parent's art pixels from the centre of its ground slice
+(`+x` right, `+y` towards the camera at yaw 0); `elevation` lifts it in parent
+slices; `yaw` is local, added to the parent's; `scale` multiplies the parent's.
+Fields are mutable, so a loop can animate one child without rebuilding the
+group. `layer` is `behind`, `inFront` or `auto` (near-side children in front,
+far-side behind). A child is one more stack render, so it costs a draw per
+slice like any other prop.
+
 ## SpriteStackAnimation
 
 ```dart
