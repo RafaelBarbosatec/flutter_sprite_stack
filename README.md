@@ -39,6 +39,8 @@ slices (ground slice on the left)
   `drawImageRect`, or bake a turntable of textures for a spinning prop.
 - **Runtime recolouring**: swap exact ARGB marker colours or rotate a hue
   window, once per variant.
+- **Groups**: attach child stacks to a parent (wheels, turrets, rotors) and
+  give each its own offset, height, local yaw, scale and frame.
 - **Pixel-art finish**: crisp 1 px ink outline and a projected ground shadow,
   matching the reference `viewer.html` look.
 - **Tiny API**: load a strip, call `render`.
@@ -660,6 +662,83 @@ See `example/lib/palette_screen.dart` — the **Palette swap** demo in the
 example app — for the same car repainted by exact keys and by hue window, with
 every variant cached.
 
+## Groups (children)
+
+A stack is one art strip, so every slice turns with the same `yaw`.
+`SpriteStackGroup` adds **children**: other stacks attached to the parent, each
+with its own offset, height, local yaw, scale and frame. Wheels steer, a turret
+aims, a rotor spins — and only the children that move need a stack of their
+own; the parts that never move relative to the body stay painted in the parent.
+
+```dart
+// 1. Load the strips once (loading screen, `onLoad`, …).
+final chassis = await SpriteStack.load('sprites/car/f1_chassis.png', sliceCount: 15);
+final wheelL = await SpriteStack.load('sprites/car/wheel_front_left.png', sliceCount: 12);
+final wheelR = await SpriteStack.load('sprites/car/wheel_front_right.png', sliceCount: 12);
+
+// 2. Build the group. Children are named, so they can be found by name.
+final car = SpriteStackGroup(
+  chassis, // the car with its front tyres erased; the rear pair stays in the art
+  children: [
+    SpriteStackChild(
+      name: 'wheelFL',
+      stack: wheelL,
+      offset: const Offset(-12, 18.5), // parent art px, from the ground centre
+    ),
+    SpriteStackChild(
+      name: 'wheelFR',
+      stack: wheelR,
+      offset: const Offset(12, 18.5),
+    ),
+  ],
+);
+
+// 3. Per frame: steer the front pair, leave everything else alone.
+car.child('wheelFL')!.yaw = steer;
+car.child('wheelFR')!.yaw = steer;
+car.render(canvas, position: ground, yaw: heading, scale: 4);
+```
+
+### Adding, removing and reaching children
+
+`children` is a plain, **mutable** list, read on every `render` — no
+invalidate step, no rebuild:
+
+```dart
+// Add a part at runtime (a turret that pops up, a roof rack that falls off).
+car.children.add(SpriteStackChild(
+  name: 'turret',
+  stack: turret,
+  offset: const Offset(0, -4),
+  elevation: 6,        // 6 parent slices above the ground plane
+  yaw: aim,            // its own rotation, on top of the parent's
+));
+
+// Reach it later — by name, by index, or keep your own reference.
+car.child('turret')?.yaw += 0.1;
+car.children[0].visible = false; // hide without touching the list
+
+// Remove it: drop the entry (the stack is yours to dispose, not the group's).
+final turret = car.child('turret');
+car.children.remove(turret);
+car.children.clear();            // every child
+```
+
+A child rides the parent's projection — same `pitch` squash, same `spacing`
+lift, same `scale` — and adds its own `elevation` and `yaw`. The group does not
+paint the children on top of the parent: every slice of every child is sorted
+into the parent's slice order and rasterised into **one** buffer, with one
+outline and one shadow, so the group occludes exactly like a single strip. A
+tall wheel on the far side stays visible above the body's low slices instead of
+disappearing behind the whole body. Cost is one buffer for the group, plus the
+children's slices — not a second sprite per child.
+
+See `example/lib/group_screen.dart` and `example/sprites/car/make_wheels.py`:
+the demo cuts the **front** tyres out of `slices.png` into `f1_chassis.png`
+(which keeps the rear pair) plus `wheel_front_left.png` /
+`wheel_front_right.png` — two crops rather than a mirror, because each tyre
+carries its yellow band on the outer edge — then steers only those two.
+
 ## Projected bounds
 
 `size` used to ignore yaw, so a 45° prop drew ~40% wider than its hit box.
@@ -942,6 +1021,9 @@ produces.
 | `heightFor(pitch:, spacing:)` | Rendered height in source pixels |
 | `SpriteStack.defaultPitch` | `asin(0.75)` rad (~49°) |
 | `dispose()` | Releases the decoded image |
+| `SpriteStackGroup(stack, {children})` / `render(...)` / `boundsFor(...)` | Parent stack with child stacks merged into one strip |
+| `SpriteStackChild(stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child; mutable pose |
+| `renderComposite(canvas, position:, parts:)` / `SpriteStackPart(...)` | Engine behind the group: every slice of every part in one buffer |
 | `SpriteStackPainter(...)` | `CustomPainter` for plain Flutter |
 
 `pitch` is clamped to `0..π/2` and its squash to `0.08..1`, so the stack never

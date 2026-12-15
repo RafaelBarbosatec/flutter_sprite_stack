@@ -34,6 +34,43 @@ enum SpriteStackAnchor {
   footprintCentre,
 }
 
+/// One stack placed inside another stack's art space, for
+/// [SpriteStack.renderComposite].
+///
+/// This is the engine type behind `SpriteStackGroup`: a stack plus where its
+/// ground slice centre sits on the parent's ground plane, how high it starts
+/// and how it is turned and scaled relative to the parent.
+class SpriteStackPart {
+  const SpriteStackPart({
+    required this.stack,
+    this.offset = Offset.zero,
+    this.elevation = 0,
+    this.yaw = 0,
+    this.scale = 1,
+    this.frame = 0,
+  }) : assert(scale > 0, 'scale must be greater than 0');
+
+  /// The attached stack: its own strip, slice grid, frames, outline and shadow.
+  final SpriteStack stack;
+
+  /// Ground slice centre of the part, in the parent's art pixels, measured
+  /// from the centre of the parent's ground slice.
+  final Offset offset;
+
+  /// The parent slice the part starts on: its height above the ground plane,
+  /// in parent slices (`0` = the parent's own ground slice).
+  final double elevation;
+
+  /// Local rotation around the vertical axis, added to the parent's `yaw`.
+  final double yaw;
+
+  /// Scale relative to the parent's `scale`.
+  final double scale;
+
+  /// Row of the part's frame atlas to draw (clamped like [SpriteStack.render]).
+  final int frame;
+}
+
 /// A sprite-stacked prop.
 ///
 /// The asset is a **horizontal strip of cross-sections**, ground slice first
@@ -1040,6 +1077,447 @@ class SpriteStack {
     );
   }
 
+  // ---------------------------------------------------------------------
+  // Composite render: this stack plus parts, drawn as one strip
+  // ---------------------------------------------------------------------
+
+  /// Draws this stack together with [parts] as if they were a single strip.
+  ///
+  /// Every slice of every part is placed in this stack's art space — offset,
+  /// lifted by its `elevation`, turned by the parent's [yaw] plus its own,
+  /// scaled by [scale] times its own — and the whole set goes into **one** 1x
+  /// buffer, bottom slice first, with one outline pass and one shadow. Because
+  /// the parts share the buffer, the z order and the ink pass, the result
+  /// occludes exactly like one strip would: a tall part on the far side still
+  /// shows above the parent's lower slices instead of vanishing behind the
+  /// whole parent, and the outline runs around the union of all of them.
+  ///
+  /// This is the engine behind `SpriteStackGroup`. It returns `false` — and
+  /// draws nothing — when this stack or any part has no raw pixels (a stack
+  /// built with [SpriteStack.fromImage] cannot be read back); the caller then
+  /// has to draw the stacks one at a time.
+  ///
+  /// [SliceCut], [StackMotion] and [sliceStep] apply to this stack's slices
+  /// only: a part is always drawn whole.
+  bool renderComposite(
+    Canvas canvas, {
+    required Offset position,
+    required List<SpriteStackPart> parts,
+    double yaw = 0,
+    double pitch = defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    bool outline = true,
+    bool shadow = true,
+    bool pixelSnap = true,
+    Color outlineColor = const Color(0xFF181C24),
+    Color shadowColor = const Color(0xFFBAC6D4),
+    int sliceStep = 1,
+  }) {
+    if (_pixels == null) return false;
+    for (final part in parts) {
+      if (part.stack._pixels == null) return false;
+    }
+
+    final squash = math.max(squashFor(pitch), 0.1);
+    final ca = math.cos(yaw);
+    final sa = math.sin(yaw);
+    final frameIndex = frameCount == 1 ? 0 : frame.clamp(0, frameCount - 1);
+    final step = sliceStep < 1 ? 1 : sliceStep;
+
+    // Every slice of the group, in the order a single strip would draw them.
+    // `order` breaks ties so a part at the same height as one of this stack's
+    // slices never jumps over it.
+    final pieces = <_CompositePiece>[];
+    var order = 0;
+    for (var z = 0; z < sliceCount; z++) {
+      if (step > 1 && z % step != 0 && z != sliceCount - 1) continue;
+      final visibility = cut?.visibilityAt(z) ?? 1.0;
+      if (visibility <= 0) continue;
+      pieces.add(_CompositePiece(
+        stack: this,
+        slice: z,
+        frame: frameIndex,
+        offset: motion?.offsetAt(z, sliceCount, time) ?? Offset.zero,
+        yaw: 0,
+        scale: 1,
+        z: z.toDouble(),
+        order: order++,
+        visibility: visibility,
+      ));
+    }
+    for (final part in parts) {
+      final stack = part.stack;
+      final partFrame =
+          stack.frameCount == 1 ? 0 : part.frame.clamp(0, stack.frameCount - 1);
+      for (var k = 0; k < stack.sliceCount; k++) {
+        pieces.add(_CompositePiece(
+          stack: stack,
+          slice: k,
+          frame: partFrame,
+          offset: part.offset,
+          yaw: part.yaw,
+          scale: part.scale,
+          // A slice of a part scaled by `s` sits `s` parent slices above the
+          // one before it, exactly as its own lift does when drawn alone.
+          z: part.elevation + k * part.scale,
+          order: order++,
+        ));
+      }
+    }
+    if (pieces.isEmpty) return true;
+    pieces.sort((a, b) {
+      final byHeight = a.z.compareTo(b.z);
+      return byHeight != 0 ? byHeight : a.order.compareTo(b.order);
+    });
+
+    // Projected box of everything, in art pixels around the ground point.
+    var minX = double.infinity;
+    var maxX = double.negativeInfinity;
+    var minY = double.infinity;
+    var maxY = double.negativeInfinity;
+    for (final piece in pieces) {
+      final w = piece.stack.sliceWidth.toDouble();
+      final h = piece.stack.sliceHeight.toDouble();
+      final cc = math.cos(piece.yaw).abs();
+      final ss = math.sin(piece.yaw).abs();
+      final halfU = piece.scale * (cc * w / 2 + ss * h / 2);
+      final halfV = piece.scale * (ss * w / 2 + cc * h / 2);
+      final xMid = piece.offset.dx * ca - piece.offset.dy * sa;
+      final xHalf = halfU * ca.abs() + halfV * sa.abs();
+      final yMid = (piece.offset.dx * sa + piece.offset.dy * ca) * squash -
+          piece.z * spacing;
+      final yHalf = (halfU * sa.abs() + halfV * ca.abs()) * squash;
+      minX = math.min(minX, xMid - xHalf);
+      maxX = math.max(maxX, xMid + xHalf);
+      minY = math.min(minY, yMid - yHalf);
+      maxY = math.max(maxY, yMid + yHalf);
+    }
+
+    // One pixel of outline ring all round, plus the shadow's +2/+3 offset.
+    final ix0 = minX.floor() - 1;
+    final iy0 = minY.floor() - 1;
+    final ix1 = maxX.ceil() + 1 + (shadow ? 3 : 0);
+    final iy1 = maxY.ceil() + 1 + (shadow ? 4 : 0);
+    final cw = ix1 - ix0;
+    final ch = iy1 - iy0;
+    if (cw <= 0 || ch <= 0) return true;
+
+    final out = Uint8List(cw * ch * 4);
+    final alpha = Uint8List(cw * ch);
+    final frameState = _CompositeFrame(
+      out: out,
+      alpha: alpha,
+      cw: cw,
+      ch: ch,
+      ix0: ix0,
+      iy0: iy0,
+      ca: ca,
+      sa: sa,
+      squash: squash,
+      spacing: spacing,
+      yaw: yaw,
+    );
+
+    // 1. The shadow: the projected footprint of every caster, as one union.
+    var shadowMinX = cw;
+    var shadowMinY = ch;
+    var shadowMaxX = -1;
+    var shadowMaxY = -1;
+    if (shadow) {
+      final argb = shadowColor.toARGB32();
+      final casters = <_CompositeCaster>[
+        (stack: this, part: null),
+        for (final part in parts) (stack: part.stack, part: part),
+      ];
+      for (final caster in casters) {
+        final part = caster.part;
+        final frameOfCaster = part == null
+            ? frameIndex
+            : (caster.stack.frameCount == 1
+                ? 0
+                : part.frame.clamp(0, caster.stack.frameCount - 1));
+        final box = _rasterCompositeMask(
+          frameState,
+          caster.stack,
+          frameOfCaster,
+          part?.offset ?? Offset.zero,
+          part?.yaw ?? 0.0,
+          part?.scale ?? 1.0,
+          argb,
+        );
+        if (box.$3 >= box.$1) {
+          shadowMinX = math.min(shadowMinX, box.$1);
+          shadowMinY = math.min(shadowMinY, box.$2);
+          shadowMaxX = math.max(shadowMaxX, box.$3);
+          shadowMaxY = math.max(shadowMaxY, box.$4);
+        }
+      }
+    }
+
+    // 2. The body: every slice of every stack, bottom to top.
+    var bodyMinX = cw;
+    var bodyMinY = ch;
+    var bodyMaxX = -1;
+    var bodyMaxY = -1;
+    for (final piece in pieces) {
+      final box = _rasterCompositeSlice(frameState, piece);
+      if (box.$3 >= box.$1) {
+        bodyMinX = math.min(bodyMinX, box.$1);
+        bodyMinY = math.min(bodyMinY, box.$2);
+        bodyMaxX = math.max(bodyMaxX, box.$3);
+        bodyMaxY = math.max(bodyMaxY, box.$4);
+      }
+    }
+
+    // 3. One crisp 1 px outline around the union of the group.
+    if (outline && bodyMaxX >= bodyMinX) {
+      final outlineArgb = outlineColor.toARGB32();
+      final or = (outlineArgb >> 16) & 0xFF;
+      final og = (outlineArgb >> 8) & 0xFF;
+      final ob = outlineArgb & 0xFF;
+      final oa = (outlineArgb >> 24) & 0xFF;
+      final ox0 = math.max(1, bodyMinX - 1);
+      final ox1 = math.min(cw - 2, bodyMaxX + 1);
+      final oy0 = math.max(1, bodyMinY - 1);
+      final oy1 = math.min(ch - 2, bodyMaxY + 1);
+      for (var y = oy0; y <= oy1; y++) {
+        var idx = y * cw + ox0;
+        for (var x = ox0; x <= ox1; x++, idx++) {
+          if (alpha[idx] != 0) continue;
+          if (alpha[idx - 1] != 0 ||
+              alpha[idx + 1] != 0 ||
+              alpha[idx - cw] != 0 ||
+              alpha[idx + cw] != 0) {
+            final dp = idx * 4;
+            out[dp] = or;
+            out[dp + 1] = og;
+            out[dp + 2] = ob;
+            out[dp + 3] = oa;
+          }
+        }
+      }
+    }
+
+    final drawMinX = math.min(bodyMinX, shadowMinX);
+    final drawMinY = math.min(bodyMinY, shadowMinY);
+    final drawMaxX = math.max(bodyMaxX, shadowMaxX);
+    final drawMaxY = math.max(bodyMaxY, shadowMaxY);
+    if (drawMaxX < drawMinX || drawMaxY < drawMinY) return true;
+
+    // The buffer's (0, 0) is art pixel (ix0, iy0), so passing -ix0 and -iy0
+    // as the buffer's ground point puts every pixel where the projection says.
+    final rawAnchorY = position.dy - sliceHeight * squash * scale / 2;
+    final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
+    final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+    _drawBuffer(
+      canvas,
+      out,
+      cw,
+      ch,
+      -ix0,
+      -iy0,
+      x0: math.max(0, drawMinX - 1),
+      y0: math.max(0, drawMinY - 1),
+      x1: math.min(cw - 1, drawMaxX + 1),
+      y1: math.min(ch - 1, drawMaxY + 1),
+      anchorX: anchorX,
+      anchorY: anchorY,
+      scale: scale,
+    );
+    return true;
+  }
+
+  /// Rasterises one placed slice into the composite buffer.
+  ///
+  /// Finds the part pixel behind each buffer pixel with the same inverse
+  /// mapping the single-stack path uses, only with the part's own turn and
+  /// scale folded in: a step of one buffer column moves `cos(θ+ψ)/s` columns
+  /// in the part's slice and `-sin(θ+ψ)/s` rows, so the inner loop is still
+  /// four additions per pixel.
+  ///
+  /// Returns the box it touched as `(minX, minY, maxX, maxY)`, with
+  /// `maxX < minX` when it drew nothing.
+  (int, int, int, int) _rasterCompositeSlice(
+    _CompositeFrame frameState,
+    _CompositePiece piece,
+  ) {
+    final stack = piece.stack;
+    final pixels = stack._pixels!;
+    final w = stack.sliceWidth;
+    final h = stack.sliceHeight;
+    final stripWidth = stack.sliceCount * w;
+    final rowOffset = piece.frame * h;
+    final cw = frameState.cw;
+    final ch = frameState.ch;
+    final ca = frameState.ca;
+    final sa = frameState.sa;
+    final squash = frameState.squash;
+
+    final cc = math.cos(piece.yaw).abs();
+    final ss = math.sin(piece.yaw).abs();
+    final halfU = piece.scale * (cc * w / 2 + ss * h / 2);
+    final halfV = piece.scale * (ss * w / 2 + cc * h / 2);
+    final xMid = piece.offset.dx * ca - piece.offset.dy * sa;
+    final xHalf = halfU * ca.abs() + halfV * sa.abs();
+    final yMid = (piece.offset.dx * sa + piece.offset.dy * ca) * squash -
+        piece.z * frameState.spacing;
+    final yHalf = (halfU * sa.abs() + halfV * ca.abs()) * squash;
+    final bx0 = math.max(0, (xMid - xHalf).floor() - frameState.ix0 - 1);
+    final bx1 = math.min(cw - 1, (xMid + xHalf).ceil() - frameState.ix0 + 1);
+    final by0 = math.max(0, (yMid - yHalf).floor() - frameState.iy0 - 1);
+    final by1 = math.min(ch - 1, (yMid + yHalf).ceil() - frameState.iy0 + 1);
+    if (bx1 < bx0 || by1 < by0) return (1, 1, 0, 0);
+
+    final screenYaw = frameState.yaw + piece.yaw;
+    final dp = math.cos(screenYaw) / piece.scale;
+    final dq = -math.sin(screenYaw) / piece.scale;
+    final rowDp = math.sin(screenYaw) / (squash * piece.scale);
+    final rowDq = math.cos(screenYaw) / (squash * piece.scale);
+
+    // Buffer pixel (bx0, by0) sits at art pixel (ix0 + bx0, iy0 + by0).
+    final x0 = (frameState.ix0 + bx0).toDouble();
+    final y0 = (frameState.iy0 + by0).toDouble();
+    final rise = (y0 + piece.z * frameState.spacing) / squash;
+    final u = x0 * ca + rise * sa;
+    final v = -x0 * sa + rise * ca;
+    final du = u - piece.offset.dx;
+    final dv = v - piece.offset.dy;
+    final cy = math.cos(piece.yaw);
+    final sy = math.sin(piece.yaw);
+    var pRow = (du * cy + dv * sy) / piece.scale + w * 0.5;
+    var qRow = (-du * sy + dv * cy) / piece.scale + h * 0.5;
+
+    final out = frameState.out;
+    final alpha = frameState.alpha;
+    final slot = piece.slice * w;
+    var minX = cw;
+    var minY = ch;
+    var maxX = -1;
+    var maxY = -1;
+    for (var by = by0; by <= by1; by++, pRow += rowDp, qRow += rowDq) {
+      var p = pRow;
+      var q = qRow;
+      var idx = by * cw + bx0;
+      for (var bx = bx0; bx <= bx1; bx++, idx++, p += dp, q += dq) {
+        if (p < 0 || q < 0) continue;
+        final ip = p.toInt();
+        final iq = q.toInt();
+        if (ip >= w || iq >= h) continue;
+        final sp = ((rowOffset + iq) * stripWidth + slot + ip) * 4;
+        if (pixels[sp + 3] == 0) continue;
+        if (piece.visibility < 1 && !bayerAllows(bx, by, piece.visibility)) {
+          continue;
+        }
+        final dp4 = idx * 4;
+        out[dp4] = pixels[sp];
+        out[dp4 + 1] = pixels[sp + 1];
+        out[dp4 + 2] = pixels[sp + 2];
+        out[dp4 + 3] = pixels[sp + 3];
+        alpha[idx] = 1;
+        if (bx < minX) minX = bx;
+        if (bx > maxX) maxX = bx;
+        if (by < minY) minY = by;
+        if (by > maxY) maxY = by;
+      }
+    }
+    return (minX, minY, maxX, maxY);
+  }
+
+  /// Rasterises the projected footprint of one caster into the shadow layer.
+  ///
+  /// Same placement as [_rasterCompositeSlice] at height zero, shifted by the
+  /// `+2, +3` art pixels the single-stack shadow uses, writing [argb] flat.
+  (int, int, int, int) _rasterCompositeMask(
+    _CompositeFrame frameState,
+    SpriteStack stack,
+    int frameIndex,
+    Offset offset,
+    double partYaw,
+    double partScale,
+    int argb,
+  ) {
+    final mask = stack._footprintMasks;
+    if (mask == null) return (1, 1, 0, 0);
+    final w = stack.sliceWidth;
+    final h = stack.sliceHeight;
+    final rowOffset = frameIndex * h;
+    final cw = frameState.cw;
+    final ch = frameState.ch;
+    final ca = frameState.ca;
+    final sa = frameState.sa;
+    final squash = frameState.squash;
+
+    final cc = math.cos(partYaw).abs();
+    final ss = math.sin(partYaw).abs();
+    final halfU = partScale * (cc * w / 2 + ss * h / 2);
+    final halfV = partScale * (ss * w / 2 + cc * h / 2);
+    final xMid = offset.dx * ca - offset.dy * sa + 2;
+    final xHalf = halfU * ca.abs() + halfV * sa.abs();
+    final yMid = (offset.dx * sa + offset.dy * ca) * squash + 3;
+    final yHalf = (halfU * sa.abs() + halfV * ca.abs()) * squash;
+    final bx0 = math.max(0, (xMid - xHalf).floor() - frameState.ix0 - 1);
+    final bx1 = math.min(cw - 1, (xMid + xHalf).ceil() - frameState.ix0 + 1);
+    final by0 = math.max(0, (yMid - yHalf).floor() - frameState.iy0 - 1);
+    final by1 = math.min(ch - 1, (yMid + yHalf).ceil() - frameState.iy0 + 1);
+    if (bx1 < bx0 || by1 < by0) return (1, 1, 0, 0);
+
+    final screenYaw = frameState.yaw + partYaw;
+    final dp = math.cos(screenYaw) / partScale;
+    final dq = -math.sin(screenYaw) / partScale;
+    final rowDp = math.sin(screenYaw) / (squash * partScale);
+    final rowDq = math.cos(screenYaw) / (squash * partScale);
+
+    // Undo the shadow's own +2, +3 shift before mapping back to the mask.
+    final x0 = (frameState.ix0 + bx0).toDouble() - 2;
+    final y0 = (frameState.iy0 + by0).toDouble() - 3;
+    final rise = y0 / squash;
+    final u = x0 * ca + rise * sa;
+    final v = -x0 * sa + rise * ca;
+    final du = u - offset.dx;
+    final dv = v - offset.dy;
+    final cy = math.cos(partYaw);
+    final sy = math.sin(partYaw);
+    var pRow = (du * cy + dv * sy) / partScale + w * 0.5;
+    var qRow = (-du * sy + dv * cy) / partScale + h * 0.5;
+
+    final out = frameState.out;
+    final r = (argb >> 16) & 0xFF;
+    final g = (argb >> 8) & 0xFF;
+    final b = argb & 0xFF;
+    final a = (argb >> 24) & 0xFF;
+    var minX = cw;
+    var minY = ch;
+    var maxX = -1;
+    var maxY = -1;
+    for (var by = by0; by <= by1; by++, pRow += rowDp, qRow += rowDq) {
+      var p = pRow;
+      var q = qRow;
+      var idx = by * cw + bx0;
+      for (var bx = bx0; bx <= bx1; bx++, idx++, p += dp, q += dq) {
+        if (p < 0 || q < 0) continue;
+        final ip = p.toInt();
+        final iq = q.toInt();
+        if (ip >= w || iq >= h) continue;
+        if (mask[(rowOffset + iq) * w + ip] == 0) continue;
+        final dp4 = idx * 4;
+        out[dp4] = r;
+        out[dp4 + 1] = g;
+        out[dp4 + 2] = b;
+        out[dp4 + 3] = a;
+        if (bx < minX) minX = bx;
+        if (bx > maxX) maxX = bx;
+        if (by < minY) minY = by;
+        if (by > maxY) maxY = by;
+      }
+    }
+    return (minX, minY, maxX, maxY);
+  }
+
   (int, int, int, int) _rasterFootprint(
     Uint8List out,
     int cw,
@@ -1284,6 +1762,85 @@ class SpriteStack {
 
   /// Releases the decoded image. Do not use the stack afterwards.
   void dispose() => image.dispose();
+}
+
+/// One slice of a composite render: which stack, which slice, where.
+class _CompositePiece {
+  const _CompositePiece({
+    required this.stack,
+    required this.slice,
+    required this.frame,
+    required this.offset,
+    required this.yaw,
+    required this.scale,
+    required this.z,
+    required this.order,
+    this.visibility = 1,
+  });
+
+  final SpriteStack stack;
+  final int slice;
+  final int frame;
+
+  /// Ground slice centre in the parent's art pixels.
+  final Offset offset;
+
+  /// Local turn, added to the parent's yaw.
+  final double yaw;
+
+  /// Scale relative to the parent's.
+  final double scale;
+
+  /// Height above the parent ground plane, in parent slices.
+  final double z;
+
+  /// Insertion index, to keep same-height slices in a deterministic order.
+  final int order;
+
+  /// `SliceCut` visibility, `1` for a slice the cut does not touch.
+  final double visibility;
+}
+
+/// What one cast shadows: the parent (`part == null`) or an attached stack.
+typedef _CompositeCaster = ({SpriteStack stack, SpriteStackPart? part});
+
+/// The buffer and projection a composite render writes into.
+class _CompositeFrame {
+  const _CompositeFrame({
+    required this.out,
+    required this.alpha,
+    required this.cw,
+    required this.ch,
+    required this.ix0,
+    required this.iy0,
+    required this.ca,
+    required this.sa,
+    required this.squash,
+    required this.spacing,
+    required this.yaw,
+  });
+
+  /// RGBA of the 1x buffer.
+  final Uint8List out;
+
+  /// Body occupancy, one byte per buffer pixel, for the outline pass.
+  final Uint8List alpha;
+
+  /// Buffer size.
+  final int cw;
+  final int ch;
+
+  /// Art pixel that buffer pixel `(0, 0)` stands for, relative to the ground
+  /// point.
+  final int ix0;
+  final int iy0;
+
+  /// Parent projection: cos/sin of the yaw, vertical squash, slice lift.
+  final double ca;
+  final double sa;
+  final double squash;
+  final double spacing;
+  final double yaw;
 }
 
 /// Builds a 1x art-pixel mask per frame: the union of every slice's alpha.

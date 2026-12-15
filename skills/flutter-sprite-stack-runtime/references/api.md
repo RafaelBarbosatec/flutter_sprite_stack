@@ -77,6 +77,41 @@ envelope.
 inside it. `rectAt(groundPosition)` places the rect in world space,
 `localRect` is it relative to the ground point.
 
+## SpriteStackGroup
+
+A parent stack plus child stacks that move on their own — wheels that steer, a
+turret that aims, a rotor that spins — all under one projection.
+
+```dart
+final car = SpriteStackGroup(
+  chassis,
+  children: [
+    SpriteStackChild(stack: wheel, offset: const Offset(-14.5, -20)),
+    SpriteStackChild(stack: wheel, offset: const Offset(14.5, -20)),
+  ],
+);
+
+car.children[0].yaw = steer; // per frame; the other child is untouched
+car.render(canvas, position: ground, yaw: heading, scale: 4);
+```
+
+| Member | Meaning |
+| --- | --- |
+| `SpriteStackGroup(stack, {children})` | Parent stack + list of children |
+| `group.children` / `group.child(name)` | Mutable list of children; the first child with that `name` |
+| `group.render(canvas, position:, yaw:, pitch:, scale:, spacing:, roll:, ...)` | Draws the parent and every visible child as one strip |
+| `group.boundsFor(...)` | Union of the parent and every visible child |
+| `SpriteStackChild(name:, stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child |
+| `stack.renderComposite(canvas, position:, parts:)` / `SpriteStackPart(...)` | The engine: every slice of every part sorted by height into one buffer |
+
+`offset` is in the parent's art pixels from the centre of its ground slice
+(`+x` right, `+y` towards the camera at yaw 0); `elevation` lifts it in parent
+slices; `yaw` is local, added to the parent's; `scale` multiplies the parent's.
+Fields are mutable, so a loop can animate one child without rebuilding the
+group. Children are **merged slice by slice** into the parent's z order, so the
+group occludes like one strip: one buffer, one outline, one shadow, and a
+part behind the body still shows above the body's lower slices.
+
 ## SpriteStackAnimation
 
 ```dart

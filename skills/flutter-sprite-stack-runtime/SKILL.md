@@ -1,6 +1,6 @@
 ---
 name: flutter-sprite-stack-runtime
-description: Use the flutter_sprite_stack package in Flutter and any canvas-based engine — loading strips and frame atlases, drawing with CustomPainter, turning props with yaw, animating frames, adding wind/sway with StackMotion, opening roofs with SliceCut, choosing between live render, bake, turntable and cache, extracting the voxel volume and greedy mesh, placing props in an orbit-camera 3D scene, walking a character with ground-plane collision, drawing the collision proxies, and picking a detail tier from frame times.
+description: Use the flutter_sprite_stack package in Flutter and any canvas-based engine — loading strips and frame atlases, drawing with CustomPainter, turning props with yaw, attaching child stacks with SpriteStackGroup, animating frames, adding wind/sway with StackMotion, opening roofs with SliceCut, choosing between live render, bake, turntable and cache, extracting the voxel volume and greedy mesh, placing props in an orbit-camera 3D scene, walking a character with ground-plane collision, drawing the collision proxies, and picking a detail tier from frame times.
 license: MIT
 metadata:
   package: flutter_sprite_stack
@@ -29,6 +29,7 @@ stack.render(canvas, position: groundPoint, yaw: 0.6, scale: 4);
 | the same prop repeated many times | `stack.bakeImage(...)` → `BakedSpriteStackImage` |
 | prop spins constantly | `SpriteStackTurntable` (Pictures) / `SpriteStackImageTurntable` (textures) |
 | recolour art at runtime (paint, team, damage) | `withPalette` / `withHueShift` |
+| a part that moves on its own (steering wheels, turret) | `SpriteStackGroup` + `SpriteStackChild` |
 | many instances of the same asset | `SpriteStackCache` |
 | prop needs volume for a 3D scene or collision | `stack.toVolume()` + `SpriteStackMesher` |
 | rotating 3D diorama over a ground plane | `SpriteStackScene` + `SpriteStackCamera` |
@@ -247,6 +248,44 @@ and back walls. What works with one asset:
 If the front wall must occlude the player, split the cottage into two assets
 (back walls + front walls) and draw: back, player, front.
 
+## Groups — children that move on their own
+
+A strip turns as one; a group adds stacks that move by themselves (steering
+wheels, a turret, a rotor). Every child slice is merged into the parent's z
+order, so the group still occludes like one strip.
+
+```dart
+final car = SpriteStackGroup(
+  chassis, // the strip with the front tyres cut out; the rear pair stays in
+  children: [
+    SpriteStackChild(name: 'wheelFL', stack: wheelL, offset: const Offset(-12, 18.5)),
+    SpriteStackChild(name: 'wheelFR', stack: wheelR, offset: const Offset(12, 18.5)),
+  ],
+);
+
+car.child('wheelFL')!.yaw = steer;         // per frame, by name
+car.children[0].yaw = steer;               // by index
+car.children.add(SpriteStackChild(         // add at runtime — plain growable list
+  name: 'turret', stack: turret, offset: const Offset(0, -4), elevation: 6));
+car.children.removeWhere((c) => c.name == 'turret');
+car.children[0].visible = false;           // hide without removing
+
+car.render(canvas, position: ground, yaw: heading, scale: 4);
+```
+
+- `offset` is in the parent's art px from the ground slice centre; `elevation`
+  is the **parent slice the child starts on** (a turret on a roof: `elevation:
+  6`); `yaw` is local, added to the parent's; `scale` multiplies the parent's;
+  `frame` picks the child's atlas row.
+- Only moving parts need to be children. Anything that never moves relative to
+  the body is cheaper painted into the parent strip.
+- `group.boundsFor(...)` is the union of parent + visible children; use it for
+  culling and picking.
+- One buffer, one outline, one shadow for the whole group — the children cost
+  their slices, not a second sprite each. Outline and shadow are group-level.
+- Children with `SpriteStack.fromImage` keep no raw pixels: the group falls
+  back to drawing parent then children on top, one at a time.
+
 ## Bake, turntable, cache
 
 ```dart
@@ -345,6 +384,9 @@ frame — never every game frame.
 | recolouring stutters | `withPalette` / `withHueShift` per frame — do it once per variant and cache the stack |
 | `Picture` leaked | `BakedSpriteStack.dispose()` / `SpriteStackTurntable.dispose()` |
 | texture leaked | `BakedSpriteStackImage.dispose()` / `SpriteStackImageTurntable.dispose()` |
+| child ignores `StackMotion` / `SliceCut` / `sliceStep` | those apply to the parent's slices only — animate the part's own `frame`/`yaw` |
+| group children drawn over the body instead of occluded | a child or the parent was built with `fromImage` (no pixels to merge) — load/decode it instead |
+| "Cannot add to an unmodifiable list" on `children.add` | you passed a `const` list — leave `children` out or pass a growable list |
 
 ## More
 

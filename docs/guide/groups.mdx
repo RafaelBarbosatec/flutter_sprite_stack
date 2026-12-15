@@ -1,0 +1,131 @@
+---
+title: Groups & Children
+description: Attach child stacks that move on their own — steering wheels, turrets, rotors — merged into the parent's slice order.
+---
+
+# Groups & children
+
+A sprite stack is one strip, so every slice turns with the same `yaw`. That is
+fine until one part of the prop has to move on its own: a wheel that steers, a
+turret that aims, a rotor that spins. `SpriteStackGroup` attaches **child**
+stacks to a parent, each with its own offset, height, rotation, scale and
+frame.
+
+```dart
+final chassis = await SpriteStack.load('sprites/car/f1_chassis.png', sliceCount: 15);
+final wheelL = await SpriteStack.load('sprites/car/wheel_front_left.png', sliceCount: 12);
+final wheelR = await SpriteStack.load('sprites/car/wheel_front_right.png', sliceCount: 12);
+
+final car = SpriteStackGroup(
+  chassis, // the car with the front tyres cut out; the rear pair stays in the art
+  children: [
+    SpriteStackChild(
+      name: 'wheelFL',
+      stack: wheelL,
+      offset: const Offset(-12, 18.5), // parent art px, from the ground centre
+    ),
+    SpriteStackChild(
+      name: 'wheelFR',
+      stack: wheelR,
+      offset: const Offset(12, 18.5),
+    ),
+  ],
+);
+
+// Per frame: steer the front pair, leave everything else alone.
+car.child('wheelFL')!.yaw = steer;
+car.child('wheelFR')!.yaw = steer;
+car.render(canvas, position: ground, yaw: heading, scale: 4);
+```
+
+Only the parts that move need a stack of their own. Whatever never moves
+relative to the body — the pedals of a tractor, the rear tyres of a car —
+is cheaper painted into the parent strip.
+
+## Child parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `stack` | required | the child's own strip: its slice size, frames and pixels |
+| `offset` | `Offset.zero` | ground slice centre, in the parent's art pixels (`+x` right, `+y` towards the camera at yaw `0`) |
+| `elevation` | `0` | the parent slice the child **starts on**: `0` is the parent's ground slice, `6` starts six slices up (a turret on a roof) |
+| `yaw` | `0` | local rotation around the vertical axis, added to the parent's |
+| `scale` | `1` | relative to the parent's scale |
+| `frame` | `0` | row of the child's frame atlas (clamped like `render(frame:)`) |
+| `visible` | `true` | draw the child or not |
+| `name` | `null` | label, so `group.child(name)` can find it |
+
+The fields are mutable on purpose: a game loop writes `child.yaw` and the next
+`render` picks it up — nothing is rebuilt, re-baked or allocated per pose.
+
+## Adding, removing and reaching children
+
+`children` is a plain growable list, read on every `render`:
+
+```dart
+// Add a part at runtime (a turret that pops up, a roof rack that falls off).
+car.children.add(SpriteStackChild(
+  name: 'turret',
+  stack: turret,
+  offset: const Offset(0, -4),
+  elevation: 6,   // starts at the parent's sixth slice
+  yaw: aim,
+));
+
+// Reach it later — by name, by index, or keep your own reference.
+car.child('turret')?.yaw += 0.1;
+car.children[0].visible = false;          // hide without touching the list
+
+// Remove it. The group does not own the stacks: dispose them yourself.
+car.children.removeWhere((c) => c.name == 'turret');
+car.children.clear();
+```
+
+`group.child(name)` returns the first child with that name, or `null`.
+
+## How it draws: one strip, not a stack of layers
+
+The group does **not** paint the children as sprites before or after the
+parent. `SpriteStack.renderComposite` places every slice of every child in the
+parent's art space — offset, `elevation`, local `yaw`, scale — sorts the whole
+set by height and rasterises it into **one** 1x buffer, with one outline pass
+and one shadow.
+
+- **Occlusion like a single strip.** A tall wheel on the far side still shows
+  above the body's low slices, the way it does when the tyres are painted into
+  the strip, instead of vanishing behind the whole body at some angles.
+- **One silhouette.** The 1 px outline runs around the union of the group, and
+  the shadow is the union of the footprints.
+- **One cost.** One buffer, one outline pass, one shadow for the whole group,
+  plus the pixel work of the children's slices — not a separate sprite render
+  per child.
+
+## Bounds
+
+`group.boundsFor(...)` returns the union of the parent and every visible child,
+grown by one art pixel when `outline` is on. Pass it the same parameters as
+`render` and use it for culling and hit testing, exactly like
+`SpriteStack.boundsFor`.
+
+## Limits
+
+- **No rotation about a horizontal axis.** A child turns around the vertical
+  axis and translates; a wheel rolling or a part tipping over is only what the
+  child's own frame atlas draws.
+- **Parent-only effects.** `StackMotion`, `SliceCut` and `sliceStep` apply to the
+  parent's slices; `roll` tilts the whole group in screen space.
+- **Outline and shadow belong to the group**, not to an individual child.
+- **`fromImage` cannot merge.** A stack built with `SpriteStack.fromImage` keeps
+  no raw pixels, so a group containing one falls back to drawing the parent and
+  then the children on top, in list order, one at a time.
+
+## Example
+
+The **Stack group (children / wheels)** demo in the example app
+(`example/lib/group_screen.dart`) draws the F1 chassis as the parent of two
+front-wheel children and steers them with a slider or an automatic sweep. The
+assets come from `example/sprites/car/make_wheels.py`, which cuts the front
+tyres out of `slices.png` into `wheel_front_left.png` and
+`wheel_front_right.png` — two crops, not a mirror, because each tyre carries
+its yellow band on the outer edge — and leaves the rear pair painted in
+`f1_chassis.png`.

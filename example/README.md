@@ -9,6 +9,7 @@ Demo app for the `flutter_sprite_stack` package.
 | Turntable (`lib/main.dart`) | One prop at a time, drag to rotate, sliders for yaw / pitch / scale / spacing, mobile layout with a scrollable control panel. |
 | Helicopter (`lib/helicopter_screen.dart`) | Animated military helicopter: rotor frame atlas, RPM slider, hover, phone-first layout that auto-fits the prop. |
 | F1 game (`lib/f1_game/`) | Bonfire-based race using stacked props. |
+| Group screen (`lib/group_screen.dart`) | `SpriteStackGroup`: the F1 chassis with two steerable front-wheel children merged into one strip. |
 
 ## Sprites
 
@@ -19,6 +20,12 @@ voxel volume and writes `slices.png` (the strip the app loads), plus
 | Folder | Model | Slices | Slice size |
 | --- | --- | --- | --- |
 | `car/` | Formula 1 car | 15 | 38×72 |
+
+`car/` also ships `f1_chassis.png` (the same strip with the front tyres cut
+out; the rear pair stays painted in) and `wheel_front_left.png` /
+`wheel_front_right.png`, built by `make_wheels.py` for the group demo. The
+left and right wheels are two separate crops, not a mirror: each tyre carries
+its yellow band on the outer edge.
 | `house/` | Cottage with porch and fence | 29 | 48×48 |
 | `tree/` | Leafy tree | 43 | 33×33 |
 | `spaceship/` | Star-Wars-style starfighter (X-Wing) | 21 | 45×65 |

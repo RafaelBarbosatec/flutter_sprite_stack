@@ -27,6 +27,11 @@ Consequences:
 - A shaded sprite with hundreds of colors costs hundreds of draw calls; a flat
   16-color palette costs 16. This is the single biggest lever.
 - Calling `render()` twice per frame doubles all of it. Render once.
+- A `SpriteStackGroup` merges its children into the same buffer: still one
+  allocation, one outline pass, one shadow and one set of colors, plus the
+  children's slice pixels. Five parts cost a little more than the parent, not
+  five renders. Splitting a prop into children also lets you leave whatever
+  never moves painted in the parent strip.
 
 ### Live render, slice path
 
