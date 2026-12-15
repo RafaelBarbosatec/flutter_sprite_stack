@@ -1,4 +1,6 @@
-## Unreleased
+## 0.9.0 — 2026-12-15
+
+No breaking changes: everything below is additive.
 
 ### Added
 
@@ -16,7 +18,9 @@
   `SpriteStackPart`. Example: **Stack group (children / wheels)** — the F1 car
   split into `f1_chassis.png` (front tyres cut out, rear pair kept) plus
   `wheel_front_left.png`/`wheel_front_right.png` by `sprites/car/make_wheels.py`,
-  with only those two front wheels steered.
+  with only those two front wheels steered. The demo centres the envelope of a
+  whole turn rather than the current yaw's bounds, so the car spins in place
+  instead of bobbing as its projected box breathes.
 - **`SpriteStackSceneCutout`.** Keeps the camera where it is and cuts through
   whatever covers the avatar: the window most isometric and open-world games
   use. It follows a subject (`subject`, or a fixed `center`), and each prop in

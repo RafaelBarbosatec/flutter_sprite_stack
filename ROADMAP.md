@@ -66,8 +66,12 @@ Polish that makes the environment read as a place (still no gameplay):
       scope; `yaw` is what reveals another side.
 - [x] visibility counters (`scene.stats`) and sub-pixel culling
       (`minimumProjectedPixels`); occlusion culling still needs a depth buffer.
-- [ ] scene composition: groups/named objects and an easy way to place a
-      "room", "island" or "street" as a reusable block.
+- [x] groups and sockets: `SpriteStackGroup` attaches named child stacks
+      (steering wheels, turrets, rotors) merged slice by slice into the parent's
+      z order, placed by `offset`/`elevation` or by a named
+      `SpriteStackSocket` the parent projects on screen.
+- [ ] scene composition: an easy way to place a "room", "island" or "street" as
+      a reusable block.
 - [x] `screenToGround`-style helper: `scene.groundPointAt(screen, size)`, the
       inverse of `projectPoint` on `z = 0`, plus `scene.objectAt` for picking.
 - [ ] camera helpers: pan the `target` and clamp zoom/distance.
