@@ -1,4 +1,4 @@
-# API reference (0.8.0)
+# API reference (0.9.0)
 
 Everything is exported from `package:flutter_sprite_stack/flutter_sprite_stack.dart`.
 
