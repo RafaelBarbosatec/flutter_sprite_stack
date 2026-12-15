@@ -30,10 +30,11 @@ description: SpriteStack, SpriteStackPainter, SpriteStackAnimation and SpriteSta
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation(stack, frameDuration:, loop:, pingPong:, ...)` | Plays the atlas frames |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads an atlas and plays it |
-| `SpriteStackGroup(stack, {children})` | A parent stack plus child stacks that move on their own |
+| `SpriteStackGroup(stack, {children, sockets})` | A parent stack plus child stacks that move on their own |
 | `group.render(...)` / `group.boundsFor(...)` | Draws / measures the group as one strip |
 | `group.children` / `group.child(name)` | Growable children list; the first child with that `name` |
-| `SpriteStackChild(name:, stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child part |
+| `SpriteStackChild(name:, stack:, socket:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child part |
+| `SpriteStackSocket(offset:, elevation:)` | A named attach point on a group's parent |
 | `renderComposite(canvas, position:, parts:)` / `SpriteStackPart(...)` | Engine behind the group: every slice of every part in one buffer |
 
 `pitch` is clamped to `0..π/2` and its squash to `0.08..1`, so the stack never
@@ -196,12 +197,15 @@ A parent stack plus child stacks that move on their own — see
 
 | Member | Meaning |
 | --- | --- |
-| `SpriteStackGroup(stack, {children})` | Parent stack + child list (a fresh growable list when omitted) |
+| `SpriteStackGroup(stack, {children, sockets})` | Parent stack + child list (a fresh growable list when omitted) |
 | `children` | Mutable list, read on every `render`; add or remove parts at runtime |
 | `child(name)` | First child with that `name`, or `null` |
 | `render(canvas, position:, yaw:, pitch:, scale:, spacing:, roll:, ...)` | Draws the parent and every visible child as one strip |
 | `boundsFor(...)` | Union of the parent and every visible child, plus the outline ring |
-| `SpriteStackChild(name:, stack:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child: pose is mutable, `elevation` is the parent slice it starts on |
+| `SpriteStackChild(name:, stack:, socket:, offset:, elevation:, yaw:, scale:, frame:, visible:)` | One child: pose is mutable, `elevation` is the parent slice it starts on, `socket` takes the place of `offset`/`elevation` |
+| `sockets` | `Map<String, SpriteStackSocket>`: named points on the parent |
+| `socket(name)` | The socket named `name`, or `null` |
+| `socketPosition(name, {yaw, pitch, scale, spacing, roll, rollPivot, anchor})` | Where a socket lands on screen through the `render` projection, relative to the `render` position |
 | `renderComposite(canvas, position:, parts:)` | The engine: every slice of every `SpriteStackPart` sorted by height into one buffer |
 | `SpriteStackPart(stack:, offset:, elevation:, yaw:, scale:, frame:)` | Immutable placement of one part inside a composite render |
 

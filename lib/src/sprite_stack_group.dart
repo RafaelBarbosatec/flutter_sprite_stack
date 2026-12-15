@@ -5,6 +5,7 @@ import 'slice_cut.dart';
 import 'sprite_stack.dart';
 import 'sprite_stack_bounds.dart';
 import 'sprite_stack_motion.dart';
+import 'sprite_stack_socket.dart';
 
 /// One stack drawn as part of a [SpriteStackGroup].
 ///
@@ -27,13 +28,19 @@ class SpriteStackChild {
   SpriteStackChild({
     this.name,
     required this.stack,
+    this.socket,
     this.offset = Offset.zero,
     this.elevation = 0,
     this.yaw = 0,
     this.scale = 1,
     this.frame = 0,
     this.visible = true,
-  }) : assert(scale > 0, 'scale must be greater than 0');
+  })  : assert(scale > 0, 'scale must be greater than 0'),
+        assert(
+          socket == null || (offset == Offset.zero && elevation == 0),
+          'A child attached to a socket takes its offset and elevation from '
+          'the socket; leave both at their defaults.',
+        );
 
   /// Optional label, so a part can be found again with
   /// [SpriteStackGroup.child] instead of by list index.
@@ -41,6 +48,22 @@ class SpriteStackChild {
 
   /// The stack drawn for this child: its own strip, slice grid and frames.
   final SpriteStack stack;
+
+  /// Name of a [SpriteStackSocket] on the group this child is attached to, or
+  /// `null` to place it with [offset] and [elevation] directly.
+  ///
+  /// With a socket the child ignores its own [offset] and [elevation] and sits
+  /// on the socket's point, so the numbers live in the group's `sockets` map
+  /// instead of being repeated at every attachment:
+  ///
+  /// ```dart
+  /// SpriteStackChild(name: 'wheelFL', stack: wheel, socket: 'wheelFL');
+  /// ```
+  ///
+  /// The socket has to exist in the group's `sockets` map when the group
+  /// draws; a name with no socket trips an assertion in debug builds and falls
+  /// back to the child's own [offset]/[elevation] in release.
+  final String? socket;
 
   /// Where the child's ground slice centre sits, in the parent's art pixels.
   ///
@@ -139,13 +162,29 @@ class SpriteStackChild {
 /// plain [SpriteStack].
 class SpriteStackGroup {
   /// Creates a group around [stack]. [children] defaults to a fresh, growable
-  /// list, so parts can be added after construction.
-  SpriteStackGroup(this.stack, {List<SpriteStackChild>? children})
-      : children = children ?? <SpriteStackChild>[];
+  /// list, so parts can be added after construction, and [sockets] to an empty
+  /// map.
+  SpriteStackGroup(
+    this.stack, {
+    List<SpriteStackChild>? children,
+    Map<String, SpriteStackSocket>? sockets,
+  })  : children = children ?? <SpriteStackChild>[],
+        sockets = sockets ?? const <String, SpriteStackSocket>{};
 
   /// The stack every child is attached to. Drawn with the parameters given to
   /// [render], exactly as if it had been rendered alone.
   final SpriteStack stack;
+
+  /// Named points on [stack] a child can attach to, or an effect can be placed
+  /// at. Keys are the socket names; read-only by convention, like [children].
+  final Map<String, SpriteStackSocket> sockets;
+
+  /// The socket named [name], or `null` when there is none.
+  ///
+  /// ```dart
+  /// car.socket('exhaust') // SpriteStackSocket(offset: ..., elevation: ...)
+  /// ```
+  SpriteStackSocket? socket(String name) => sockets[name];
 
   /// Parts drawn around [stack], bottom slice first in the shared z order.
   ///
@@ -233,15 +272,7 @@ class SpriteStackGroup {
 
     final parts = <SpriteStackPart>[
       for (final child in children)
-        if (child.visible)
-          SpriteStackPart(
-            stack: child.stack,
-            offset: child.offset,
-            elevation: child.elevation,
-            yaw: child.yaw,
-            scale: child.scale,
-            frame: child.frame,
-          ),
+        if (child.visible) _partFor(child),
     ];
 
     // Merged path: every slice of the group, sorted by height, into one
@@ -320,6 +351,24 @@ class SpriteStackGroup {
     if (pivot != null) canvas.restore();
   }
 
+  /// The part a child draws as: its own stack plus the pose, taken from the
+  /// socket it is attached to when it has one.
+  SpriteStackPart _partFor(SpriteStackChild child) {
+    final socket = child.socket == null ? null : sockets[child.socket!];
+    assert(
+      child.socket == null || socket != null,
+      'SpriteStackGroup has no socket named "${child.socket}"',
+    );
+    return SpriteStackPart(
+      stack: child.stack,
+      offset: socket?.offset ?? child.offset,
+      elevation: socket?.elevation ?? child.elevation,
+      yaw: child.yaw,
+      scale: child.scale,
+      frame: child.frame,
+    );
+  }
+
   /// The `position` to hand [SpriteStack.render] for [part]: the bottom-centre
   /// of the part's ground slice, placed by the parent's projection.
   Offset _partPosition(
@@ -396,14 +445,7 @@ class SpriteStackGroup {
     );
     for (final child in children) {
       if (!child.visible) continue;
-      final part = SpriteStackPart(
-        stack: child.stack,
-        offset: child.offset,
-        elevation: child.elevation,
-        yaw: child.yaw,
-        scale: child.scale,
-        frame: child.frame,
-      );
+      final part = _partFor(child);
       box = box.expandToInclude(
         child.stack
             .boundsFor(
@@ -466,5 +508,75 @@ class SpriteStackGroup {
       size: Size(maxX - minX, maxY - minY),
       ground: Offset(pivotY * s - minX, pivotY * (1 - c) - minY),
     );
+  }
+
+  /// Where the socket named [name] lands on screen, relative to the
+  /// `position` passed to [render].
+  ///
+  /// Measured through the same projection [render] uses — `yaw`, `pitch`,
+  /// `scale`, `spacing`, `anchor` and `roll` — so adding the result to the
+  /// render position puts an effect on the exact pixel of the part it belongs
+  /// to: a puff of exhaust, a muzzle flash, a dust ring under a wheel, a damage
+  /// number over the turret.
+  ///
+  /// ```dart
+  /// group.render(canvas, position: ground, yaw: heading, scale: 4);
+  /// final smoke = ground +
+  ///     group.socketPosition('exhaust', yaw: heading, scale: 4);
+  /// ```
+  ///
+  /// A socket names a point on the parent, so the children of the group do not
+  /// move it. A name that is not in [sockets] trips an assertion in debug
+  /// builds and falls back to the parent's ground-slice centre in release.
+  Offset socketPosition(
+    String name, {
+    double yaw = 0,
+    double pitch = SpriteStack.defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    double roll = 0,
+    double rollPivot = 0,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+  }) {
+    final socket = sockets[name];
+    assert(socket != null, 'SpriteStackGroup has no socket named "$name"');
+    final point = socket ?? const SpriteStackSocket();
+    final squash = SpriteStack.squashFor(pitch);
+    final ca = math.cos(yaw);
+    final sa = math.sin(yaw);
+    final dx = (point.offset.dx * ca - point.offset.dy * sa) * scale;
+    final dy = ((point.offset.dx * sa + point.offset.dy * ca) * squash -
+            point.elevation * spacing) *
+        scale;
+
+    // `render` draws from the bottom-centre of the parent's ground slice,
+    // while `position` names the anchor point: mirror that shift, then the
+    // socket offset on the (squashed) ground plane.
+    final drawShift = anchor == SpriteStackAnchor.bottomCentre
+        ? Offset.zero
+        : stack.anchorOffset(
+            anchor: anchor,
+            yaw: yaw,
+            pitch: pitch,
+            scale: scale,
+          );
+    var screen = drawShift +
+        Offset(
+          dx,
+          dy - stack.sliceHeight * squash * scale / 2,
+        );
+
+    if (roll != 0) {
+      final pivot = Offset(
+        drawShift.dx,
+        drawShift.dy -
+            stack.heightFor(pitch: pitch, spacing: spacing) * scale * rollPivot,
+      );
+      final rel = screen - pivot;
+      final c = math.cos(roll);
+      final s = math.sin(roll);
+      screen = pivot + Offset(rel.dx * c - rel.dy * s, rel.dx * s + rel.dy * c);
+    }
+    return screen;
   }
 }

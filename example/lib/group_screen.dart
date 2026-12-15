@@ -30,8 +30,14 @@ class _GroupScreenState extends State<GroupScreen>
   // ground slice to the centre of the tyre that was cut out of it. The nose
   // points down the strip, so the front tyres sit 18.5 px in front of the
   // centre (the 8x13 pair); the 9x14 rear pair is still part of the chassis.
-  static const _frontLeft = Offset(-12, 18.5);
-  static const _frontRight = Offset(12, 18.5);
+  /// Attach points on the chassis, in its art pixels: the same numbers the
+  /// two tyres were cut from, plus one high up for an effect. The children
+  /// refer to them by name instead of repeating the offsets.
+  static const _sockets = <String, SpriteStackSocket>{
+    'wheelFL': SpriteStackSocket(offset: Offset(-12, 18.5)),
+    'wheelFR': SpriteStackSocket(offset: Offset(12, 18.5)),
+    'rearWing': SpriteStackSocket(offset: Offset(0, -21), elevation: 9),
+  };
 
   late final Ticker _ticker;
 
@@ -50,6 +56,7 @@ class _GroupScreenState extends State<GroupScreen>
   bool _showWheels = true;
   bool _outline = true;
   bool _shadow = true;
+  bool _showSockets = false;
   bool _autoSteer = true;
   double _steer = 0;
   double _time = 0;
@@ -90,19 +97,23 @@ class _GroupScreenState extends State<GroupScreen>
       _wheelFL = SpriteStackChild(
         name: 'wheelFL',
         stack: wheelLeft,
-        offset: _frontLeft,
+        socket: 'wheelFL',
       );
       _wheelFR = SpriteStackChild(
         name: 'wheelFR',
         stack: wheelRight,
-        offset: _frontRight,
+        socket: 'wheelFR',
       );
 
       setState(() {
         _chassis = chassis;
         _wheelLeft = wheelLeft;
         _wheelRight = wheelRight;
-        _group = SpriteStackGroup(chassis, children: [_wheelFL, _wheelFR]);
+        _group = SpriteStackGroup(
+          chassis,
+          sockets: _sockets,
+          children: [_wheelFL, _wheelFR],
+        );
       });
     } catch (error) {
       if (mounted) setState(() => _error = error);
@@ -275,6 +286,7 @@ class _GroupScreenState extends State<GroupScreen>
                   shadow: _shadow,
                   steer: _steer,
                   showWheels: _showWheels,
+                  showSockets: _showSockets,
                 ),
               ),
             ),
@@ -364,6 +376,11 @@ class _GroupScreenState extends State<GroupScreen>
                   label: 'Shadow',
                   value: _shadow,
                   onChanged: (value) => setState(() => _shadow = value),
+                ),
+                _toggle(
+                  label: 'Sockets',
+                  value: _showSockets,
+                  onChanged: (value) => setState(() => _showSockets = value),
                 ),
               ],
             ),
@@ -460,6 +477,7 @@ class _GroupPainter extends CustomPainter {
     required this.shadow,
     required this.steer,
     required this.showWheels,
+    required this.showSockets,
   });
 
   final SpriteStackGroup group;
@@ -475,6 +493,7 @@ class _GroupPainter extends CustomPainter {
   /// notice that a wheel turned while the group itself did not.
   final double steer;
   final bool showWheels;
+  final bool showSockets;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -487,6 +506,21 @@ class _GroupPainter extends CustomPainter {
       outline: outline,
       shadow: shadow,
     );
+    if (!showSockets) return;
+    // Every socket projected through the same camera the group just drew
+    // with: the dots land on the wheels and the rear wing, which is what a
+    // game would use to hang smoke, flashes or damage numbers on the car.
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = const Color(0xFFFFFFFF);
+    final dot = Paint()..color = const Color(0xE6FF2D6F);
+    for (final name in group.sockets.keys) {
+      final point = position +
+          group.socketPosition(name, yaw: yaw, pitch: pitch, scale: scale);
+      canvas.drawCircle(point, 5, dot);
+      canvas.drawCircle(point, 5, ring);
+    }
   }
 
   @override
@@ -499,7 +533,8 @@ class _GroupPainter extends CustomPainter {
       oldDelegate.outline != outline ||
       oldDelegate.shadow != shadow ||
       oldDelegate.steer != steer ||
-      oldDelegate.showWheels != showWheels;
+      oldDelegate.showWheels != showWheels ||
+      oldDelegate.showSockets != showSockets;
 }
 
 class _Badge extends StatelessWidget {

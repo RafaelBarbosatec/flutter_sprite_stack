@@ -354,6 +354,178 @@ void main() {
       expect(_argbAt(pixels, 40, 20, 18), 0xFFFF0000);
     });
   });
+
+  group('SpriteStackGroup sockets', () {
+    test('a socket places a child where the same offset would', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
+      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+
+      final byOffset = SpriteStackGroup(parent, children: [
+        SpriteStackChild(stack: child, offset: const Offset(3, 2)),
+      ]);
+      final bySocket = SpriteStackGroup(
+        parent,
+        sockets: const {'wheel': SpriteStackSocket(offset: Offset(3, 2))},
+        children: [
+          SpriteStackChild(name: 'wheel', stack: child, socket: 'wheel'),
+        ],
+      );
+
+      final expected = await _renderGroup(
+        byOffset,
+        position: const ui.Offset(20, 20),
+        pitch: math.pi / 2,
+      );
+      final actual = await _renderGroup(
+        bySocket,
+        position: const ui.Offset(20, 20),
+        pitch: math.pi / 2,
+      );
+
+      expect(actual, expected);
+      expect(bySocket.socket('wheel')!.offset, const Offset(3, 2));
+      expect(bySocket.socket('missing'), isNull);
+      expect(bySocket.child('wheel')!.socket, 'wheel');
+    });
+
+    test('a socket elevation lifts the child by the group spacing', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
+      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+      final group = SpriteStackGroup(
+        parent,
+        sockets: const {'top': SpriteStackSocket(elevation: 2)},
+        children: [SpriteStackChild(stack: child, socket: 'top')],
+      );
+
+      final pixels = await _renderGroup(
+        group,
+        position: const ui.Offset(20, 20),
+        pitch: math.pi / 2,
+        spacing: 2,
+      );
+
+      final ink = _inkRect(pixels, 40, 40)!;
+      // 2 slices of spacing 2 is 4 px above the parent ground slice.
+      expect(ink.center.dx, closeTo(20, 0.6));
+      expect(ink.center.dy, closeTo(14, 0.6));
+    });
+
+    test('a socket widens the bounds like the same offset', () async {
+      final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
+      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+
+      final byOffset = SpriteStackGroup(parent, children: [
+        SpriteStackChild(stack: child, offset: const Offset(3, 2)),
+      ]);
+      final bySocket = SpriteStackGroup(
+        parent,
+        sockets: const {'wheel': SpriteStackSocket(offset: Offset(3, 2))},
+        children: [SpriteStackChild(stack: child, socket: 'wheel')],
+      );
+
+      final expected = byOffset.boundsFor(
+        pitch: math.pi / 2,
+        outline: false,
+        shadow: false,
+      );
+      final actual = bySocket.boundsFor(
+        pitch: math.pi / 2,
+        outline: false,
+        shadow: false,
+      );
+
+      expect(actual.size.width, closeTo(expected.size.width, 0.01));
+      expect(actual.size.height, closeTo(expected.size.height, 0.01));
+      expect(actual.ground.dx, closeTo(expected.ground.dx, 0.01));
+      expect(actual.ground.dy, closeTo(expected.ground.dy, 0.01));
+    });
+
+    test('socketPosition follows the projection render uses', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
+      final group = SpriteStackGroup(
+        parent,
+        sockets: const {
+          'wheel': SpriteStackSocket(offset: Offset(3, 2)),
+          'exhaust': SpriteStackSocket(offset: Offset(0, -2), elevation: 3),
+        },
+      );
+
+      // Relative to the render position: the ground slice centre is half a
+      // slice above the anchor (y = -2 for a 4x4 slice), so the +2 offset to
+      // the socket lands on the anchor's own line.
+      expect(
+        group.socketPosition('wheel', pitch: math.pi / 2),
+        const Offset(3, 0),
+      );
+      // Offset -2, elevation 3 * spacing 2 = -6, and the half-slice lift -2.
+      expect(
+        group.socketPosition('exhaust', pitch: math.pi / 2, spacing: 2),
+        const Offset(0, -10),
+      );
+      // Yaw turns the ground offset around the slice centre.
+      final turned =
+          group.socketPosition('wheel', pitch: math.pi / 2, yaw: math.pi / 2);
+      expect(turned.dx, closeTo(-2, 0.0001));
+      expect(turned.dy, closeTo(1, 0.0001));
+      // Scale grows the distance from the anchor, including the half-slice
+      // and the offset (3*2, (2 - 2)*2).
+      expect(
+        group.socketPosition('wheel', pitch: math.pi / 2, scale: 2),
+        const Offset(6, 0),
+      );
+    });
+
+    test('a rolled socket follows the roll pivot', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
+      final group = SpriteStackGroup(
+        parent,
+        sockets: const {'wheel': SpriteStackSocket(offset: Offset(3, 2))},
+      );
+
+      final rolled = group.socketPosition(
+        'wheel',
+        pitch: math.pi / 2,
+        roll: math.pi / 2,
+      );
+      expect(rolled.dx, closeTo(0, 0.0001));
+      expect(rolled.dy, closeTo(3, 0.0001));
+    });
+
+    test('a socket that is not in the map is a programming error', () async {
+      final parent = await _stack(colors: [0x00000000], width: 4, height: 4);
+      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+      final group = SpriteStackGroup(
+        parent,
+        children: [SpriteStackChild(stack: child, socket: 'nope')],
+      );
+
+      expect(
+        () => group.socketPosition('nope', pitch: math.pi / 2),
+        throwsAssertionError,
+      );
+      expect(
+        () => group.render(
+          ui.Canvas(ui.PictureRecorder()),
+          position: ui.Offset.zero,
+          pitch: math.pi / 2,
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    test('a child cannot carry both a socket and its own offset', () async {
+      final child = await _stack(colors: [0xFFFF0000], width: 2, height: 2);
+
+      expect(
+        () => SpriteStackChild(
+          stack: child,
+          socket: 'wheel',
+          offset: const Offset(1, 1),
+        ),
+        throwsAssertionError,
+      );
+    });
+  });
 }
 
 /// A strip of [colors.length] solid slices, one colour per slice.

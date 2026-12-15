@@ -47,6 +47,7 @@ is cheaper painted into the parent strip.
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `stack` | required | the child's own strip: its slice size, frames and pixels |
+| `socket` | `null` | name of a group socket to attach to; takes the place of `offset` and `elevation` |
 | `offset` | `Offset.zero` | ground slice centre, in the parent's art pixels (`+x` right, `+y` towards the camera at yaw `0`) |
 | `elevation` | `0` | the parent slice the child **starts on**: `0` is the parent's ground slice, `6` starts six slices up (a turret on a roof) |
 | `yaw` | `0` | local rotation around the vertical axis, added to the parent's |
@@ -82,6 +83,38 @@ car.children.clear();
 ```
 
 `group.child(name)` returns the first child with that name, or `null`.
+
+## Sockets (named attach points)
+
+A `SpriteStackSocket` names a point on the parent, in the same units a child's
+`offset` and `elevation` use. A child can be attached to a socket instead of
+carrying the numbers, and the group can project the socket for you:
+
+```dart
+final car = SpriteStackGroup(
+  chassis,
+  sockets: const {
+    'wheelFL': SpriteStackSocket(offset: Offset(-12, 18.5)),
+    'wheelFR': SpriteStackSocket(offset: Offset(12, 18.5)),
+    'exhaust': SpriteStackSocket(offset: Offset(2, -21), elevation: 3),
+  },
+  children: [
+    SpriteStackChild(name: 'wheelFL', stack: wheelL, socket: 'wheelFL'),
+    SpriteStackChild(name: 'wheelFR', stack: wheelR, socket: 'wheelFR'),
+  ],
+);
+
+// Where does the exhaust land, with the camera the frame is about to draw?
+final smokeAt = ground + car.socketPosition('exhaust', yaw: heading, scale: 4);
+// ... hang smoke, a muzzle flash, a dust ring or a damage number there.
+```
+
+`socketPosition` runs the same projection as `render` — `yaw`, `pitch`,
+`scale`, `spacing`, `anchor`, `roll` — and returns screen pixels relative to
+the `position` you pass to `render`. A child with a `socket` ignores its own
+`offset` and `elevation`; a name that is not in `sockets` trips an assertion in
+debug builds (and falls back to the child's own `offset` in release).
+`group.socket(name)` reads a socket back, or returns `null`.
 
 ## How it draws: one strip, not a stack of layers
 
@@ -123,7 +156,10 @@ grown by one art pixel when `outline` is on. Pass it the same parameters as
 
 The **Stack group (children / wheels)** demo in the example app
 (`example/lib/group_screen.dart`) draws the F1 chassis as the parent of two
-front-wheel children and steers them with a slider or an automatic sweep. The
+front-wheel children attached by socket and steers them with a slider or an
+automatic sweep; the **Sockets** toggle draws every socket at the position
+`socketPosition` projects, so you can see the markers sit on the tyres and the
+rear wing as the car turns. The
 assets come from `example/sprites/car/make_wheels.py`, which cuts the front
 tyres out of `slices.png` into `wheel_front_left.png` and
 `wheel_front_right.png` — two crops, not a mirror, because each tyre carries
