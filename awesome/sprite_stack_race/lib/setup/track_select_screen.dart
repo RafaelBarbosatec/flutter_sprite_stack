@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
 import '../garage/car_spec.dart';
-import '../race/track/interlagos.dart';
+import '../race/track/tracks.dart';
 import '../race/track/track.dart';
 import '../race/track/track_layout.dart';
 import '../widgets/circuit_painter.dart';

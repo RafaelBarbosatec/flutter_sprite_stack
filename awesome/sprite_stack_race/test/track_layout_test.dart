@@ -2,8 +2,11 @@ import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/race/track/interlagos.dart';
+import 'package:sprite_stack_race/race/track/spa.dart';
 import 'package:sprite_stack_race/race/track/track.dart';
 import 'package:sprite_stack_race/race/track/track_layout.dart';
+import 'package:sprite_stack_race/race/track/tracks.dart';
+import 'package:sprite_stack_race/race/track/upcoming_corner.dart';
 
 /// A plain rectangle: easy to reason about, and nothing like Interlagos.
 const TrackLayout _square = TrackLayout(
@@ -151,6 +154,60 @@ void main() {
       // than the official 4,309 m.
       expect(track.lengthInMetres / 1000, closeTo(4.411, 0.05));
       expect(track.cornerCount, inInclusiveRange(8, 22));
+    });
+
+    test('Spa runs clockwise, as the real circuit does', () {
+      final track = Track(layout: spa);
+      final points = track.centreline;
+
+      // Shoelace with +y down: positive is clockwise on screen. Spa is raced
+      // clockwise, so the route must come out positive — the mirror image of
+      // the Interlagos test above.
+      var twiceArea = 0.0;
+      for (var i = 0; i < points.length; i++) {
+        final a = points[i];
+        final b = points[(i + 1) % points.length];
+        twiceArea += a.x * b.y - b.x * a.y;
+      }
+
+      expect(twiceArea, greaterThan(0));
+
+      // And the lap really is driven that way: at its highest point the car
+      // heads to the right, which is clockwise-looking on screen.
+      var top = 0;
+      for (var i = 1; i < points.length; i++) {
+        if (points[i].y < points[top].y) top = i;
+      }
+      final next = points[(top + 10) % points.length];
+      expect(next.x - points[top].x, greaterThan(0));
+    });
+
+    test('Spa measures its own route', () {
+      final track = Track(layout: spa);
+
+      // Traced from the 7,004 m lap: the game drives the traced centreline,
+      // not a catalogue number.
+      expect(track.lengthInMetres / 1000, closeTo(7.005, 0.06));
+      expect(track.cornerCount, inInclusiveRange(10, 22));
+    });
+
+    test('Spa starts on the straight, with La Source as the first corner', () {
+      final track = Track(layout: spa);
+
+      // The line sits a third of the way down the start/finish straight, as
+      // the chequered flag does on the official map, so La Source is ~345 m
+      // ahead rather than right on top of the grid.
+      final corner = track.nextCorner(track.startS, lookaheadMetres: 450);
+      expect(corner, isNotNull);
+      expect(corner!.distanceMetres, closeTo(345, 20));
+      expect(corner.tightness, CornerTightness.tight);
+
+      // ...and the last grid slot, 26 m behind the line, still has 100 m of
+      // straight ahead of it: the three cars line up on asphalt.
+      expect(
+        track.nextCorner(track.startS - 26, lookaheadMetres: 100),
+        isNull,
+      );
     });
   });
 }

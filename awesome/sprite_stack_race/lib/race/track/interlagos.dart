@@ -92,9 +92,3 @@ const TrackLayout interlagos = TrackLayout(
     (8.6, 478.6),
   ],
 );
-
-/// Every circuit the game ships with.
-///
-/// A second track is a new file next to this one plus a line here; the home
-/// card, the race screen and the HUD read everything they need from the layout.
-const List<TrackLayout> kTracks = [interlagos];

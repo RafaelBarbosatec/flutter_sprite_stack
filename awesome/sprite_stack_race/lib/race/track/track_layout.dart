@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 ///
 /// A track is **data**, not code: a closed route traced in metres plus the
 /// handful of numbers the geometry needs. Adding a circuit is one file with one
-/// `const TrackLayout` and one entry in [kTracks] — nothing in `Track`,
+/// `const TrackLayout` and one entry in `kTracks` — nothing in `Track`,
 /// `TrackGround`, `TrackTileset`, the bots or the race screen knows the name
 /// "Interlagos".
 ///

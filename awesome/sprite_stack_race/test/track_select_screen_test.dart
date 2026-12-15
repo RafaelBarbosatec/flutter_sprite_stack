@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/app_theme.dart';
 import 'package:sprite_stack_race/garage/car_spec.dart';
-import 'package:sprite_stack_race/race/track/interlagos.dart';
+import 'package:sprite_stack_race/race/track/tracks.dart';
 import 'package:sprite_stack_race/setup/race_setup.dart';
 import 'package:sprite_stack_race/setup/track_select_screen.dart';
 import 'package:sprite_stack_race/widgets/circuit_painter.dart';
@@ -30,6 +30,10 @@ void main() {
     for (final laps in const ['2', '3', '5']) {
       expect(find.text(laps), findsOneWidget);
     }
+    // Both shipped circuits are cards in the carousel.
+    expect(kTracks.length, 2);
+    expect(find.text('INTERLAGOS'), findsOneWidget);
+    expect(find.text('SPA-FRANCORCHAMPS'), findsOneWidget);
   });
 
   testWidgets('the track picker fits a portrait phone without overflow',
@@ -117,9 +121,12 @@ void main() {
     final outline = find.byWidgetPredicate(
       (widget) => widget is CustomPaint && widget.painter is CircuitPainter,
     );
-    expect(outline, findsOneWidget);
-    final size = tester.getSize(outline);
-    expect(size.width, greaterThan(120));
-    expect(size.height, greaterThan(120));
+    // One painter per circuit card: both shipped tracks are in the carousel.
+    expect(outline, findsNWidgets(kTracks.length));
+    for (var i = 0; i < kTracks.length; i++) {
+      final size = tester.getSize(outline.at(i));
+      expect(size.width, greaterThan(120));
+      expect(size.height, greaterThan(120));
+    }
   });
 }

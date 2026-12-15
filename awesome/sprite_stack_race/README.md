@@ -38,7 +38,9 @@ place that knows cars have wheels; `garage/` owns what a car *is*.
 | `lib/race/car/bot_controller.dart` | Stanley opponent with a braking-limited speed profile |
 | `lib/race/car/car_collision.dart` | Car-to-car contact: separates and trades momentum |
 | `lib/race/track/track_layout.dart` | `TrackLayout` + `TrackPalette`: a circuit as data |
-| `lib/race/track/interlagos.dart` | The Interlagos route and `kTracks` |
+| `lib/race/track/interlagos.dart` | The Interlagos route |
+| `lib/race/track/spa.dart` | The Spa-Francorchamps route |
+| `lib/race/track/tracks.dart` | `kTracks`: the circuits the game ships with, in carousel order |
 | `lib/race/track/upcoming_corner.dart` | The next corner: direction, tightness and distance |
 | `lib/race/track/track.dart` | Centreline, barriers, kerbs and lap progress for a layout |
 | `lib/race/track/track_ground.dart` | The circuit painted once into a `Picture` |
@@ -70,10 +72,11 @@ const TrackLayout myTrack = TrackLayout(
 );
 ```
 
-then add it to `kTracks` in `interlagos.dart`. The home card (outline and the
-length/corners stats are computed from the route), the race screen, the ground
-painter, the grass, the barriers, the run-off, the bots and the HUD all read the
-layout — there is nothing else to wire.
+then add it to `kTracks` in `tracks.dart`. The track picker card (outline and
+the length/corners stats are computed from the route), the loading screen that
+traces it, the race screen, the ground painter, the grass, the barriers, the
+run-off, the bots and the HUD all read the layout — there is nothing else to
+wire.
 
 ## Cars
 
