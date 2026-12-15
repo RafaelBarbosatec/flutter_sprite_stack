@@ -31,9 +31,10 @@ void main() {
       expect(find.text(laps), findsOneWidget);
     }
     // Both shipped circuits are cards in the carousel.
-    expect(kTracks.length, 2);
+    expect(kTracks.length, 3);
     expect(find.text('INTERLAGOS'), findsOneWidget);
     expect(find.text('SPA-FRANCORCHAMPS'), findsOneWidget);
+    expect(find.text('SILVERSTONE'), findsOneWidget);
   });
 
   testWidgets('the track picker fits a portrait phone without overflow',

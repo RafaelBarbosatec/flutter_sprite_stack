@@ -2,6 +2,7 @@ import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/race/track/interlagos.dart';
+import 'package:sprite_stack_race/race/track/silverstone.dart';
 import 'package:sprite_stack_race/race/track/spa.dart';
 import 'package:sprite_stack_race/race/track/track.dart';
 import 'package:sprite_stack_race/race/track/track_layout.dart';
@@ -204,6 +205,56 @@ void main() {
 
       // ...and the last grid slot, 26 m behind the line, still has 100 m of
       // straight ahead of it: the three cars line up on asphalt.
+      expect(
+        track.nextCorner(track.startS - 26, lookaheadMetres: 100),
+        isNull,
+      );
+    });
+
+    test('Silverstone runs clockwise, as the real circuit does', () {
+      final track = Track(layout: silverstone);
+      final points = track.centreline;
+
+      // Shoelace with +y down: positive is clockwise on screen.
+      var twiceArea = 0.0;
+      for (var i = 0; i < points.length; i++) {
+        final a = points[i];
+        final b = points[(i + 1) % points.length];
+        twiceArea += a.x * b.y - b.x * a.y;
+      }
+
+      expect(twiceArea, greaterThan(0));
+
+      // At the top of the lap the car heads to the right — clockwise-looking.
+      var top = 0;
+      for (var i = 1; i < points.length; i++) {
+        if (points[i].y < points[top].y) top = i;
+      }
+      final next = points[(top + 10) % points.length];
+      expect(next.x - points[top].x, greaterThan(0));
+    });
+
+    test('Silverstone measures its own route', () {
+      final track = Track(layout: silverstone);
+
+      // Traced from the 5,891 m lap: the game drives the traced centreline,
+      // not a catalogue number.
+      expect(track.lengthInMetres / 1000, closeTo(5.891, 0.06));
+      expect(track.cornerCount, inInclusiveRange(12, 22));
+    });
+
+    test('Silverstone starts on the straight, with Abbey ahead', () {
+      final track = Track(layout: silverstone);
+
+      // The line is on the start/finish straight, right at the chequered flag
+      // of the map, so the first corner (Abbey) is ~360 m ahead.
+      final corner = track.nextCorner(track.startS, lookaheadMetres: 450);
+      expect(corner, isNotNull);
+      expect(corner!.distanceMetres, closeTo(361, 30));
+      expect(corner.tightness, CornerTightness.medium);
+
+      // The grid, 26 m behind the line, still has 100 m of straight: the
+      // three cars line up on asphalt.
       expect(
         track.nextCorner(track.startS - 26, lookaheadMetres: 100),
         isNull,
