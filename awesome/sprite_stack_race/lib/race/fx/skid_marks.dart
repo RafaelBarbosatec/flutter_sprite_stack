@@ -15,8 +15,9 @@ class SkidMarks extends GameComponent {
     size = track.mapSize;
   }
 
-  /// Roughly 20 s of continuous braking.
-  static const int _capacity = 2400;
+  /// Roughly 50 s of braking for a single car, or a third of that with every
+  /// car on the brakes at once — the grid shares one list.
+  static const int _capacity = 6000;
 
   final List<Vector2> _from = [];
   final List<Vector2> _to = [];

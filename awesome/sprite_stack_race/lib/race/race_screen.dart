@@ -259,6 +259,7 @@ class _RaceScreenState extends State<RaceScreen> {
         ),
         isPlayer: false,
         holdOnGrid: true,
+        skids: _skids,
         buckets: 24,
         onError: _onLoadError,
       )..entry.color =

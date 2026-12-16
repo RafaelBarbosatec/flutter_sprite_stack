@@ -10,6 +10,31 @@
   it dipped and came back — a visible jump on every livery change. The last
   measurement is now kept until the new one arrives.
 
+### Performance
+
+- **Software rasterizer rewrite.** Pixels are packed into a reusable
+  `Uint32List` (`0xAARRGGBB`) instead of four bytes per pixel, the scratch
+  buffers for the buffer, outline and colour pass are reused across frames
+  instead of being allocated per render, and the buffer is drawn as merged
+  colour runs via a single `Vertices.raw` instead of one `drawPoints` call per
+  colour. Trig is computed once per part instead of per slice and per mask
+  sweep. Measured on CI (median, same runner pool): a single prop 0.51 → 0.50
+  ms, `scene_paint_13_props_400_cells` 2.36 → 1.92 ms, 60 tiny props 18.27 →
+  16.43 ms.
+- **Ground cells and ground mesh batching.** Ground cells and the perspective
+  ground now fill reusable typed buffers and go out as one `drawVertices` mesh
+  per batch instead of a `drawPath` per cell, the cell grid is projected once
+  per row instead of once per corner, the `ImageShader` is rebuilt only when its
+  image, tiling or filter quality changes (and disposed when the ground goes
+  away or the mode changes), and `_rasterCompositeMask` caches its trig.
+  Measured on CI (median, same runner pool): 1,406 cells 0.38 → 0.08 ms, 5,625
+  cells 1.34 → 0.20 ms, 22,500 cells 5.71 → 0.65 ms, 90,000 cells 21.97 →
+  2.23 ms (about 10x).
+- Benchmarks for `composite_group_render` and `ground_perspective_mesh` were
+  added to `test/performance_test.dart`. Note: CI medians drift by ~40% between
+  runner pools, so the numbers above were taken against a re-run of the same
+  commit on the same pool.
+
 ## 0.9.0 — 2026-12-15
 
 No breaking changes: everything below is additive.

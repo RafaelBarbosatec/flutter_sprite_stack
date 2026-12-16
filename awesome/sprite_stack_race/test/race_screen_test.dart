@@ -1,7 +1,10 @@
+import 'package:bonfire/bonfire.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:sprite_stack_race/race/car/f1_car.dart';
 import 'package:sprite_stack_race/race/difficulty.dart';
+import 'package:sprite_stack_race/race/fx/skid_marks.dart';
 import 'package:sprite_stack_race/race/race_loading.dart';
 import 'package:sprite_stack_race/race/race_screen.dart';
 
@@ -66,5 +69,21 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 3000));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opponents share the skid marks layer', (tester) async {
+    await _pumpRace(tester, const RaceScreen());
+
+    final bonfire = tester.widget<BonfireWidget>(find.byType(BonfireWidget));
+    final components = bonfire.components!;
+    final skids = components.whereType<SkidMarks>().single;
+    final bots = components.whereType<F1Car>().toList();
+
+    // The player is passed as `player:`; the bots come in `components:`.
+    expect(bots, hasLength(2));
+    for (final bot in bots) {
+      expect(bot.skids, same(skids),
+          reason: 'a bot that brakes must leave marks like the player');
+    }
   });
 }
