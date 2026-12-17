@@ -1,5 +1,3 @@
-import 'dart:ui' show Rect;
-
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
