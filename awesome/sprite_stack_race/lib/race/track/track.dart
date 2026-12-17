@@ -869,7 +869,8 @@ class Track {
         final start = from < 0 ? 0 : from;
         for (var i = start; i < stack.length - 4; i++) {
           if (_segmentsCross(stack[i], stack[i + 1], b, c)) {
-            stack.removeRange(i + 2, stack.length - 1);
+            // Keep up to i, drop the loop, and let the newest point close it.
+            stack.removeRange(i + 1, stack.length - 1);
             changed = true;
             break;
           }
