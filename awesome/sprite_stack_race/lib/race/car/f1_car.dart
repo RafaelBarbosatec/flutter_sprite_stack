@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show Offset;
 
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter/services.dart';
@@ -45,7 +46,7 @@ class F1Car extends Player with WithCollision implements BumpableBody {
       name: spec.name,
       isPlayer: isPlayer,
       lapLength: track.length,
-    );
+    )..position = Offset(center.x, center.y);
     race.addEntry(entry);
   }
 
@@ -372,7 +373,20 @@ class F1Car extends Player with WithCollision implements BumpableBody {
       heading: _heading,
       speed: _speed,
       dt: dt,
+      traffic: controller is BotController ? _traffic() : const [],
     );
+  }
+
+  /// Other cars' positions, reused every frame so a bot can go around them.
+  final List<Vector2> _trafficScratch = <Vector2>[];
+
+  List<Vector2> _traffic() {
+    _trafficScratch.clear();
+    for (final other in race.entries) {
+      if (identical(other, entry)) continue;
+      _trafficScratch.add(Vector2(other.position.dx, other.position.dy));
+    }
+    return _trafficScratch;
   }
 
   /// Leaves two black strips behind the rear wheels while the brake is on.
@@ -420,6 +434,7 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     }
 
     final progress = track.progressAt(center);
+    entry.position = Offset(center.x, center.y);
     final lap = track.length;
     final previous = _progress;
     _progress = progress;

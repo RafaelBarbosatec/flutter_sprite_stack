@@ -441,4 +441,117 @@ void main() {
       expect(lap.worst, lessThan(Track.halfWidth + Track.kerbWidth + 14));
     });
   });
+
+  group('traffic', () {
+    /// Drives the car at a stopped car [gap] px ahead and reports how close it
+    /// got and whether it got past, using the same integration as [_driveLap].
+    ({double closest, bool passed}) approach(
+      BotController controller, {
+      required double fromLateral,
+      required double gap,
+      required double carLateral,
+    }) {
+      const dt = 1 / 60;
+      const spec = CarSpec.f1;
+      final s = straight.s;
+      final tangent = track.tangentAtS(s);
+      final right = Vector2(-tangent.y, tangent.x);
+
+      final obstacle = track.pointAt(s + gap) + right * carLateral;
+      var position = track.pointAt(s) + right * fromLateral;
+      var heading = _headingAt(track, s);
+      var speed = 260.0;
+      var closest = double.infinity;
+      var passed = false;
+
+      for (var frame = 0; frame < 60 * 6; frame++) {
+        controller.update(
+          position: position,
+          heading: heading,
+          speed: speed,
+          dt: dt,
+          traffic: [obstacle],
+        );
+
+        if (controller.throttle > 0) {
+          speed += spec.accelRate * controller.throttle * dt;
+        } else if (controller.throttle < 0) {
+          speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
+              controller.throttle *
+              dt;
+        } else {
+          speed -= speed * 0.45 * dt;
+        }
+        final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
+        final lock = 1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
+        heading += controller.steer * spec.turnRate * lock * grip * dt;
+        position += Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
+
+        closest = math.min(closest, (position - obstacle).length);
+        if ((position - obstacle).dot(tangent) > 200) {
+          passed = true;
+          break;
+        }
+      }
+      return (closest: closest, passed: passed);
+    }
+
+    test('goes around a stopped car instead of pushing it', () {
+      final lap = approach(
+        bot(lane: -14),
+        fromLateral: -14,
+        gap: 420,
+        carLateral: 0,
+      );
+
+      expect(lap.passed, isTrue, reason: 'the bot must find its way past');
+      // Two bodies are 36 px wide: anything less than that is contact.
+      expect(lap.closest, greaterThan(36));
+    });
+
+    test('lifts when a car appears right in front', () {
+      final controller = bot(lane: 0);
+      final s = straight.s;
+      final position = track.pointAt(s);
+
+      controller.update(
+        position: position,
+        heading: _headingAt(track, s),
+        speed: 300,
+        dt: 1 / 60,
+        traffic: [track.pointAt(s + 60)],
+      );
+
+      expect(controller.throttle, lessThan(0));
+      expect(controller.targetSpeed, lessThan(160));
+    });
+
+    test('does not dodge a car that is already alongside', () {
+      final s = straight.s;
+      final tangent = track.tangentAtS(s);
+      final right = Vector2(-tangent.y, tangent.x);
+      final position = track.pointAt(s) + right * -14;
+      final alongside = position + right * 44 + tangent * 20;
+
+      final withTraffic = bot(lane: -14);
+      withTraffic.update(
+        position: position,
+        heading: _headingAt(track, s),
+        speed: 300,
+        dt: 1 / 60,
+        traffic: [alongside],
+      );
+
+      final alone = bot(lane: -14);
+      alone.update(
+        position: position,
+        heading: _headingAt(track, s),
+        speed: 300,
+        dt: 1 / 60,
+      );
+
+      expect(withTraffic.targetSpeed, closeTo(alone.targetSpeed, 0.5));
+      expect(withTraffic.steer, closeTo(alone.steer, 0.01));
+    });
+  });
 }

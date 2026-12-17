@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:sprite_stack_race/race/hud/minimap.dart';
 import 'package:sprite_stack_race/race/hud/race_hud.dart';
 import 'package:sprite_stack_race/race/race_entry.dart';
 import 'package:sprite_stack_race/race/race_state.dart';
@@ -60,6 +61,26 @@ void main() {
     expect(find.text('RANKING'), findsOneWidget);
     expect(find.text('F1'), findsOneWidget);
     expect(find.text('White'), findsOneWidget);
+  });
+
+  testWidgets('the minimap sits in the top-right corner', (tester) async {
+    final race = _race();
+    race.playerEntry!.position = const Offset(120, 90);
+    await _pump(
+      tester,
+      RaceHud(race: race, track: track, showShortcutHint: false),
+    );
+
+    expect(find.byType(MiniMap), findsOneWidget);
+    final map = tester.getRect(find.byType(MiniMap));
+    final size = tester.getSize(find.byType(RaceHud));
+    expect(map.top, lessThan(size.height * 0.25));
+    expect(map.right, greaterThan(size.width * 0.75));
+
+    // The standings stay on screen, underneath the map.
+    final ranking = tester.getRect(find.text('RANKING'));
+    expect(ranking.top, greaterThan(map.bottom));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the dash carries speed and gear, not a full column',

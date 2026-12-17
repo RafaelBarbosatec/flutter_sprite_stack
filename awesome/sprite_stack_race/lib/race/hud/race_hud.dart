@@ -6,6 +6,7 @@ import '../race_entry.dart';
 import '../race_state.dart';
 import '../track/track.dart';
 import '../track/upcoming_corner.dart';
+import 'minimap.dart';
 import 'telemetry.dart';
 
 /// The in-race overlay, split across the edges of the screen instead of stacked
@@ -69,17 +70,26 @@ class RaceHud extends StatelessWidget {
             ),
           ),
         ),
-        if (race.entries.length > 1)
-          Align(
-            alignment: Alignment.topRight,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6, right: 8),
-                child: _Standings(race: race),
+        Align(
+          alignment: Alignment.topRight,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6, right: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  MiniMap(race: race, track: track),
+                  if (race.entries.length > 1) ...[
+                    const SizedBox(height: 6),
+                    _Standings(race: race),
+                  ],
+                ],
               ),
             ),
           ),
+        ),
         Align(
           alignment: Alignment.bottomCenter,
           child: SafeArea(

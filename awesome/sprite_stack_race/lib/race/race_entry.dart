@@ -1,4 +1,4 @@
-import 'package:flutter/painting.dart' show Color;
+import 'package:flutter/painting.dart' show Color, Offset;
 
 /// One car's place in the race.
 ///
@@ -25,6 +25,12 @@ class RaceEntry {
 
   /// Dot drawn next to the name on the timing board.
   Color color;
+
+  /// Where the car is on the map right now, in world pixels.
+  ///
+  /// Written by the car every frame; read by the minimap. Keeping it here
+  /// means the HUD can place the dot without reaching into the game world.
+  Offset position = Offset.zero;
 
   /// Completed laps.
   int laps = 0;
