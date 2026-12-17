@@ -31,6 +31,21 @@ void main() {
     expect(24 * CarSpec.blue.scale, closeTo(30, 0.5));
   });
 
+  test('the standstill snap never fights the throttle', () {
+    const dt = 1 / 60;
+    final spec = CarSpec.f1;
+
+    // One frame of full throttle from rest does not clear the 1 px/s dead
+    // zone, which is exactly why the snap has to check the pedal: gated on
+    // speed alone it zeroed every step and no car could leave the grid.
+    final oneFrame = spec.accelAt(0) * dt;
+    expect(oneFrame, lessThan(1));
+    expect(spec.shouldStop(oneFrame, 1), isFalse);
+    expect(spec.shouldStop(oneFrame, -1), isFalse);
+    expect(spec.shouldStop(oneFrame, 0), isTrue);
+    expect(spec.shouldStop(5, 0), isFalse);
+  });
+
   test('byId falls back to the F1 for an unknown id', () {
     expect(CarSpec.byId('nope').id, 'f1');
     expect(CarSpec.byId('white').id, 'white');

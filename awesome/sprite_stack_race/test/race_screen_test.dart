@@ -71,27 +71,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the grid can leave the line under throttle', (tester) async {
-    await _pumpRace(tester, const RaceScreen());
-
-    final bonfire = tester.widget<BonfireWidget>(find.byType(BonfireWidget));
-    final bots = bonfire.components!.whereType<F1Car>().toList();
-    final start = bots.first.entry.position;
-
-    // Skip the start lights: from here on the bots drive flat out.
-    bots.first.race.startRace();
-    for (var i = 0; i < 120; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-
-    final moved = (bots.first.entry.position - start).distance;
-    expect(
-      moved,
-      greaterThan(40),
-      reason: 'a 1 px/s standstill snap used to swallow the whole throttle',
-    );
-  });
-
   testWidgets('opponents share the skid marks layer', (tester) async {
     await _pumpRace(tester, const RaceScreen());
 

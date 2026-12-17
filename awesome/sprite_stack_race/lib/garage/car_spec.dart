@@ -97,6 +97,14 @@ class CarSpec {
   /// car stopped on the spot and the bots never had to plan a braking zone.
   double get brakeRate => 140 + 6 * cornering;
 
+  /// Whether the car should be snapped to a standstill this frame.
+  ///
+  /// Only when nobody is asking for drive. At this acceleration a single
+  /// 60 Hz frame adds less than 1 px/s, so a dead zone enforced regardless of
+  /// the pedal zeroed the speed on every step and the whole grid sat still.
+  bool shouldStop(double speed, double throttle) =>
+      speed.abs() < 1 && throttle == 0;
+
   double get maxSpeed => 300 + 18 * topSpeed;
   double get maxGrassSpeed => maxSpeed * 0.31;
   double get maxReverse => maxSpeed * 0.25;

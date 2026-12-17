@@ -335,12 +335,8 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     final lock = 1 - CarSpec.speedLockLoss * (_speed.abs() / spec.maxSpeed);
     _heading += steer * spec.turnRate * lock * grip * dt;
 
-    // Stop the car only when nobody is asking for drive: snapping a creeping
-    // car to a standstill is what keeps it parked, but the same snap must not
-    // eat the throttle. At the calibrated acceleration a single frame only
-    // adds ~0.8 px/s, so a 1 px/s dead zone zeroed every step and the whole
-    // grid sat still.
-    if (_speed.abs() < 1 && throttle == 0) {
+    // Stop the car only when nobody is asking for drive — see [CarSpec.shouldStop].
+    if (spec.shouldStop(_speed, throttle)) {
       _speed = 0;
       stop();
     } else {
