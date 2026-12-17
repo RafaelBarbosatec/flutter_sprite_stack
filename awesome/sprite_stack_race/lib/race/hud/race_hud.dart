@@ -487,8 +487,8 @@ class _Dash extends StatelessWidget {
                 color: Colors.white.withValues(alpha: 0.14),
               ),
               SizedBox(
-                width: compact ? 44 : 66,
-                height: 10,
+                width: compact ? 52 : 72,
+                height: 12,
                 child: RepaintBoundary(
                   child: CustomPaint(painter: _RevPainter(rpm: telemetry.rpm)),
                 ),
@@ -516,10 +516,11 @@ class _Dash extends StatelessWidget {
   }
 }
 
-/// The rev counter: a horizontal bar, green at idle and red at the redline.
+/// The rev counter: a strip of little blocks, like the LED bar of an old
+/// dash, green at idle and red at the redline.
 ///
-/// It is a bar, not a history: the right edge of the fill is the engine speed
-/// the driver reads to decide when to change gear. [rpm] is a fraction of the
+/// It is not a history: the blocks that are lit are the engine speed the
+/// driver reads to decide when to change gear. [rpm] is a fraction of the
 /// redline, `0..1`; the HUD is rebuilt at 10 Hz, so `shouldRepaint` can simply
 /// return true.
 class _RevPainter extends CustomPainter {
@@ -527,12 +528,16 @@ class _RevPainter extends CustomPainter {
 
   final double rpm;
 
+  /// Blocks in the strip. Twelve reads as a segmented display at 72 px wide
+  /// and is still countable in the compact 52 px one.
+  static const int _blocks = 12;
+
+  /// Gap between blocks, in logical pixels.
+  static const double _gap = 2;
+
   static const Color _low = Color(0xFF3ED66B);
   static const Color _mid = Color(0xFFE8D93C);
   static const Color _high = Color(0xFFFF3B30);
-
-  static const List<Color> _scale = [_low, _mid, _high];
-  static const List<double> _stops = [0.0, 0.55, 1.0];
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -540,48 +545,31 @@ class _RevPainter extends CustomPainter {
     final h = size.height;
     if (w <= 0 || h <= 0) return;
 
-    final bar = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(h / 2),
-    );
-    final rect = Offset.zero & size;
+    final blockWidth = (w - _gap * (_blocks - 1)) / _blocks;
+    if (blockWidth <= 0) return;
 
-    // The scale, dimmed: the whole green-to-red band stays visible.
-    canvas.drawRRect(
-      bar,
-      Paint()
-        ..shader = LinearGradient(
-          colors: [
-            for (final color in _scale) color.withValues(alpha: 0.22),
-          ],
-          stops: _stops,
-        ).createShader(rect),
-    );
+    // Rounded, so fractions of the strip land on a block boundary instead of
+    // flickering between two.
+    final lit = (rpm.clamp(0.0, 1.0) * _blocks).round();
 
-    // The revs so far, same band at full strength.
-    final fill = (rpm.clamp(0.0, 1.0)) * w;
-    if (fill > 0) {
-      canvas.save();
-      canvas.clipRect(Rect.fromLTWH(0, 0, fill, h));
-      canvas.drawRRect(
-        bar,
-        Paint()
-          ..shader = const LinearGradient(colors: _scale, stops: _stops)
-              .createShader(rect),
+    for (var i = 0; i < _blocks; i++) {
+      final t = i / (_blocks - 1);
+      final color = _colorAt(t);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(i * (blockWidth + _gap), 0, blockWidth, h),
+        const Radius.circular(1.5),
       );
-      canvas.restore();
+      canvas.drawRRect(
+        rect,
+        Paint()..color = i < lit ? color : color.withValues(alpha: 0.16),
+      );
     }
+  }
 
-    // The needle, so the exact rev at the edge of the fill is easy to read.
-    final x = fill.clamp(1.5, w - 1.5);
-    canvas.drawLine(
-      Offset(x, 0),
-      Offset(x, h),
-      Paint()
-        ..color = Colors.white
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round,
-    );
+  /// Green through amber to red along the strip.
+  static Color _colorAt(double t) {
+    if (t < 0.55) return Color.lerp(_low, _mid, t / 0.55)!;
+    return Color.lerp(_mid, _high, (t - 0.55) / 0.45)!;
   }
 
   @override
