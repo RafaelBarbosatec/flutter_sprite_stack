@@ -6,7 +6,7 @@ import '../race_entry.dart';
 import '../race_state.dart';
 import '../track/track.dart';
 import '../track/upcoming_corner.dart';
-import 'telemetry.dart';
+import 'minimap.dart';
 
 /// The in-race overlay, split across the edges of the screen instead of stacked
 /// in one tall column.
@@ -16,7 +16,7 @@ import 'telemetry.dart';
 /// * **top centre** — position, lap and race time: the numbers you glance at
 ///   without moving your eyes off the road;
 /// * **top right** — the running order, small enough to read in one look;
-/// * **bottom centre** — speed, gear and the acceleration trace, in the gap
+/// * **bottom centre** — speed, gear and the rev counter, in the gap
 ///   between the steering pad and the pedals, so it never sits under a thumb;
 /// * **bottom left** — the keyboard legend, desktop only.
 ///
@@ -69,17 +69,26 @@ class RaceHud extends StatelessWidget {
             ),
           ),
         ),
-        if (race.entries.length > 1)
-          Align(
-            alignment: Alignment.topRight,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6, right: 8),
-                child: _Standings(race: race),
+        Align(
+          alignment: Alignment.topRight,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6, right: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  MiniMap(race: race, track: track),
+                  if (race.entries.length > 1) ...[
+                    const SizedBox(height: 6),
+                    _Standings(race: race),
+                  ],
+                ],
               ),
             ),
           ),
+        ),
         Align(
           alignment: Alignment.bottomCenter,
           child: SafeArea(
@@ -416,13 +425,13 @@ class _Standings extends StatelessWidget {
   }
 }
 
-/// Speed, gear and the acceleration trace, in one short strip.
+/// Speed, gear and the rev counter, in one short strip.
 class _Dash extends StatelessWidget {
   const _Dash({required this.race, this.compact = false});
 
   final RaceState race;
 
-  /// Smaller speed, trace and paddings on a narrow screen.
+  /// Smaller speed, rev counter and paddings on a narrow screen.
   final bool compact;
 
   @override
@@ -438,6 +447,13 @@ class _Dash extends StatelessWidget {
           flash,
         )!;
 
+        // Room for three tabular digits, always. The panel is sized by its
+        // content, so without this the whole dash jumped 2 -> 3 digits at
+        // 100 km/h (and shivered around it on every tick).
+        final speedFontSize = compact ? 20.0 : 24.0;
+        final speedWidth =
+            MediaQuery.textScalerOf(context).scale(speedFontSize) * 1.9;
+
         return Container(
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 8 : 12,
@@ -451,13 +467,19 @@ class _Dash extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    '${race.speedKmh.round()}',
-                    style: _tabular.copyWith(
-                      fontSize: compact ? 20 : 24,
-                      height: 1,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                  SizedBox(
+                    width: speedWidth,
+                    child: Text(
+                      '${race.speedKmh.round()}',
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: _tabular.copyWith(
+                        fontSize: speedFontSize,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                   Text(
@@ -478,11 +500,10 @@ class _Dash extends StatelessWidget {
                 color: Colors.white.withValues(alpha: 0.14),
               ),
               SizedBox(
-                width: compact ? 44 : 66,
-                height: compact ? 22 : 26,
+                width: compact ? 52 : 72,
+                height: 12,
                 child: RepaintBoundary(
-                  child:
-                      CustomPaint(painter: _AccelPainter(telemetry: telemetry)),
+                  child: CustomPaint(painter: _RevPainter(rpm: telemetry.rpm)),
                 ),
               ),
               SizedBox(width: compact ? 8 : 10),
@@ -508,15 +529,28 @@ class _Dash extends StatelessWidget {
   }
 }
 
-/// The acceleration trace and the gear-change marks.
+/// The rev counter: a strip of little blocks, like the LED bar of an old
+/// dash, green at idle and red at the redline.
 ///
-/// Values above the zero line accelerate (green), below it brake (red); a thin
-/// amber tick marks every sample where the gearbox changed gear. The HUD is
-/// rebuilt at 10 Hz, so `shouldRepaint` can simply return true.
-class _AccelPainter extends CustomPainter {
-  _AccelPainter({required this.telemetry});
+/// It is not a history: the blocks that are lit are the engine speed the
+/// driver reads to decide when to change gear. [rpm] is a fraction of the
+/// redline, `0..1`; the HUD is rebuilt at 10 Hz, so `shouldRepaint` can simply
+/// return true.
+class _RevPainter extends CustomPainter {
+  _RevPainter({required this.rpm});
 
-  final DriveTelemetry telemetry;
+  final double rpm;
+
+  /// Blocks in the strip. Twelve reads as a segmented display at 72 px wide
+  /// and is still countable in the compact 52 px one.
+  static const int _blocks = 12;
+
+  /// Gap between blocks, in logical pixels.
+  static const double _gap = 2;
+
+  static const Color _low = Color(0xFF3ED66B);
+  static const Color _mid = Color(0xFFE8D93C);
+  static const Color _high = Color(0xFFFF3B30);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -524,59 +558,35 @@ class _AccelPainter extends CustomPainter {
     final h = size.height;
     if (w <= 0 || h <= 0) return;
 
-    final zeroY = h * (1 - telemetry.fraction(0));
-    canvas.drawLine(
-      Offset(0, zeroY),
-      Offset(w, zeroY),
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.18)
-        ..strokeWidth = 1,
-    );
+    final blockWidth = (w - _gap * (_blocks - 1)) / _blocks;
+    if (blockWidth <= 0) return;
 
-    final values = telemetry.samples;
-    if (values.length >= 2) {
-      final path = Path();
-      for (var i = 0; i < values.length; i++) {
-        final x = i / (values.length - 1) * w;
-        final y = (1 - telemetry.fraction(values[i])) * h;
-        if (i == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
+    // Rounded, so fractions of the strip land on a block boundary instead of
+    // flickering between two.
+    final lit = (rpm.clamp(0.0, 1.0) * _blocks).round();
 
-      Paint stroke(Color color) => Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..strokeJoin = StrokeJoin.round
-        ..color = color;
-
-      final above = stroke(const Color(0xFF6BE38A));
-      final below = stroke(const Color(0xFFFF6B5E));
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(0, 0, w, zeroY));
-      canvas.drawPath(path, above);
-      canvas.restore();
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(0, zeroY, w, h));
-      canvas.drawPath(path, below);
-      canvas.restore();
-    }
-
-    final marks = telemetry.shiftMarks;
-    final tick = Paint()
-      ..color = const Color(0xFFFFC24B).withValues(alpha: 0.5)
-      ..strokeWidth = 1;
-    for (var i = 0; i < marks.length && i < values.length; i++) {
-      if (!marks[i]) continue;
-      final x = values.length <= 1 ? 0.0 : i / (values.length - 1) * w;
-      canvas.drawLine(Offset(x, 0), Offset(x, h), tick);
+    for (var i = 0; i < _blocks; i++) {
+      final t = i / (_blocks - 1);
+      final color = _colorAt(t);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(i * (blockWidth + _gap), 0, blockWidth, h),
+        const Radius.circular(1.5),
+      );
+      canvas.drawRRect(
+        rect,
+        Paint()..color = i < lit ? color : color.withValues(alpha: 0.16),
+      );
     }
   }
 
+  /// Green through amber to red along the strip.
+  static Color _colorAt(double t) {
+    if (t < 0.55) return Color.lerp(_low, _mid, t / 0.55)!;
+    return Color.lerp(_mid, _high, (t - 0.55) / 0.45)!;
+  }
+
   @override
-  bool shouldRepaint(covariant _AccelPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _RevPainter oldDelegate) => true;
 }
 
 /// Keyboard legend, desktop only.

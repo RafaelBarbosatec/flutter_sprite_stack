@@ -10,11 +10,16 @@ abstract class CarController {
   /// Called before the physics step with the car's current pose.
   ///
   /// [speed] is signed: negative while reversing.
+  ///
+  /// [traffic] holds the world position of every other car on the track, so a
+  /// bot can go around one instead of driving into it. The player's driving
+  /// (keyboard, touch) ignores it.
   void update({
     required Vector2 position,
     required double heading,
     required double speed,
     required double dt,
+    List<Vector2> traffic = const [],
   });
 
   /// `1` is full throttle, `-1` is full brake (or reverse when stopped).

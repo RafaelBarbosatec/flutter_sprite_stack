@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:sprite_stack_race/race/hud/minimap.dart';
 import 'package:sprite_stack_race/race/hud/race_hud.dart';
 import 'package:sprite_stack_race/race/race_entry.dart';
 import 'package:sprite_stack_race/race/race_state.dart';
@@ -62,6 +63,26 @@ void main() {
     expect(find.text('White'), findsOneWidget);
   });
 
+  testWidgets('the minimap sits in the top-right corner', (tester) async {
+    final race = _race();
+    race.playerEntry!.position = const Offset(120, 90);
+    await _pump(
+      tester,
+      RaceHud(race: race, track: track, showShortcutHint: false),
+    );
+
+    expect(find.byType(MiniMap), findsOneWidget);
+    final map = tester.getRect(find.byType(MiniMap));
+    final size = tester.getSize(find.byType(RaceHud));
+    expect(map.top, lessThan(size.height * 0.25));
+    expect(map.right, greaterThan(size.width * 0.75));
+
+    // The standings stay on screen, underneath the map.
+    final ranking = tester.getRect(find.text('RANKING'));
+    expect(ranking.top, greaterThan(map.bottom));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the dash carries speed and gear, not a full column',
       (tester) async {
     await _pump(
@@ -72,6 +93,28 @@ void main() {
     expect(find.text('0'), findsOneWidget); // speed before the first tick
     expect(find.text('KM/H'), findsOneWidget);
     expect(find.text('1'), findsWidgets); // gear
+  });
+
+  testWidgets('the dash keeps its width when the speed hits 100 km/h',
+      (tester) async {
+    final race = _race();
+    race.tick(0.15, 99);
+    await _pump(
+      tester,
+      RaceHud(race: race, track: track, showShortcutHint: false),
+    );
+    final at99 = tester.getRect(find.text('KM/H'));
+    expect(find.text('99'), findsOneWidget);
+
+    race.tick(0.15, 101);
+    await tester.pump();
+    final at101 = tester.getRect(find.text('KM/H'));
+    expect(find.text('101'), findsOneWidget);
+
+    // The panel is sized by its content: a wider speed must not grow it.
+    expect(at101.left, at99.left);
+    expect(at101.width, at99.width);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the keyboard legend is desktop only', (tester) async {

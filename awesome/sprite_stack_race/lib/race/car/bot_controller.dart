@@ -85,6 +85,50 @@ class BotController implements CarController {
   /// How much of the car's braking power the bot dares to use.
   double get _usableBrake => spec.brakeRate * (0.75 + 0.2 * skill);
 
+  /// Lateral distance kept from the car being passed, centre to centre. Two
+  /// bodies are 36 px wide, so this leaves a car's width of daylight.
+  static const double _passClearance = 42;
+
+  /// How far off the centreline the bot will go to pass: the asphalt ends at
+  /// 68 px and the car is 18 px from its centre to its side.
+  static const double _maxLateral = 46;
+
+  /// How close a car in front has to be laterally to be "in the way": at 36 px
+  /// the bodies would touch, so anything under that counts.
+  static const double _inPathHalf = 38;
+
+  /// Where the bot starts reacting to a car in front, and how much further
+  /// ahead it looks per px/s of speed: at top speed it needs ~200 px just to
+  /// move two car widths sideways.
+  static const double _lookAhead = 110;
+  static const double _lookAheadPerSpeed = 0.55;
+  static const double _maxLookAhead = 380;
+
+  /// How fast the lateral shift moves, in px/s.
+  static const double _shiftRate = 90;
+
+  /// How much heading the wheel is asked for per pixel of lateral error while
+  /// a shift is in progress, capped in radians.
+  ///
+  /// Stanley's cross-track term scales as `1/v`: at top speed it aims a few
+  /// degrees and would need several hundred pixels to move one car width —
+  /// more road than there is. A pass is a lane change, so the wheel gets the
+  /// heading the move itself needs.
+  static const double _laneChangeGain = 0.016;
+  static const double _maxLaneChange = 0.35;
+
+  /// Centre-to-centre distance at which the bot is nose to gearbox.
+  static const double _bumper = 44;
+
+  /// How far behind the bot a car it just went around still counts: without
+  /// it the shift would be dropped mid-pass and the bot would cut back into
+  /// the car it is overtaking.
+  static const double _hold = 130;
+
+  /// Speed the bot creeps at while steering around a car it already stopped
+  /// behind: a car that is not moving cannot turn its wheels.
+  static const double _creepSpeed = 50;
+
   /// Samples taken every 3 m along the road when building the speed profile.
   /// At 4 px/m that is one every 12 px: fine enough that a corner is never
   /// missed, cheap enough at 60 fps.
@@ -93,6 +137,16 @@ class BotController implements CarController {
   double _throttle = 0;
   double _steer = 0;
   double _targetSpeed = 0;
+
+  /// Lateral shift the bot is carrying right now to go around a car, in world
+  /// pixels from its [lane]. Positive is the right side of the track.
+  double _avoid = 0;
+
+  /// Where that shift is heading; `0` when the road ahead is clear.
+  double _avoidTarget = 0;
+
+  /// Whether a pass is planned this frame, so creeping around is allowed.
+  bool _passing = false;
 
   @override
   double get throttle => _throttle;
@@ -113,6 +167,7 @@ class BotController implements CarController {
     required double heading,
     required double speed,
     required double dt,
+    List<Vector2> traffic = const [],
   }) {
     final near = track.nearest(position);
     final speedAbs = speed.abs();
@@ -120,7 +175,15 @@ class BotController implements CarController {
     // --- Stanley steering -------------------------------------------------
     final tangent = track.tangentAtS(near.s);
     final right = Vector2(-tangent.y, tangent.x);
-    final offset = (position - Vector2(near.x, near.y)).dot(right) - lane;
+    final lateral = (position - Vector2(near.x, near.y)).dot(right);
+
+    // A car in the way: pick a side, move over and go around it.
+    final blockingGap =
+        _planPass(position, lateral, tangent, right, speedAbs, traffic);
+    final step = _shiftRate * dt;
+    _avoid += (_avoidTarget - _avoid).clamp(-step, step).toDouble();
+    final line = (lane + _avoid).clamp(-_maxLateral, _maxLateral).toDouble();
+    final offset = lateral - line;
 
     // Heading error is measured against a tangent slightly ahead of the
     // nearest point, not at it: on a polyline sampled every 1.5 m the tangent
@@ -147,14 +210,33 @@ class BotController implements CarController {
     // that makes it turn at all.
     final feedForward = _curvatureSteer(near.s, speedAbs);
 
-    final target = ((headingError + crossTrack) / _maxSteer + feedForward)
-        .clamp(-1.0, 1.0)
-        .toDouble();
+    // A pass is a lane change, not a drift: the cross-track term alone aims a
+    // few degrees at speed, which is more road than there is to move over.
+    final lateralError = line - lateral;
+    final laneChange = _passing || _avoid.abs() > 0.5
+        ? (lateralError * _laneChangeGain)
+            .clamp(-_maxLaneChange, _maxLaneChange)
+            .toDouble()
+        : 0.0;
+
+    final target =
+        ((headingError + crossTrack + laneChange) / _maxSteer + feedForward)
+            .clamp(-1.0, 1.0)
+            .toDouble();
     final maxStep = _steerRate * dt;
     _steer += (target - _steer).clamp(-maxStep, maxStep).toDouble();
 
     // --- speed ------------------------------------------------------------
     var aim = _cornerSpeed(near.s, speedAbs);
+
+    // A car in the way: arrive only as fast as the road left allows, and once
+    // stopped behind one, keep a walking pace so the wheels can still turn and
+    // the car comes around instead of sitting there pushing.
+    if (blockingGap != null) {
+      final room = blockingGap - _bumper;
+      final cap = room <= 0 ? 0.0 : math.sqrt(2 * _usableBrake * room);
+      aim = math.min(aim, _passing ? math.max(cap, _creepSpeed) : cap);
+    }
 
     // Pointing the wrong way or far off the line: lift, let the steering bring
     // it round, and do not carry race speed into the recovery.
@@ -178,6 +260,80 @@ class BotController implements CarController {
     } else {
       _throttle = 0;
     }
+  }
+
+  /// Looks at the cars ahead and decides whether to go around one.
+  ///
+  /// Returns the centre-to-centre gap to the closest car blocking the line, or
+  /// `null` when the path is clear. Sets [_avoidTarget] to the lateral shift
+  /// that passes it and [_passing] to whether there is asphalt to do so.
+  double? _planPass(
+    Vector2 position,
+    double lateral,
+    Vector2 tangent,
+    Vector2 right,
+    double speedAbs,
+    List<Vector2> traffic,
+  ) {
+    final lookAhead = (_lookAhead + speedAbs * _lookAheadPerSpeed)
+        .clamp(_lookAhead, _maxLookAhead)
+        .toDouble();
+
+    var gap = double.infinity;
+    var side = 0.0;
+    var nearby = false;
+    for (final other in traffic) {
+      final dx = other.x - position.x;
+      final dy = other.y - position.y;
+      final ahead = dx * tangent.x + dy * tangent.y;
+      // Behind us, or far enough that moving over now would be pointless.
+      if (ahead < -_hold || ahead > lookAhead) continue;
+      final otherSide = dx * right.x + dy * right.y;
+      final lateralGap = otherSide.abs();
+      // A car still close to our line keeps the shift alive even once the
+      // gap opens: dropping it here would cut the bot back into the car it
+      // is in the middle of passing.
+      if (lateralGap < _passClearance + 4) nearby = true;
+      // Only a car that would touch us is worth slowing down for; two cars
+      // can comfortably run side by side.
+      if (lateralGap > _inPathHalf) continue;
+      if (ahead < 0) continue;
+      if (ahead < gap) {
+        gap = ahead;
+        side = otherSide;
+      }
+    }
+
+    if (!gap.isFinite) {
+      // Nothing ahead to brake for. A car still beside us keeps the shift
+      // where it is; otherwise go back to the lane.
+      if (!nearby) {
+        _avoidTarget = 0;
+        _passing = false;
+      }
+      return null;
+    }
+
+    _avoidTarget = 0;
+    _passing = false;
+
+    // Two ways around. Take the one nearest to where the car already is, as
+    // long as it keeps the wheels on the asphalt.
+    final otherLateral = lateral + side;
+    final options = <double>[
+      otherLateral - _passClearance,
+      otherLateral + _passClearance,
+    ]..sort((a, b) => (a - lateral).abs().compareTo((b - lateral).abs()));
+
+    for (final target in options) {
+      if (target.abs() > _maxLateral) continue;
+      final probe = position + right * (target - lateral);
+      if (track.cellAt(probe) != TrackCell.asphalt) continue;
+      _avoidTarget = target - lane;
+      _passing = true;
+      break;
+    }
+    return gap;
   }
 
   /// Steering (normalised, `+1` = full right) that holds the curvature at [s].
