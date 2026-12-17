@@ -101,11 +101,21 @@ class BotController implements CarController {
   /// ahead it looks per px/s of speed: at top speed it needs ~200 px just to
   /// move two car widths sideways.
   static const double _lookAhead = 110;
-  static const double _lookAheadPerSpeed = 0.45;
-  static const double _maxLookAhead = 330;
+  static const double _lookAheadPerSpeed = 0.55;
+  static const double _maxLookAhead = 380;
 
   /// How fast the lateral shift moves, in px/s.
   static const double _shiftRate = 90;
+
+  /// How much heading the wheel is asked for per pixel of lateral error while
+  /// a shift is in progress, capped in radians.
+  ///
+  /// Stanley's cross-track term scales as `1/v`: at top speed it aims a few
+  /// degrees and would need several hundred pixels to move one car width —
+  /// more road than there is. A pass is a lane change, so the wheel gets the
+  /// heading the move itself needs.
+  static const double _laneChangeGain = 0.016;
+  static const double _maxLaneChange = 0.35;
 
   /// Centre-to-centre distance at which the bot is nose to gearbox.
   static const double _bumper = 44;
@@ -200,9 +210,19 @@ class BotController implements CarController {
     // that makes it turn at all.
     final feedForward = _curvatureSteer(near.s, speedAbs);
 
-    final target = ((headingError + crossTrack) / _maxSteer + feedForward)
-        .clamp(-1.0, 1.0)
-        .toDouble();
+    // A pass is a lane change, not a drift: the cross-track term alone aims a
+    // few degrees at speed, which is more road than there is to move over.
+    final lateralError = line - lateral;
+    final laneChange = _passing || _avoid.abs() > 0.5
+        ? (lateralError * _laneChangeGain)
+            .clamp(-_maxLaneChange, _maxLaneChange)
+            .toDouble()
+        : 0.0;
+
+    final target =
+        ((headingError + crossTrack + laneChange) / _maxSteer + feedForward)
+            .clamp(-1.0, 1.0)
+            .toDouble();
     final maxStep = _steerRate * dt;
     _steer += (target - _steer).clamp(-maxStep, maxStep).toDouble();
 
@@ -255,10 +275,6 @@ class BotController implements CarController {
     double speedAbs,
     List<Vector2> traffic,
   ) {
-    _avoidTarget = 0;
-    _passing = false;
-    if (traffic.isEmpty) return null;
-
     final lookAhead = (_lookAhead + speedAbs * _lookAheadPerSpeed)
         .clamp(_lookAhead, _maxLookAhead)
         .toDouble();
@@ -289,9 +305,12 @@ class BotController implements CarController {
     }
 
     if (!gap.isFinite) {
-      // Nothing ahead to brake for. Hold the shift while a car is still
-      // beside us; otherwise go back to the lane.
-      if (!nearby) _avoidTarget = 0;
+      // Nothing ahead to brake for. A car still beside us keeps the shift
+      // where it is; otherwise go back to the lane.
+      if (!nearby) {
+        _avoidTarget = 0;
+        _passing = false;
+      }
       return null;
     }
 
