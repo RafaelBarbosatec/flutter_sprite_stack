@@ -376,14 +376,23 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     );
   }
 
-  /// Other cars' positions, reused every frame so a bot can go around them.
+  /// Other cars' positions, reused every frame so a bot can go around them
+  /// without allocating: the vectors are written in place instead of rebuilt.
   final List<Vector2> _trafficScratch = <Vector2>[];
 
   List<Vector2> _traffic() {
-    _trafficScratch.clear();
+    var used = 0;
     for (final other in race.entries) {
       if (identical(other, entry)) continue;
-      _trafficScratch.add(Vector2(other.position.dx, other.position.dy));
+      if (used < _trafficScratch.length) {
+        _trafficScratch[used].setValues(other.position.dx, other.position.dy);
+      } else {
+        _trafficScratch.add(Vector2(other.position.dx, other.position.dy));
+      }
+      used++;
+    }
+    if (_trafficScratch.length > used) {
+      _trafficScratch.removeRange(used, _trafficScratch.length);
     }
     return _trafficScratch;
   }

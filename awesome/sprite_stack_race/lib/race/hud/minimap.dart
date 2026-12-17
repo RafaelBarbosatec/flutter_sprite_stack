@@ -173,13 +173,17 @@ class _MiniMapState extends State<MiniMap> {
           border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
         ),
         clipBehavior: Clip.antiAlias,
-        child: CustomPaint(
-          painter: _MiniMapPainter(
-            outline: _outline,
-            raster: _raster,
-            scale: _scale,
-            origin: _origin,
-            entries: widget.race.entries,
+        // Its own layer: the ten-a-second repaint of the dots stays inside the
+        // map and does not dirty the rest of the HUD.
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _MiniMapPainter(
+              outline: _outline,
+              raster: _raster,
+              scale: _scale,
+              origin: _origin,
+              entries: widget.race.entries,
+            ),
           ),
         ),
       ),
@@ -212,6 +216,11 @@ class _MiniMapPainter extends CustomPainter {
   final List<RaceEntry> entries;
 
   static final Paint _blit = Paint()..filterQuality = FilterQuality.low;
+  static final Paint _dot = Paint();
+  static final Paint _ring = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.4
+    ..color = RaceColors.background;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -240,17 +249,10 @@ class _MiniMapPainter extends CustomPainter {
         canvas.drawCircle(
           p,
           entry.isPlayer ? 3.2 : 2.6,
-          Paint()..color = entry.color,
+          _dot..color = entry.color,
         );
         if (entry.isPlayer) {
-          canvas.drawCircle(
-            p,
-            4.6,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.4
-              ..color = RaceColors.background,
-          );
+          canvas.drawCircle(p, 4.6, _ring);
         }
       }
     }
