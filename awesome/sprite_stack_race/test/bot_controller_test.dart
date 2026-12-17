@@ -58,7 +58,7 @@ double _headingAt(Track track, double s) {
     );
 
     if (controller.throttle > 0) {
-      speed += spec.accelRate * controller.throttle * dt;
+      speed += spec.accelAt(speed) * controller.throttle * dt;
     } else if (controller.throttle < 0) {
       speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
           controller.throttle *
@@ -67,9 +67,7 @@ double _headingAt(Track track, double s) {
       speed -= speed * 0.45 * dt;
     }
 
-    final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
-    final lock = 1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
-    heading += controller.steer * spec.turnRate * lock * grip * dt;
+    heading += controller.steer * spec.yawRateAt(speed) * dt;
     final step = Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
     position += step;
     travelled += step.length;
@@ -283,12 +281,15 @@ void main() {
   });
 
   group('corner speed matches the car', () {
-    // The car steers at turnRate·lock·steer rad/s and loses `speedLockLoss` of
-    // its lock at top speed. That is the ceiling the bot must respect.
+    // The car's yaw is capped by the steering geometry and, at speed, by the
+    // tyres' lateral grip. The bot must respect the slower of the two.
     double geometricLimit(double radiusPx, {double lockUse = 0.907}) {
       const loss = CarSpec.speedLockLoss;
       final k = CarSpec.f1.turnRate * lockUse;
-      return k * radiusPx / (1 + k * radiusPx * loss / CarSpec.f1.maxSpeed);
+      final steering =
+          k * radiusPx / (1 + k * radiusPx * loss / CarSpec.f1.maxSpeed);
+      final grip = math.sqrt(CarSpec.f1.gripRate * lockUse * radiusPx);
+      return math.min(steering, grip);
     }
 
     test('the target never asks for more than the steering can hold', () {
@@ -349,7 +350,7 @@ void main() {
 
     test('braking starts early enough to reach the corner speed', () {
       final controller = bot();
-      const brake = 650 * 0.92;
+      final brake = CarSpec.f1.brakeRate * (0.75 + 0.2 * 0.85);
       final entryS = corner.s - 220;
       final radiusPx = corner.radius * Track.pxPerMetre;
       final cornerSpeed = geometricLimit(radiusPx);
@@ -474,7 +475,7 @@ void main() {
         );
 
         if (controller.throttle > 0) {
-          speed += spec.accelRate * controller.throttle * dt;
+          speed += spec.accelAt(speed) * controller.throttle * dt;
         } else if (controller.throttle < 0) {
           speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
               controller.throttle *
@@ -482,9 +483,7 @@ void main() {
         } else {
           speed -= speed * 0.45 * dt;
         }
-        final grip = (speed / 140).clamp(0.0, 1.0).toDouble();
-        final lock = 1 - CarSpec.speedLockLoss * (speed.abs() / spec.maxSpeed);
-        heading += controller.steer * spec.turnRate * lock * grip * dt;
+        heading += controller.steer * spec.yawRateAt(speed) * dt;
         position += Vector2(math.cos(heading), math.sin(heading)) * speed * dt;
 
         closest = math.min(closest, (position - obstacle).length);

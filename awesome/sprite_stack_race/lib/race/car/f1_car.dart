@@ -303,15 +303,18 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     // Braking hard enough to leave a mark (the handbrake always does).
     _braking = (throttle < 0 && _speed > 20) || handbrake;
 
-    // Kerb, run-off and grass all scrub speed; only full asphalt is fast.
-    final offTrack = track.cellAt(center) != TrackCell.asphalt;
+    // Grass and run-off scrub speed; the kerb is still track, so a wheel on
+    // the red-and-white does not slow the car like the lawn does.
+    final offTrack = !Track.isRacingSurface(track.cellAt(center));
     final topSpeed = offTrack ? spec.maxGrassSpeed : spec.maxSpeed;
 
     if (throttle > 0) {
       // Pedals are analogue: the bot trims the throttle near its target speed
       // instead of switching between nothing and full power. The keyboard and
       // the touch buttons still send ±1, so a human feels no difference.
-      _speed += spec.accelRate * throttle * dt * (_speed < 0 ? 3 : 1);
+      // The pull fades with speed: full strength off the line, a quarter of it
+      // at the rev limit — see [CarSpec.accelAt].
+      _speed += spec.accelAt(_speed) * throttle * dt * (_speed < 0 ? 3 : 1);
     } else if (throttle < 0) {
       final rate = _speed > 5 ? spec.brakeRate : spec.accelRate * 0.6;
       _speed += rate * throttle * dt;
@@ -327,13 +330,14 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     }
     _speed = _speed.clamp(-spec.maxReverse, spec.maxSpeed);
 
-    final grip = (_speed / 140).clamp(-1.0, 1.0);
-    // Less steering lock at high speed. [BotController] derives its corner
-    // speeds from this very constant.
-    final lock = 1 - CarSpec.speedLockLoss * (_speed.abs() / spec.maxSpeed);
-    _heading += steer * spec.turnRate * lock * grip * dt;
+    // Full-lock yaw rate at this speed: steering at the bottom, the tyres'
+    // lateral grip at the top (see [CarSpec.yawRateAt]). Reverses the steering
+    // when the car is going backwards.
+    final yaw = spec.yawRateAt(_speed) * (_speed < 0 ? -1.0 : 1.0);
+    _heading += steer * yaw * dt;
 
-    if (_speed.abs() < 1) {
+    // Stop the car only when nobody is asking for drive — see [CarSpec.shouldStop].
+    if (spec.shouldStop(_speed, throttle)) {
       _speed = 0;
       stop();
     } else {

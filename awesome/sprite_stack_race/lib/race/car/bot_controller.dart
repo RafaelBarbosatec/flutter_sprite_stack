@@ -338,20 +338,18 @@ class BotController implements CarController {
 
   /// Steering (normalised, `+1` = full right) that holds the curvature at [s].
   ///
-  /// The car turns at `steer · turnRate · lock(v) · grip(v)` rad/s, and holding
-  /// a radius `r` at speed `v` needs `v/r` rad/s. Solving for the input gives
-  /// `steer = (v / r) / (turnRate · lock · grip)`. [track.turnAt] supplies the
-  /// sign: `+1` is the car's right, which is positive steering.
+  /// The car turns at `steer · yawRateAt(v)` rad/s, and holding a radius `r`
+  /// at speed `v` needs `v/r` rad/s, so the input is
+  /// `steer = (v / r) / yawRateAt(v)`. [track.turnAt] supplies the sign:
+  /// `+1` is the car's right, which is positive steering.
   double _curvatureSteer(double s, double speedAbs) {
     final index = _indexAt(s);
     final radiusPx = track.radiusAt(index) * Track.pxPerMetre;
     if (!radiusPx.isFinite || radiusPx <= 0) return 0;
 
-    final lock = (1 - CarSpec.speedLockLoss * (speedAbs / spec.maxSpeed))
-        .clamp(0.15, 1.0)
-        .toDouble();
-    final grip = (speedAbs / 140).clamp(0.25, 1.0).toDouble();
-    final steer = (speedAbs / radiusPx) / (spec.turnRate * lock * grip);
+    final available = spec.yawRateAt(speedAbs);
+    if (available <= 0) return 0;
+    final steer = (speedAbs / radiusPx) / available;
     return track.turnAt(index) * steer.clamp(-1.0, 1.0);
   }
 
@@ -387,14 +385,14 @@ class BotController implements CarController {
 
   /// Fastest speed at which the car can hold a corner of [radiusPx].
   ///
-  /// The car steers at `turnRate · lock · steer` radians per second and loses
-  /// lock as it speeds up (`lock = 1 - loss·v/maxSpeed`). A corner of radius
-  /// `r` needs `v/r ≤ turnRate · lock · steer`; solving that for `v` gives
-  ///   `v = k·r / (1 + k·r·loss/maxSpeed)`, with `k = turnRate · steer`.
+  /// Two limits cap a corner:
+  ///  * steering — `v/r ≤ turnRate · lock(v)`, whose solution is
+  ///    `v = k·r / (1 + k·r·loss/maxSpeed)` with `k = turnRate · steer`;
+  ///  * lateral grip — `v²/r ≤ gripRate`, i.e. `v ≤ √(gripRate · r)`.
   ///
-  /// This is the whole point: the old model used a made-up grip constant and
-  /// asked for corner speeds ~2x what the car's steering geometry allows, so
-  /// the bots arrived too hot and ran wide.
+  /// The slower of the two wins. The bots used to plan from steering alone,
+  /// which is what let them (and the player) take fast corners flat: the
+  /// tyres, not the wheel, are the limit up there.
   double _speedForRadius(double radiusPx) {
     // A straight has no corner limit: let the straight-line cap decide. Returning
     // `maxSpeed` here would also cap the rubber-band boost on the straights,
@@ -405,8 +403,10 @@ class BotController implements CarController {
     // an impossibly slow corner.
     final r = radiusPx.clamp(4 * Track.pxPerMetre, 1e6).toDouble();
     final k = spec.turnRate * _lockUse;
-    final limit = k * r / (1 + k * r * CarSpec.speedLockLoss / spec.maxSpeed);
-    return limit * pace;
+    final steering =
+        k * r / (1 + k * r * CarSpec.speedLockLoss / spec.maxSpeed);
+    final grip = math.sqrt(spec.gripRate * _lockUse * r);
+    return math.min(steering, grip) * pace;
   }
 
   /// Radius of curvature at arc length [s], in world pixels.

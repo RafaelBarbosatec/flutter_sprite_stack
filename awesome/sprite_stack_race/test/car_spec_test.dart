@@ -31,6 +31,39 @@ void main() {
     expect(24 * CarSpec.blue.scale, closeTo(30, 0.5));
   });
 
+  test('the standstill snap never fights the throttle', () {
+    final spec = CarSpec.f1;
+
+    // On a 144 Hz display a frame of full throttle from rest is only ~0.5
+    // px/s, inside the 1 px/s dead zone: gated on speed alone, the snap zeroed
+    // every step and no car could leave the grid.
+    const dt = 1 / 144;
+    final oneFrame = spec.accelAt(0) * dt;
+    expect(oneFrame, lessThan(1));
+    expect(spec.shouldStop(oneFrame, 1), isFalse);
+    expect(spec.shouldStop(oneFrame, -1), isFalse);
+    expect(spec.shouldStop(oneFrame, 0), isTrue);
+    expect(spec.shouldStop(5, 0), isFalse);
+  });
+
+  test('the tyres, not the wheel, cap a fast corner', () {
+    final spec = CarSpec.f1;
+    // Lateral acceleration is v * yaw and can never exceed the grip.
+    for (final speed in [80.0, 140.0, 240.0, 360.0, 480.0]) {
+      expect(
+        speed * spec.yawRateAt(speed),
+        lessThanOrEqualTo(spec.gripRate + 1e-9),
+      );
+    }
+    // At top speed full lock pulls the grip limit (~6.1 g), not the ~15 g the
+    // steering-only model allowed.
+    expect(480 * spec.yawRateAt(480), closeTo(spec.gripRate, 1e-6));
+
+    // More cornering still means more grip.
+    expect(CarSpec.blue.gripRate, greaterThan(CarSpec.white.gripRate));
+    expect(CarSpec.f1.gripRate, greaterThan(CarSpec.blue.gripRate));
+  });
+
   test('byId falls back to the F1 for an unknown id', () {
     expect(CarSpec.byId('nope').id, 'f1');
     expect(CarSpec.byId('white').id, 'white');

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'livery.dart';
@@ -69,17 +71,78 @@ class CarSpec {
         livery: livery,
       );
 
-  // Physics, in world pixels and seconds (4 px = 1 m). The ratings map onto the
-  // old hand-tuned constants: a 10 in a stat is exactly what the single car
-  // used before the garage existed, so the handling still feels the same.
-  double get accelRate => 120 + 14 * acceleration;
-  double get brakeRate => 450 + 20 * cornering;
+  // Physics, in world pixels and seconds (4 px = 1 m). Every rating feeds a
+  // derived value; a 10 is the F1, the reference car the tracks were tuned on.
+  //
+  // Longitudinal numbers sit between a real F1 car and an arcade racer. The
+  // old constants were pure arcade: 260 px/s² (6.6 g) meant 0-100 km/h in
+  // 0.4 s and a gear change every ~0.3 s. `accelRate` is now ~1.8 g at the F1
+  // rating plus the taper in [accelAt]: 0-100 km/h in ~1.7 s, 0-200 km/h in
+  // ~3.9 s, and each gear lasts half a second or more — see the gearbox in
+  // DriveTelemetry.
+  double get accelRate => 30 + 4.05 * acceleration;
+
+  /// Full-throttle acceleration at [speed], in px/s².
+  ///
+  /// A real engine is traction limited off the line and power limited up top,
+  /// so the pull fades as the car approaches [maxSpeed]: full strength at
+  /// rest, a quarter of it at the rev limit. Constant acceleration would make
+  /// the top of the range feel as punchy as the launch and would hold every
+  /// gear for the same handful of frames.
+  double accelAt(double speed) {
+    final load = (speed.abs() / maxSpeed).clamp(0.0, 1.0);
+    return accelRate * (1 - 0.75 * load);
+  }
+
+  /// Full braking deceleration, in px/s² — about 5 g at the default rating,
+  /// which is what a flat-out F1 stop pulls. The old 650 px/s² was 16 g: the
+  /// car stopped on the spot and the bots never had to plan a braking zone.
+  double get brakeRate => 140 + 6 * cornering;
+
+  /// Whether the car should be snapped to a standstill this frame.
+  ///
+  /// Only when nobody is asking for drive. At this acceleration a single
+  /// 60 Hz frame adds less than 1 px/s, so a dead zone enforced regardless of
+  /// the pedal zeroed the speed on every step and the whole grid sat still.
+  bool shouldStop(double speed, double throttle) =>
+      speed.abs() < 1 && throttle == 0;
+
   double get maxSpeed => 300 + 18 * topSpeed;
   double get maxGrassSpeed => maxSpeed * 0.31;
   double get maxReverse => maxSpeed * 0.25;
 
   /// Steering lock, in radians per second.
   double get turnRate => 1.8 + 0.1 * cornering;
+
+  /// Lateral grip of the tyres, in px/s²: the most the car can pull sideways.
+  ///
+  /// 240 px/s² is ~6.1 g at the F1 rating — a winged car in a fast corner,
+  /// tuned on the generous side so the car still feels planted. This limit is
+  /// what makes a corner cost speed: before it existed the only cap was
+  /// steering lock, and since yaw rate stayed high as speed rose, lateral
+  /// acceleration grew with it — a full-lock bend at 300 km/h pulled 15 g, so
+  /// any corner could be taken flat.
+  double get gripRate => 60 + 18 * cornering;
+
+  /// Yaw rate at full lock at [speed], in rad/s.
+  ///
+  /// The lower of two limits:
+  ///  * the steering — `turnRate · lock(v) · lowSpeed(v)`: the geometry up to
+  ///    the lock loss, times the arcade "the wheel does little when crawling"
+  ///    factor below 140 px/s;
+  ///  * the tyres — lateral acceleration is `v · yaw`, so `yaw ≤ gripRate / v`.
+  ///
+  /// Shared with [BotController], which plans its corner speeds from the same
+  /// function that actually turns the car.
+  double yawRateAt(double speed) {
+    final v = speed.abs();
+    if (v <= 0) return 0;
+    final lock =
+        (1 - speedLockLoss * (v / maxSpeed)).clamp(0.15, 1.0).toDouble();
+    final lowSpeed = (v / 140).clamp(0.0, 1.0).toDouble();
+    final steering = turnRate * lock * lowSpeed;
+    return math.min(steering, gripRate / v);
+  }
 
   /// How much of the steering lock the car loses at top speed: at
   /// `maxSpeed` it can only use `1 - speedLockLoss` of it. Shared with
