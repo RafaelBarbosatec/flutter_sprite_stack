@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -11,7 +12,15 @@ import '../track/track.dart';
 /// of a frame is bounded no matter how long the race runs — the trail is a
 /// rolling window over the last [capacity] marks and the oldest one is
 /// recycled as soon as a new one arrives. Replaying them is a single
-/// `drawRawPoints` call (two while the window wraps).
+/// `drawRawPoints` call.
+///
+/// Once the buffer fills (a couple of laps, with three cars braking) a naive
+/// replay would hand the canvas all [capacity] segments every frame, almost
+/// all of them outside the camera — the clip only rejects them downstream,
+/// after the vertices were built. [render] therefore keeps only the segments
+/// that overlap the visible world rect, in a scratch buffer that belongs to
+/// this component: the cost per frame follows what is on screen, not how long
+/// the race has been running.
 class SkidMarks extends GameComponent {
   SkidMarks(Track track) {
     size = track.mapSize;
@@ -23,6 +32,10 @@ class SkidMarks extends GameComponent {
 
   /// Four floats per segment: `x0, y0, x1, y1`.
   final Float32List _points = Float32List(capacity * 4);
+
+  /// Scratch buffer for the segments that survived the viewport test. Same
+  /// layout as [_points]; reused every frame.
+  final Float32List _visible = Float32List(capacity * 4);
 
   /// How many slots are in use; saturates at [capacity].
   int _count = 0;
@@ -51,11 +64,84 @@ class SkidMarks extends GameComponent {
     ..strokeWidth = 3
     ..strokeCap = StrokeCap.round;
 
+  /// How far outside a segment its stroke can still paint: half the stroke
+  /// width plus a pixel of slack for the round cap.
+  static const double _pad = 2.5;
+
+  /// Marks whose segment box overlaps [viewport].
+  ///
+  /// The stroke is taken into account, so a mark is kept even when only its
+  /// round cap still touches the edge of the screen. Exposed for tests.
+  int countIn(Rect viewport) {
+    final left = viewport.left - _pad;
+    final right = viewport.right + _pad;
+    final top = viewport.top - _pad;
+    final bottom = viewport.bottom + _pad;
+
+    final count = _count;
+    var n = 0;
+    for (var i = 0; i < count; i++) {
+      final at = i * 4;
+      final x0 = _points[at];
+      final y0 = _points[at + 1];
+      final x1 = _points[at + 2];
+      final y1 = _points[at + 3];
+      if (math.max(x0, x1) < left || math.min(x0, x1) > right) continue;
+      if (math.max(y0, y1) < top || math.min(y0, y1) > bottom) continue;
+      n++;
+    }
+    return n;
+  }
+
   @override
   void render(Canvas canvas) {
     final count = _count;
     if (count == 0) return;
 
+    // No layout yet (or no game, as in the golden tests): draw the whole
+    // trail. There is no viewport to reject anything against.
+    final view = hasGameRef && gameRef.hasLayout
+        ? gameRef.camera.visibleWorldRect
+        : null;
+
+    if (view == null) {
+      _drawAll(canvas);
+      return;
+    }
+
+    final left = view.left - _pad;
+    final right = view.right + _pad;
+    final top = view.top - _pad;
+    final bottom = view.bottom + _pad;
+
+    var n = 0;
+    for (var i = 0; i < count; i++) {
+      final at = i * 4;
+      final x0 = _points[at];
+      final y0 = _points[at + 1];
+      final x1 = _points[at + 2];
+      final y1 = _points[at + 3];
+      if (math.max(x0, x1) < left || math.min(x0, x1) > right) continue;
+      if (math.max(y0, y1) < top || math.min(y0, y1) > bottom) continue;
+      final out = n * 4;
+      _visible[out] = x0;
+      _visible[out + 1] = y0;
+      _visible[out + 2] = x1;
+      _visible[out + 3] = y1;
+      n++;
+    }
+    if (n == 0) return;
+
+    canvas.drawRawPoints(
+      PointMode.lines,
+      Float32List.sublistView(_visible, 0, n * 4),
+      _paint,
+    );
+  }
+
+  /// Replays the whole ring, oldest first, as two runs while it wraps.
+  void _drawAll(Canvas canvas) {
+    final count = _count;
     if (count < capacity) {
       canvas.drawRawPoints(
         PointMode.lines,
