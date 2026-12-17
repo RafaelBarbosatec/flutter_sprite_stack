@@ -6,7 +6,7 @@ import 'package:sprite_stack_race/race/render/cached_stack.dart';
 import 'package:sprite_stack_race/race/render/stack_prop.dart';
 
 void main() {
-  testWidgets('the cull rect is the painted body, not the ground footprint',
+  testWidgets('the culling rect is the painted body, not the ground footprint',
       (tester) async {
     await tester.runAsync(() async {
       final stack = await SpriteStack.load(
@@ -16,7 +16,9 @@ void main() {
       final visual = CachedStack(stack, scale: 2, buckets: 8);
       final prop = StackProp(center: Vector2(400, 400), visual: visual);
 
-      final body = prop.visualRect;
+      // Bonfire asks the component for this rect (GameComponent.cullingRect)
+      // and skips its renderTree when nothing overlaps it.
+      final body = prop.cullingRect;
       final footprint = Rect.fromLTWH(
         prop.position.x,
         prop.position.y,
@@ -33,10 +35,13 @@ void main() {
       final crownOnly = Rect.fromLTWH(0, 0, 800, body.top + body.height / 2);
       expect(crownOnly.overlaps(footprint), isFalse,
           reason: 'the test would prove nothing if the footprint were inside');
-      expect(prop.isOutside(crownOnly), isFalse);
+      expect(crownOnly.overlaps(body), isTrue);
 
-      // Straight to the side, nothing overlaps: skipped.
-      expect(prop.isOutside(const Rect.fromLTWH(2000, 0, 100, 100)), isTrue);
+      // Straight to the side, nothing overlaps: the frame can skip it.
+      expect(
+        const Rect.fromLTWH(2000, 0, 100, 100).overlaps(body),
+        isFalse,
+      );
 
       visual.dispose();
       stack.dispose();
