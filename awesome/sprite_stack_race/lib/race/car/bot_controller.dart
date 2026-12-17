@@ -265,7 +265,7 @@ class BotController implements CarController {
 
     var gap = double.infinity;
     var side = 0.0;
-    var alongside = false;
+    var nearby = false;
     for (final other in traffic) {
       final dx = other.x - position.x;
       final dy = other.y - position.y;
@@ -273,20 +273,25 @@ class BotController implements CarController {
       // Behind us, or far enough that moving over now would be pointless.
       if (ahead < -_hold || ahead > lookAhead) continue;
       final otherSide = dx * right.x + dy * right.y;
-      // Not on our line: two cars can run side by side.
-      if (otherSide.abs() > _inPathHalf) continue;
-      if (ahead < 0) {
-        alongside = true;
-      } else if (ahead < gap) {
+      final lateralGap = otherSide.abs();
+      // A car still close to our line keeps the shift alive even once the
+      // gap opens: dropping it here would cut the bot back into the car it
+      // is in the middle of passing.
+      if (lateralGap < _passClearance + 4) nearby = true;
+      // Only a car that would touch us is worth slowing down for; two cars
+      // can comfortably run side by side.
+      if (lateralGap > _inPathHalf) continue;
+      if (ahead < 0) continue;
+      if (ahead < gap) {
         gap = ahead;
         side = otherSide;
       }
     }
 
     if (!gap.isFinite) {
-      // Nothing ahead, but a car is still beside us: keep the shift where it
-      // is rather than cutting straight back into it.
-      if (!alongside) _avoidTarget = 0;
+      // Nothing ahead to brake for. Hold the shift while a car is still
+      // beside us; otherwise go back to the lane.
+      if (!nearby) _avoidTarget = 0;
       return null;
     }
 
