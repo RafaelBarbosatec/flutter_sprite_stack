@@ -24,6 +24,24 @@ class StackProp extends GameComponent {
   /// When set, a small solid circle at the ground point blocks vehicles.
   final double? trunkRadius;
 
+  /// World-space rect of everything this prop paints, used by Bonfire's
+  /// automatic render culling (`GameComponent.cullingRect`).
+  ///
+  /// The footprint is only the ground slice: a tree reaches well above it and
+  /// a grandstand far to the sides, so this — not `size` — is what decides
+  /// whether the prop can be off screen. With the default `toAbsoluteRect()`
+  /// a tree would be culled while its crown is still on screen.
+  @override
+  Rect get cullingRect {
+    final b = visual.paintBounds(yaw);
+    return Rect.fromLTWH(
+      position.x + size.x / 2 + b.left,
+      position.y + size.y / 2 + b.top,
+      b.width,
+      b.height,
+    );
+  }
+
   @override
   Future<void> onLoad() async {
     await super.onLoad();

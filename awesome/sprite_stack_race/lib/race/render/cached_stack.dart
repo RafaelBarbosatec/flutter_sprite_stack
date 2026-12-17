@@ -62,6 +62,35 @@ class CachedStack {
         stack.sliceHeight * SpriteStack.squashFor(pitch) * scale,
       );
 
+  final Map<int, Rect> _bounds = {};
+
+  /// Everything the prop paints, relative to [paint]'s origin: slices, outline
+  /// and the ground shadow, with the same padding [BakedStackImage] bakes in.
+  ///
+  /// The footprint is only the ground slice, so a tall tree reaches far above
+  /// it and a wide stand far to the sides. Culling has to use this rect — with
+  /// `footprint` a prop would pop out while its body is still on screen.
+  Rect paintBounds(double yaw) {
+    final bucket = _bucketFor(yaw);
+    return _bounds.putIfAbsent(bucket, () {
+      final bounds = stack.boundsFor(
+        yaw: bucket * 2 * math.pi / buckets,
+        pitch: pitch,
+        scale: scale,
+        spacing: spacing,
+        outline: true,
+        shadow: true,
+      );
+      const pad = 3.0;
+      return Rect.fromLTWH(
+        -bounds.ground.dx - pad,
+        -bounds.ground.dy - pad + footprint.height / 2,
+        (bounds.size.width + pad * 2).ceilToDouble(),
+        (bounds.size.height + pad * 2).ceilToDouble(),
+      );
+    });
+  }
+
   int _bucketFor(double yaw) {
     final turn = (yaw / (2 * math.pi)) % 1.0;
     return (turn * buckets).round() % buckets;

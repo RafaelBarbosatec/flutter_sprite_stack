@@ -8,7 +8,7 @@ environment:
   flutter: '>=3.27.0'
 
 dependencies:
-  bonfire: ^4.2.2
+  bonfire: ^4.3.0
   flutter:
     sdk: flutter
   flutter_sprite_stack:
