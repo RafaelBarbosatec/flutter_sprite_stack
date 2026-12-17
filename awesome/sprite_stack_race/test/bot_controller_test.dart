@@ -58,7 +58,7 @@ double _headingAt(Track track, double s) {
     );
 
     if (controller.throttle > 0) {
-      speed += spec.accelRate * controller.throttle * dt;
+      speed += spec.accelAt(speed) * controller.throttle * dt;
     } else if (controller.throttle < 0) {
       speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
           controller.throttle *
@@ -474,7 +474,7 @@ void main() {
         );
 
         if (controller.throttle > 0) {
-          speed += spec.accelRate * controller.throttle * dt;
+          speed += spec.accelAt(speed) * controller.throttle * dt;
         } else if (controller.throttle < 0) {
           speed += (speed > 5 ? spec.brakeRate : spec.accelRate * 0.6) *
               controller.throttle *

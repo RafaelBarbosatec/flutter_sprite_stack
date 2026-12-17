@@ -69,11 +69,34 @@ class CarSpec {
         livery: livery,
       );
 
-  // Physics, in world pixels and seconds (4 px = 1 m). The ratings map onto the
-  // old hand-tuned constants: a 10 in a stat is exactly what the single car
-  // used before the garage existed, so the handling still feels the same.
-  double get accelRate => 120 + 14 * acceleration;
-  double get brakeRate => 450 + 20 * cornering;
+  // Physics, in world pixels and seconds (4 px = 1 m). Every rating feeds a
+  // derived value; a 10 is the F1, the reference car the tracks were tuned on.
+  //
+  // Longitudinal numbers are calibrated against a real F1 car. The old
+  // constants were pure arcade: 260 px/s² (6.6 g) meant 0-100 km/h in 0.4 s
+  // and a gear change every ~0.3 s. With `accelRate` at 48 px/s² (1.2 g) plus
+  // the taper in [accelAt], the F1 does 0-100 km/h in ~2.6 s and 0-200 km/h
+  // in ~6 s, and each gear lasts a second or more — see the gearbox in
+  // DriveTelemetry.
+  double get accelRate => 20 + 2.8 * acceleration;
+
+  /// Full-throttle acceleration at [speed], in px/s².
+  ///
+  /// A real engine is traction limited off the line and power limited up top,
+  /// so the pull fades as the car approaches [maxSpeed]: full strength at
+  /// rest, a quarter of it at the rev limit. Constant acceleration would make
+  /// the top of the range feel as punchy as the launch and would hold every
+  /// gear for the same handful of frames.
+  double accelAt(double speed) {
+    final load = (speed.abs() / maxSpeed).clamp(0.0, 1.0);
+    return accelRate * (1 - 0.75 * load);
+  }
+
+  /// Full braking deceleration, in px/s² — about 5 g at the default rating,
+  /// which is what a flat-out F1 stop pulls. The old 650 px/s² was 16 g: the
+  /// car stopped on the spot and the bots never had to plan a braking zone.
+  double get brakeRate => 140 + 6 * cornering;
+
   double get maxSpeed => 300 + 18 * topSpeed;
   double get maxGrassSpeed => maxSpeed * 0.31;
   double get maxReverse => maxSpeed * 0.25;

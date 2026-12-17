@@ -311,7 +311,9 @@ class F1Car extends Player with WithCollision implements BumpableBody {
       // Pedals are analogue: the bot trims the throttle near its target speed
       // instead of switching between nothing and full power. The keyboard and
       // the touch buttons still send ±1, so a human feels no difference.
-      _speed += spec.accelRate * throttle * dt * (_speed < 0 ? 3 : 1);
+      // The pull fades with speed: full strength off the line, a quarter of it
+      // at the rev limit — see [CarSpec.accelAt].
+      _speed += spec.accelAt(_speed) * throttle * dt * (_speed < 0 ? 3 : 1);
     } else if (throttle < 0) {
       final rate = _speed > 5 ? spec.brakeRate : spec.accelRate * 0.6;
       _speed += rate * throttle * dt;
