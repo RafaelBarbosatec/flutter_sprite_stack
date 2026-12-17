@@ -291,7 +291,7 @@ class _RaceScreenState extends State<RaceScreen> {
       components: [
         TrackGround(_track),
         _skids,
-        if (_smoke != null) _smoke!,
+        if (_smoke != null) _smoke,
         Scenery(track: _track, onError: _onLoadError),
         Helicopter(track: _track, onError: _onLoadError),
         _startLights,
