@@ -32,12 +32,12 @@ void main() {
   });
 
   test('the standstill snap never fights the throttle', () {
-    const dt = 1 / 60;
     final spec = CarSpec.f1;
 
-    // One frame of full throttle from rest does not clear the 1 px/s dead
-    // zone, which is exactly why the snap has to check the pedal: gated on
-    // speed alone it zeroed every step and no car could leave the grid.
+    // On a 144 Hz display a frame of full throttle from rest is only ~0.5
+    // px/s, inside the 1 px/s dead zone: gated on speed alone, the snap zeroed
+    // every step and no car could leave the grid.
+    const dt = 1 / 144;
     final oneFrame = spec.accelAt(0) * dt;
     expect(oneFrame, lessThan(1));
     expect(spec.shouldStop(oneFrame, 1), isFalse);
