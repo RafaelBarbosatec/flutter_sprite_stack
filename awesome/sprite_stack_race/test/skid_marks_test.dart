@@ -31,6 +31,24 @@ void main() {
     expect(marks.markCount, SkidMarks.capacity);
   });
 
+  test('only the marks inside the viewport are replayed', () {
+    final marks = SkidMarks(Track());
+    // Three marks spread across x, so a viewport can catch a subset of them.
+    marks.addMark(Vector2(10, 50), Vector2(11, 50));
+    marks.addMark(Vector2(500, 50), Vector2(501, 50));
+    marks.addMark(Vector2(900, 50), Vector2(901, 50));
+
+    expect(marks.countIn(const Rect.fromLTWH(0, 0, 200, 100)), 1);
+    expect(marks.countIn(const Rect.fromLTWH(0, 0, 600, 100)), 2);
+    expect(marks.countIn(const Rect.fromLTWH(0, 0, 1000, 100)), 3);
+    expect(marks.countIn(const Rect.fromLTWH(0, 200, 1000, 100)), 0,
+        reason: 'the viewport is below every mark');
+
+    // The stroke reaches outside the segment box: a mark whose body is just
+    // off screen still paints while its round cap touches the edge.
+    expect(marks.countIn(const Rect.fromLTWH(498, 0, 100, 100)), 1);
+  });
+
   testWidgets('once full, the oldest mark is the one that goes',
       (tester) async {
     await tester.runAsync(() async {
