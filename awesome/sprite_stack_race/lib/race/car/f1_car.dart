@@ -303,8 +303,9 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     // Braking hard enough to leave a mark (the handbrake always does).
     _braking = (throttle < 0 && _speed > 20) || handbrake;
 
-    // Kerb, run-off and grass all scrub speed; only full asphalt is fast.
-    final offTrack = track.cellAt(center) != TrackCell.asphalt;
+    // Grass and run-off scrub speed; the kerb is still track, so a wheel on
+    // the red-and-white does not slow the car like the lawn does.
+    final offTrack = !Track.isRacingSurface(track.cellAt(center));
     final topSpeed = offTrack ? spec.maxGrassSpeed : spec.maxSpeed;
 
     if (throttle > 0) {

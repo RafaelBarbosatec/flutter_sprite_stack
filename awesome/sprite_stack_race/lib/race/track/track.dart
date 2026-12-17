@@ -65,6 +65,14 @@ class Track {
   /// Tile size of the (flat, grass-only) Bonfire map. 64 px = 16 m.
   static const double tileSize = 64;
 
+  /// Whether [cell] is part of the racing surface.
+  ///
+  /// Kerbs belong to the track, not to the run-off: a wheel on the kerb must
+  /// not scrub the car down to the grass speed limit. Only grass and worse
+  /// are off-track.
+  static bool isRacingSurface(TrackCell cell) =>
+      cell == TrackCell.asphalt || cell == TrackCell.kerb;
+
   static const double trackWidth = 34 * pxPerMetre;
   static const double halfWidth = trackWidth / 2;
 

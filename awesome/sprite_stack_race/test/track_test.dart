@@ -3,6 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/track/track.dart';
 
 void main() {
+  test('kerbs are track, not run-off', () {
+    expect(Track.isRacingSurface(TrackCell.asphalt), isTrue);
+    expect(Track.isRacingSurface(TrackCell.kerb), isTrue);
+    expect(Track.isRacingSurface(TrackCell.grass), isFalse);
+    expect(Track.isRacingSurface(TrackCell.wall), isFalse);
+  });
+
   // Regression guard: the barrier fields are `late final`, so a second
   // assignment inside the relaxation loop throws LateInitializationError while
   // `Track` is being constructed. In a release build that surfaces as a blank
