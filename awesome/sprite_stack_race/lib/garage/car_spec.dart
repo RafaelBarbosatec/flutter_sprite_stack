@@ -116,12 +116,13 @@ class CarSpec {
 
   /// Lateral grip of the tyres, in px/s²: the most the car can pull sideways.
   ///
-  /// 180 px/s² is ~4.6 g at the F1 rating, close to what a winged car does in
-  /// a fast corner. This limit is what makes a corner cost speed: before it
-  /// existed the only cap was steering lock, and since yaw rate stayed high
-  /// as speed rose, lateral acceleration grew with it — a full-lock bend at
-  /// 300 km/h pulled 15 g, so any corner could be taken flat.
-  double get gripRate => 60 + 12 * cornering;
+  /// 210 px/s² is ~5.4 g at the F1 rating — a winged car in a fast corner, a
+  /// touch on the generous side so the car still feels planted. This limit is
+  /// what makes a corner cost speed: before it existed the only cap was
+  /// steering lock, and since yaw rate stayed high as speed rose, lateral
+  /// acceleration grew with it — a full-lock bend at 300 km/h pulled 15 g, so
+  /// any corner could be taken flat.
+  double get gripRate => 60 + 15 * cornering;
 
   /// Yaw rate at full lock at [speed], in rad/s.
   ///

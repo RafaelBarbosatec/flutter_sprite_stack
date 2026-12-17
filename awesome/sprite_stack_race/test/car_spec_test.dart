@@ -55,7 +55,7 @@ void main() {
         lessThanOrEqualTo(spec.gripRate + 1e-9),
       );
     }
-    // At top speed full lock pulls the grip limit (~4.6 g), not the ~15 g the
+    // At top speed full lock pulls the grip limit (~5.4 g), not the ~15 g the
     // steering-only model allowed.
     expect(480 * spec.yawRateAt(480), closeTo(spec.gripRate, 1e-6));
 
