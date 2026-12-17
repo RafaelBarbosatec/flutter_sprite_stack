@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'livery.dart';
@@ -111,6 +113,35 @@ class CarSpec {
 
   /// Steering lock, in radians per second.
   double get turnRate => 1.8 + 0.1 * cornering;
+
+  /// Lateral grip of the tyres, in px/s²: the most the car can pull sideways.
+  ///
+  /// 180 px/s² is ~4.6 g at the F1 rating, close to what a winged car does in
+  /// a fast corner. This limit is what makes a corner cost speed: before it
+  /// existed the only cap was steering lock, and since yaw rate stayed high
+  /// as speed rose, lateral acceleration grew with it — a full-lock bend at
+  /// 300 km/h pulled 15 g, so any corner could be taken flat.
+  double get gripRate => 60 + 12 * cornering;
+
+  /// Yaw rate at full lock at [speed], in rad/s.
+  ///
+  /// The lower of two limits:
+  ///  * the steering — `turnRate · lock(v) · lowSpeed(v)`: the geometry up to
+  ///    the lock loss, times the arcade "the wheel does little when crawling"
+  ///    factor below 140 px/s;
+  ///  * the tyres — lateral acceleration is `v · yaw`, so `yaw ≤ gripRate / v`.
+  ///
+  /// Shared with [BotController], which plans its corner speeds from the same
+  /// function that actually turns the car.
+  double yawRateAt(double speed) {
+    final v = speed.abs();
+    if (v <= 0) return 0;
+    final lock =
+        (1 - speedLockLoss * (v / maxSpeed)).clamp(0.15, 1.0).toDouble();
+    final lowSpeed = (v / 140).clamp(0.0, 1.0).toDouble();
+    final steering = turnRate * lock * lowSpeed;
+    return math.min(steering, gripRate / v);
+  }
 
   /// How much of the steering lock the car loses at top speed: at
   /// `maxSpeed` it can only use `1 - speedLockLoss` of it. Shared with

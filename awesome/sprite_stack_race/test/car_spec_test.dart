@@ -46,6 +46,24 @@ void main() {
     expect(spec.shouldStop(5, 0), isFalse);
   });
 
+  test('the tyres, not the wheel, cap a fast corner', () {
+    final spec = CarSpec.f1;
+    // Lateral acceleration is v * yaw and can never exceed the grip.
+    for (final speed in [80.0, 140.0, 240.0, 360.0, 480.0]) {
+      expect(
+        speed * spec.yawRateAt(speed),
+        lessThanOrEqualTo(spec.gripRate + 1e-9),
+      );
+    }
+    // At top speed full lock pulls the grip limit (~4.6 g), not the ~15 g the
+    // steering-only model allowed.
+    expect(480 * spec.yawRateAt(480), closeTo(spec.gripRate, 1e-6));
+
+    // More cornering still means more grip.
+    expect(CarSpec.blue.gripRate, greaterThan(CarSpec.white.gripRate));
+    expect(CarSpec.f1.gripRate, greaterThan(CarSpec.blue.gripRate));
+  });
+
   test('byId falls back to the F1 for an unknown id', () {
     expect(CarSpec.byId('nope').id, 'f1');
     expect(CarSpec.byId('white').id, 'white');
