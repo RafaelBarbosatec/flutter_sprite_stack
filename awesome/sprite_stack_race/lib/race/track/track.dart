@@ -764,7 +764,18 @@ class Track {
   }
 
   /// Barrier ring for [side] (`1` or `-1`), using the per-sample distance.
-  List<Vector2> barrierPoints(int side) {
+  ///
+  /// The raw offset is not used as-is: pushing the centreline 100+ px out
+  /// multiplies every small wiggle of the traced polyline, and at a hairpin
+  /// the ring folds over itself into loops — the wall drawn as a tangle.
+  /// [_unfoldRing] relaxes the ring and cuts those loops, leaving one simple
+  /// closed outline for the painter.
+  List<Vector2> barrierPoints(int side) => side > 0 ? _ringPlus : _ringMinus;
+
+  late final List<Vector2> _ringPlus = _unfoldRing(_rawRing(1));
+  late final List<Vector2> _ringMinus = _unfoldRing(_rawRing(-1));
+
+  List<Vector2> _rawRing(int side) {
     final points = centreline;
     final n = points.length;
     final distances = side > 0 ? _barrierPlus : _barrierMinus;
@@ -778,6 +789,107 @@ class Track {
       ));
     }
     return out;
+  }
+
+  /// Removes the folds from an offset ring.
+  ///
+  /// Four passes of "relax one step, cut every loop": relaxing takes the
+  /// sharp kink out of the offset, cutting drops the stretch of ring that
+  /// crossed an earlier part of itself. The pass is bounded to the last
+  /// [_loopWindow] segments because a fold is always local (the longest loop
+  /// on the shipped circuits spans ~4.5 m of wall).
+  static List<Vector2> _unfoldRing(List<Vector2> ring) {
+    if (ring.length < 8) return ring;
+    // Open the ring on a straight, so no cut is ever needed across the seam.
+    final start = _straightest(ring);
+    var pts = <Vector2>[
+      for (var i = 0; i < ring.length; i++) ring[(start + i) % ring.length],
+    ];
+    for (var pass = 0; pass < 4; pass++) {
+      pts = _cutLoops(_relaxRing(pts));
+    }
+    return pts;
+  }
+
+  /// Index where the ring turns the least — the straightest place to open it.
+  static int _straightest(List<Vector2> ring) {
+    final n = ring.length;
+    var best = 0;
+    var bestTurn = double.infinity;
+    for (var i = 0; i < n; i++) {
+      final a = ring[(i - 1 + n) % n];
+      final b = ring[i];
+      final c = ring[(i + 1) % n];
+      final x1 = b.x - a.x, y1 = b.y - a.y;
+      final x2 = c.x - b.x, y2 = c.y - b.y;
+      final l1 = math.sqrt(x1 * x1 + y1 * y1);
+      final l2 = math.sqrt(x2 * x2 + y2 * y2);
+      if (l1 < 1e-6 || l2 < 1e-6) continue;
+      final cos = ((x1 * x2 + y1 * y2) / (l1 * l2)).clamp(-1.0, 1.0);
+      final turn = math.acos(cos);
+      if (turn < bestTurn) {
+        bestTurn = turn;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /// One 3-point average of the closed ring.
+  static List<Vector2> _relaxRing(List<Vector2> ring) {
+    final n = ring.length;
+    final out = <Vector2>[];
+    for (var i = 0; i < n; i++) {
+      final a = ring[(i - 1 + n) % n];
+      final b = ring[i];
+      final c = ring[(i + 1) % n];
+      out.add(Vector2(
+        (a.x + b.x + c.x) / 3,
+        (a.y + b.y + c.y) / 3,
+      ));
+    }
+    return out;
+  }
+
+  /// How many segments back [_cutLoops] looks for the other half of a loop.
+  static const int _loopWindow = 200;
+
+  /// Drops the loops: walking the chain, when the newest segment crosses an
+  /// earlier one the vertices in between are removed.
+  static List<Vector2> _cutLoops(List<Vector2> ring) {
+    final stack = <Vector2>[];
+    for (final p in ring) {
+      stack.add(p);
+      var changed = true;
+      while (changed && stack.length >= 5) {
+        changed = false;
+        final b = stack[stack.length - 2];
+        final c = stack[stack.length - 1];
+        final from = stack.length - 4 - _loopWindow;
+        final start = from < 0 ? 0 : from;
+        for (var i = start; i < stack.length - 4; i++) {
+          if (_segmentsCross(stack[i], stack[i + 1], b, c)) {
+            stack.removeRange(i + 2, stack.length - 1);
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+    return stack;
+  }
+
+  /// Whether the segments `ab` and `cd` properly cross.
+  static bool _segmentsCross(Vector2 a, Vector2 b, Vector2 c, Vector2 d) {
+    final abx = b.x - a.x, aby = b.y - a.y;
+    final cdx = d.x - c.x, cdy = d.y - c.y;
+    final acx = c.x - a.x, acy = c.y - a.y;
+    final adx = d.x - a.x, ady = d.y - a.y;
+    final d1 = cdx * acy - cdy * acx;
+    final d2 = cdx * (b.y - c.y) - cdy * (b.x - c.x);
+    final d3 = abx * acy - aby * acx;
+    final d4 = abx * ady - aby * adx;
+    return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0));
   }
 
   /// Barrier ring for [side] as a closed [Path].
