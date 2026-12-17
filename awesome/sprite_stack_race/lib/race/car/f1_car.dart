@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter/services.dart';

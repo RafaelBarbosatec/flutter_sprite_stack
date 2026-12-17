@@ -7,7 +7,6 @@ import '../race_state.dart';
 import '../track/track.dart';
 import '../track/upcoming_corner.dart';
 import 'minimap.dart';
-import 'telemetry.dart';
 
 /// The in-race overlay, split across the edges of the screen instead of stacked
 /// in one tall column.
@@ -17,7 +16,7 @@ import 'telemetry.dart';
 /// * **top centre** — position, lap and race time: the numbers you glance at
 ///   without moving your eyes off the road;
 /// * **top right** — the running order, small enough to read in one look;
-/// * **bottom centre** — speed, gear and the acceleration trace, in the gap
+/// * **bottom centre** — speed, gear and the rev counter, in the gap
 ///   between the steering pad and the pedals, so it never sits under a thumb;
 /// * **bottom left** — the keyboard legend, desktop only.
 ///
@@ -426,13 +425,13 @@ class _Standings extends StatelessWidget {
   }
 }
 
-/// Speed, gear and the acceleration trace, in one short strip.
+/// Speed, gear and the rev counter, in one short strip.
 class _Dash extends StatelessWidget {
   const _Dash({required this.race, this.compact = false});
 
   final RaceState race;
 
-  /// Smaller speed, trace and paddings on a narrow screen.
+  /// Smaller speed, rev counter and paddings on a narrow screen.
   final bool compact;
 
   @override
@@ -489,10 +488,9 @@ class _Dash extends StatelessWidget {
               ),
               SizedBox(
                 width: compact ? 44 : 66,
-                height: compact ? 22 : 26,
+                height: 10,
                 child: RepaintBoundary(
-                  child:
-                      CustomPaint(painter: _AccelPainter(telemetry: telemetry)),
+                  child: CustomPaint(painter: _RevPainter(rpm: telemetry.rpm)),
                 ),
               ),
               SizedBox(width: compact ? 8 : 10),
@@ -518,15 +516,23 @@ class _Dash extends StatelessWidget {
   }
 }
 
-/// The acceleration trace and the gear-change marks.
+/// The rev counter: a horizontal bar, green at idle and red at the redline.
 ///
-/// Values above the zero line accelerate (green), below it brake (red); a thin
-/// amber tick marks every sample where the gearbox changed gear. The HUD is
-/// rebuilt at 10 Hz, so `shouldRepaint` can simply return true.
-class _AccelPainter extends CustomPainter {
-  _AccelPainter({required this.telemetry});
+/// It is a bar, not a history: the right edge of the fill is the engine speed
+/// the driver reads to decide when to change gear. [rpm] is a fraction of the
+/// redline, `0..1`; the HUD is rebuilt at 10 Hz, so `shouldRepaint` can simply
+/// return true.
+class _RevPainter extends CustomPainter {
+  _RevPainter({required this.rpm});
 
-  final DriveTelemetry telemetry;
+  final double rpm;
+
+  static const Color _low = Color(0xFF3ED66B);
+  static const Color _mid = Color(0xFFE8D93C);
+  static const Color _high = Color(0xFFFF3B30);
+
+  static const List<Color> _scale = [_low, _mid, _high];
+  static const List<double> _stops = [0.0, 0.55, 1.0];
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -534,59 +540,52 @@ class _AccelPainter extends CustomPainter {
     final h = size.height;
     if (w <= 0 || h <= 0) return;
 
-    final zeroY = h * (1 - telemetry.fraction(0));
-    canvas.drawLine(
-      Offset(0, zeroY),
-      Offset(w, zeroY),
+    final bar = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(h / 2),
+    );
+    final rect = Offset.zero & size;
+
+    // The scale, dimmed: the whole green-to-red band stays visible.
+    canvas.drawRRect(
+      bar,
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.18)
-        ..strokeWidth = 1,
+        ..shader = LinearGradient(
+          colors: [
+            for (final color in _scale) color.withValues(alpha: 0.22),
+          ],
+          stops: _stops,
+        ).createShader(rect),
     );
 
-    final values = telemetry.samples;
-    if (values.length >= 2) {
-      final path = Path();
-      for (var i = 0; i < values.length; i++) {
-        final x = i / (values.length - 1) * w;
-        final y = (1 - telemetry.fraction(values[i])) * h;
-        if (i == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
-
-      Paint stroke(Color color) => Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..strokeJoin = StrokeJoin.round
-        ..color = color;
-
-      final above = stroke(const Color(0xFF6BE38A));
-      final below = stroke(const Color(0xFFFF6B5E));
+    // The revs so far, same band at full strength.
+    final fill = (rpm.clamp(0.0, 1.0)) * w;
+    if (fill > 0) {
       canvas.save();
-      canvas.clipRect(Rect.fromLTRB(0, 0, w, zeroY));
-      canvas.drawPath(path, above);
-      canvas.restore();
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(0, zeroY, w, h));
-      canvas.drawPath(path, below);
+      canvas.clipRect(Rect.fromLTWH(0, 0, fill, h));
+      canvas.drawRRect(
+        bar,
+        Paint()
+          ..shader = const LinearGradient(colors: _scale, stops: _stops)
+              .createShader(rect),
+      );
       canvas.restore();
     }
 
-    final marks = telemetry.shiftMarks;
-    final tick = Paint()
-      ..color = const Color(0xFFFFC24B).withValues(alpha: 0.5)
-      ..strokeWidth = 1;
-    for (var i = 0; i < marks.length && i < values.length; i++) {
-      if (!marks[i]) continue;
-      final x = values.length <= 1 ? 0.0 : i / (values.length - 1) * w;
-      canvas.drawLine(Offset(x, 0), Offset(x, h), tick);
-    }
+    // The needle, so the exact rev at the edge of the fill is easy to read.
+    final x = fill.clamp(1.5, w - 1.5);
+    canvas.drawLine(
+      Offset(x, 0),
+      Offset(x, h),
+      Paint()
+        ..color = Colors.white
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _AccelPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _RevPainter oldDelegate) => true;
 }
 
 /// Keyboard legend, desktop only.
