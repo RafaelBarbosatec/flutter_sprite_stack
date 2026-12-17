@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -35,21 +37,35 @@ class MiniMap extends StatefulWidget {
 class _MiniMapState extends State<MiniMap> {
   /// How many vertices the outline keeps. The centreline has ~3,000 samples
   /// (one every 1.5 m); at 148 px wide, one point every ~20 samples draws the
-  /// same circuit and is twenty times cheaper to stroke.
+  /// same circuit.
   static const int _outlinePoints = 180;
 
-  /// The circuit outline already in the widget's own pixels.
-  ///
-  /// Built once per size: stroking the full `track.centrePath` under a scaled
-  /// canvas ten times a second was enough to show up as hitches.
+  /// The circuit outline already in the widget's own pixels. Built once per
+  /// size; never stroked per frame.
   late Path _outline;
   late double _scale;
   late Offset _origin;
+
+  /// The outline rasterised once, at device resolution. Each HUD tick then
+  /// costs one image blit plus a circle per car — no path tessellation at all.
+  ui.Image? _raster;
+  bool _baking = false;
+  double _dpr = 0;
 
   @override
   void initState() {
     super.initState();
     _rebuild();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    if (dpr != _dpr) {
+      _dpr = dpr;
+      unawaited(_bake());
+    }
   }
 
   @override
@@ -59,7 +75,14 @@ class _MiniMapState extends State<MiniMap> {
         oldWidget.width != widget.width ||
         oldWidget.height != widget.height) {
       _rebuild();
+      if (_dpr > 0) unawaited(_bake());
     }
+  }
+
+  @override
+  void dispose() {
+    _raster?.dispose();
+    super.dispose();
   }
 
   void _rebuild() {
@@ -100,6 +123,43 @@ class _MiniMapState extends State<MiniMap> {
     _outline = path;
   }
 
+  /// Paints the outline once into a texture sized for the screen.
+  Future<void> _bake() async {
+    if (_baking) return;
+    _baking = true;
+
+    final dpr = _dpr;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.scale(dpr);
+    canvas.drawPath(_outline, _outlinePaint);
+    final picture = recorder.endRecording();
+
+    ui.Image image;
+    try {
+      image = await picture.toImage(
+        (widget.width * dpr).ceil(),
+        (widget.height * dpr).ceil(),
+      );
+    } catch (_) {
+      // No raster available (a headless test surface, say): the painter keeps
+      // drawing the path, which is still just 180 segments.
+      picture.dispose();
+      _baking = false;
+      return;
+    }
+    picture.dispose();
+    _baking = false;
+
+    if (!mounted) {
+      image.dispose();
+      return;
+    }
+    final previous = _raster;
+    setState(() => _raster = image);
+    previous?.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -116,6 +176,7 @@ class _MiniMapState extends State<MiniMap> {
         child: CustomPaint(
           painter: _MiniMapPainter(
             outline: _outline,
+            raster: _raster,
             scale: _scale,
             origin: _origin,
             entries: widget.race.entries,
@@ -126,31 +187,47 @@ class _MiniMapState extends State<MiniMap> {
   }
 }
 
+final Paint _outlinePaint = Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeJoin = StrokeJoin.round
+  ..strokeCap = StrokeCap.round
+  ..strokeWidth = 2.2
+  ..color = Colors.white.withValues(alpha: 0.32);
+
 class _MiniMapPainter extends CustomPainter {
   const _MiniMapPainter({
     required this.outline,
+    required this.raster,
     required this.scale,
     required this.origin,
     required this.entries,
   });
 
+  /// Fallback used only until the baked image is ready.
   final Path outline;
+
+  final ui.Image? raster;
   final double scale;
   final Offset origin;
   final List<RaceEntry> entries;
 
-  static final Paint _trackPaint = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeJoin = StrokeJoin.round
-    ..strokeCap = StrokeCap.round
-    ..strokeWidth = 2.2
-    ..color = Colors.white.withValues(alpha: 0.32);
+  static final Paint _blit = Paint()..filterQuality = FilterQuality.low;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
 
-    canvas.drawPath(outline, _trackPaint);
+    final image = raster;
+    if (image != null) {
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        Offset.zero & size,
+        _blit,
+      );
+    } else {
+      canvas.drawPath(outline, _outlinePaint);
+    }
 
     // Opponents first, the player on top so its dot is never hidden under one.
     for (final player in const [false, true]) {
