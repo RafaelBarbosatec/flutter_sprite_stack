@@ -14,7 +14,7 @@ import '../track/track.dart';
 /// It reads the same [RaceState] the rest of the HUD listens to, which ticks
 /// ten times a second, so the dots move without adding a single listener to
 /// the game loop.
-class MiniMap extends StatelessWidget {
+class MiniMap extends StatefulWidget {
   const MiniMap({
     super.key,
     required this.race,
@@ -29,12 +29,84 @@ class MiniMap extends StatelessWidget {
   final double height;
 
   @override
+  State<MiniMap> createState() => _MiniMapState();
+}
+
+class _MiniMapState extends State<MiniMap> {
+  /// How many vertices the outline keeps. The centreline has ~3,000 samples
+  /// (one every 1.5 m); at 148 px wide, one point every ~20 samples draws the
+  /// same circuit and is twenty times cheaper to stroke.
+  static const int _outlinePoints = 180;
+
+  /// The circuit outline already in the widget's own pixels.
+  ///
+  /// Built once per size: stroking the full `track.centrePath` under a scaled
+  /// canvas ten times a second was enough to show up as hitches.
+  late Path _outline;
+  late double _scale;
+  late Offset _origin;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuild();
+  }
+
+  @override
+  void didUpdateWidget(covariant MiniMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track != widget.track ||
+        oldWidget.width != widget.width ||
+        oldWidget.height != widget.height) {
+      _rebuild();
+    }
+  }
+
+  void _rebuild() {
+    final track = widget.track;
+    if (track.worldWidth <= 0 || track.worldHeight <= 0) {
+      _scale = 1;
+      _origin = Offset.zero;
+      _outline = Path();
+      return;
+    }
+
+    const pad = 8.0;
+    final scale = math.min(
+      (widget.width - pad * 2) / track.worldWidth,
+      (widget.height - pad * 2) / track.worldHeight,
+    );
+    final origin = Offset(
+      (widget.width - track.worldWidth * scale) / 2,
+      (widget.height - track.worldHeight * scale) / 2,
+    );
+
+    final points = track.centreline;
+    final stride = math.max(1, points.length ~/ _outlinePoints);
+    final path = Path();
+    for (var i = 0; i < points.length; i += stride) {
+      final x = origin.dx + points[i].x * scale;
+      final y = origin.dy + points[i].y * scale;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    path.close();
+
+    _scale = scale;
+    _origin = origin;
+    _outline = path;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: race,
+      listenable: widget.race,
       builder: (context, _) => Container(
-        width: width,
-        height: height,
+        width: widget.width,
+        height: widget.height,
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.36),
           borderRadius: BorderRadius.circular(10),
@@ -42,7 +114,12 @@ class MiniMap extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: CustomPaint(
-          painter: _MiniMapPainter(track: track, entries: race.entries),
+          painter: _MiniMapPainter(
+            outline: _outline,
+            scale: _scale,
+            origin: _origin,
+            entries: widget.race.entries,
+          ),
         ),
       ),
     );
@@ -50,46 +127,38 @@ class MiniMap extends StatelessWidget {
 }
 
 class _MiniMapPainter extends CustomPainter {
-  const _MiniMapPainter({required this.track, required this.entries});
+  const _MiniMapPainter({
+    required this.outline,
+    required this.scale,
+    required this.origin,
+    required this.entries,
+  });
 
-  final Track track;
+  final Path outline;
+  final double scale;
+  final Offset origin;
   final List<RaceEntry> entries;
 
   static final Paint _trackPaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeJoin = StrokeJoin.round
     ..strokeCap = StrokeCap.round
+    ..strokeWidth = 2.2
     ..color = Colors.white.withValues(alpha: 0.32);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || track.worldWidth <= 0 || track.worldHeight <= 0) {
-      return;
-    }
+    if (size.isEmpty) return;
 
-    const pad = 8.0;
-    final scale = math.min(
-      (size.width - pad * 2) / track.worldWidth,
-      (size.height - pad * 2) / track.worldHeight,
-    );
-    if (scale <= 0) return;
-
-    final dx = (size.width - track.worldWidth * scale) / 2;
-    final dy = (size.height - track.worldHeight * scale) / 2;
-
-    canvas.save();
-    canvas.translate(dx, dy);
-    canvas.scale(scale);
-    canvas.drawPath(track.centrePath, _trackPaint..strokeWidth = 2.2 / scale);
-    canvas.restore();
+    canvas.drawPath(outline, _trackPaint);
 
     // Opponents first, the player on top so its dot is never hidden under one.
     for (final player in const [false, true]) {
       for (final entry in entries) {
         if (entry.isPlayer != player) continue;
         final p = Offset(
-          dx + entry.position.dx * scale,
-          dy + entry.position.dy * scale,
+          origin.dx + entry.position.dx * scale,
+          origin.dy + entry.position.dy * scale,
         );
         canvas.drawCircle(
           p,
