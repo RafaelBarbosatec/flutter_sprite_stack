@@ -95,6 +95,28 @@ void main() {
     expect(find.text('1'), findsWidgets); // gear
   });
 
+  testWidgets('the dash keeps its width when the speed hits 100 km/h',
+      (tester) async {
+    final race = _race();
+    race.tick(0.15, 99);
+    await _pump(
+      tester,
+      RaceHud(race: race, track: track, showShortcutHint: false),
+    );
+    final at99 = tester.getRect(find.text('KM/H'));
+    expect(find.text('99'), findsOneWidget);
+
+    race.tick(0.15, 101);
+    await tester.pump();
+    final at101 = tester.getRect(find.text('KM/H'));
+    expect(find.text('101'), findsOneWidget);
+
+    // The panel is sized by its content: a wider speed must not grow it.
+    expect(at101.left, at99.left);
+    expect(at101.width, at99.width);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the keyboard legend is desktop only', (tester) async {
     await _pump(
       tester,

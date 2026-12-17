@@ -447,6 +447,13 @@ class _Dash extends StatelessWidget {
           flash,
         )!;
 
+        // Room for three tabular digits, always. The panel is sized by its
+        // content, so without this the whole dash jumped 2 -> 3 digits at
+        // 100 km/h (and shivered around it on every tick).
+        final speedFontSize = compact ? 20.0 : 24.0;
+        final speedWidth =
+            MediaQuery.textScalerOf(context).scale(speedFontSize) * 1.9;
+
         return Container(
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 8 : 12,
@@ -460,13 +467,19 @@ class _Dash extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    '${race.speedKmh.round()}',
-                    style: _tabular.copyWith(
-                      fontSize: compact ? 20 : 24,
-                      height: 1,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                  SizedBox(
+                    width: speedWidth,
+                    child: Text(
+                      '${race.speedKmh.round()}',
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: _tabular.copyWith(
+                        fontSize: speedFontSize,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                   Text(
