@@ -89,7 +89,7 @@ class _RaceScreenState extends State<RaceScreen> {
   );
   final DriveInput _input = DriveInput();
   late final SkidMarks _skids = SkidMarks(_track);
-  late final SmokeTrail _smoke = SmokeTrail();
+  late final SmokeTrail _smoke = SmokeTrail(_track);
 
   /// Five red lights over the grid, then the race starts.
   final ValueNotifier<StartLightsStatus> _lightsStatus =

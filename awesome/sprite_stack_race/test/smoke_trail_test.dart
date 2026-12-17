@@ -3,10 +3,19 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/race/fx/smoke.dart';
+import 'package:sprite_stack_race/race/track/track.dart';
 
 void main() {
+  test('the smoke component owns the map rect so Bonfire never culls it', () {
+    final track = Track();
+    final trail = SmokeTrail(track);
+    // A zero-size component has a zero culling rect and is never rendered.
+    expect(trail.size.x, track.mapSize.x);
+    expect(trail.size.y, track.mapSize.y);
+  });
+
   test('the smoke pool stays bounded and recycles dead puffs', () {
-    final trail = SmokeTrail(capacity: 3);
+    final trail = SmokeTrail(Track(), capacity: 3);
     final rnd = math.Random(1);
 
     for (var i = 0; i < 5; i++) {

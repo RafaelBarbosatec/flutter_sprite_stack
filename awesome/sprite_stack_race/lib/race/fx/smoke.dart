@@ -4,6 +4,8 @@ import 'dart:ui';
 
 import 'package:bonfire/bonfire.dart';
 
+import '../track/track.dart';
+
 /// Exhaust smoke, kept in one fixed pool.
 ///
 /// The old version built a `ParticleSystemComponent` per puff and added it to
@@ -18,7 +20,13 @@ import 'package:bonfire/bonfire.dart';
 /// hole, and a frame costs one pass over the live puffs and one `drawRect`
 /// each with a shared `Paint`.
 class SmokeTrail extends GameComponent {
-  SmokeTrail({this.capacity = 160});
+  SmokeTrail(Track track, {this.capacity = 160}) {
+    // Bonfire's 4.3 render culling clips a component to its `cullingRect`,
+    // which defaults to its own rect. With no size the component is a
+    // zero-area box at the origin and never "visible" — the puffs were
+    // simulated and never painted. Owning the whole map rect fixes that.
+    size = track.mapSize;
+  }
 
   /// Hard cap on puffs alive at once.
   ///
