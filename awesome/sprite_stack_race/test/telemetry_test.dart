@@ -42,7 +42,10 @@ void main() {
 
     // Every gear is the same fraction above the one below — a real box.
     for (var g = 2; g <= telemetry.gearCount; g++) {
-      expect(telemetry.topOf(g) / telemetry.topOf(g - 1), closeTo(1.232, 1e-3));
+      expect(
+        telemetry.topOf(g) / telemetry.topOf(g - 1),
+        closeTo(1.2336, 1e-3),
+      );
     }
   });
 
@@ -79,11 +82,13 @@ void main() {
 
     telemetry.update(1 / 60, top * 0.5);
     final half = telemetry.rpm;
-    telemetry.update(1 / 60, top * 0.98);
+    // Just under the upshift point: still in first, the needle nearly there.
+    telemetry.update(1 / 60, top * 0.9);
     final nearlyThere = telemetry.rpm;
 
     expect(nearlyThere, greaterThan(half));
     expect(nearlyThere, greaterThan(0.85));
+    expect(telemetry.gear, 1);
 
     // Past the upshift point: new gear, and the revs fall by one ratio step
     // (to ~81% of the redline), not all the way back to tickover.
