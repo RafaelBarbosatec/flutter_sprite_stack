@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:bonfire/bonfire.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/race/fx/smoke.dart';
@@ -12,6 +13,14 @@ void main() {
     // A zero-size component has a zero culling rect and is never rendered.
     expect(trail.size.x, track.mapSize.x);
     expect(trail.size.y, track.mapSize.y);
+    // And it has to paint above the cars (30 + their y in the map) and above
+    // the ground layer (MAP + 1): the map layer is 20s, so priority 1 made the
+    // smoke invisible under the tarmac.
+    expect(
+      trail.priority,
+      greaterThan(LayerPriority.getComponentPriority(track.mapSize.y.floor())),
+    );
+    expect(trail.priority, greaterThan(LayerPriority.MAP + 2));
   });
 
   test('the smoke pool stays bounded and recycles dead puffs', () {

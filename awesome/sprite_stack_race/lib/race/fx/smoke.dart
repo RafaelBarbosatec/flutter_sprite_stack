@@ -55,10 +55,16 @@ class SmokeTrail extends GameComponent {
   /// Puffs currently alive, never more than [capacity].
   int get puffCount => _count;
 
-  /// Smoke sits just above the cars (priority 0), the layer the per-puff
-  /// component used to get from `priority + 1`.
+  /// Smoke paints above every car.
+  ///
+  /// Bonfire y-sorts components: a car's priority is
+  /// `LayerPriority.getComponentPriority(bottom)` = 30 + its y in the world.
+  /// The old per-puff component inherited the car's priority plus one; this
+  /// pool is one component for the whole map, so it takes a priority above the
+  /// lowest point of the map — otherwise it would sit in the map layer (20s)
+  /// and the ground (21) would paint right over it.
   @override
-  int get priority => 1;
+  int get priority => LayerPriority.getComponentPriority(size.y.ceil() + 1);
 
   /// Emits one puff.
   ///
