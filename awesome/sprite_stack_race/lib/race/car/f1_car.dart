@@ -32,6 +32,7 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     this.holdOnGrid = false,
     this.buckets = 90,
     this.skids,
+    this.smoke,
     this.onError,
     double heading = 0,
   })  : _heading = heading,
@@ -81,6 +82,10 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   /// Marks left on the asphalt while braking.
   final SkidMarks? skids;
 
+  /// Shared exhaust smoke pool. Every car feeds the same component: one
+  /// component for the race instead of a particle system per puff.
+  final SmokeTrail? smoke;
+
   /// Called if the car's sprite stack fails to load, instead of rethrowing.
   final void Function(Object error)? onError;
 
@@ -92,8 +97,12 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   bool _braking = false;
 
   /// Rear-wheel positions of the previous frame, for the next skid segment.
-  Vector2? _lastSkidLeft;
-  Vector2? _lastSkidRight;
+  /// Plain numbers on purpose: braking every frame would otherwise allocate
+  /// four vectors per car per frame.
+  double? _lastSkidLeftX;
+  double? _lastSkidLeftY;
+  double? _lastSkidRightX;
+  double? _lastSkidRightY;
 
   JoystickMoveDirectional _keyDirectional = JoystickMoveDirectional.IDLE;
   bool _handbrake = false;
@@ -199,8 +208,11 @@ class F1Car extends Player with WithCollision implements BumpableBody {
 
   /// Exhaust smoke: more and bigger puffs the faster (or harder) the car goes.
   void _emitSmoke(double dt) {
+    final trail = smoke;
+    if (trail == null) return;
+
     final speed = _speed.abs();
-    if (speed < 25 || !hasGameRef) return;
+    if (speed < 25) return;
 
     final load = (speed / spec.maxSpeed).clamp(0.0, 1.0);
     _smokeClock += dt;
@@ -209,23 +221,23 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     _smokeClock = 0;
 
     // Rear of the car along the heading (the exhaust sits ~21 px behind the
-    // centre and ~4 px above the ground in the stack).
-    final dir = Vector2(math.cos(_heading), math.sin(_heading));
-    final back = _speed >= 0 ? -dir : dir;
-    final origin = center + back * 21 + Vector2(0, -4);
-    final jitter = Vector2(
-      (_random.nextDouble() - 0.5) * 8,
-      (_random.nextDouble() - 0.5) * 8,
-    );
+    // centre and ~4 px above the ground in the stack). Plain doubles: the
+    // trail takes numbers, so emitting allocates nothing.
+    final dirX = math.cos(_heading);
+    final dirY = math.sin(_heading);
+    final back = _speed >= 0 ? -1.0 : 1.0;
+    final jitterX = (_random.nextDouble() - 0.5) * 8;
+    final jitterY = (_random.nextDouble() - 0.5) * 8;
+    final centre = center;
+    final push = (18 + 30 * load) * back;
 
-    gameRef.add(
-      buildSmokePuff(
-        position: origin + jitter,
-        velocity: back * (18 + 30 * load) + jitter * 1.5,
-        random: _random,
-        priority: priority + 1,
-        intensity: load,
-      ),
+    trail.puff(
+      x: centre.x + dirX * 21 * back + jitterX,
+      y: centre.y + dirY * 21 * back - 4 + jitterY,
+      vx: dirX * push + jitterX * 1.5,
+      vy: dirY * push + jitterY * 1.5,
+      random: _random,
+      intensity: load,
     );
   }
 
@@ -410,26 +422,40 @@ class F1Car extends Player with WithCollision implements BumpableBody {
         _speed.abs() > 40 &&
         track.cellAt(center) == TrackCell.asphalt;
     if (!leaving) {
-      _lastSkidLeft = null;
-      _lastSkidRight = null;
+      _lastSkidLeftX = null;
+      _lastSkidLeftY = null;
+      _lastSkidRightX = null;
+      _lastSkidRightY = null;
       return;
     }
 
-    final forward = Vector2(math.cos(_heading), math.sin(_heading));
-    final side = Vector2(-forward.y, forward.x);
-    final rear = center - forward * 11;
-    final left = rear - side * 9;
-    final right = rear + side * 9;
+    final fx = math.cos(_heading);
+    final fy = math.sin(_heading);
+    final sx = -fy; // side = (-forward.y, forward.x)
+    final sy = fx;
+    final cx = center.x - fx * 11;
+    final cy = center.y - fy * 11;
+    final leftX = cx - sx * 9;
+    final leftY = cy - sy * 9;
+    final rightX = cx + sx * 9;
+    final rightY = cy + sy * 9;
 
-    final lastLeft = _lastSkidLeft;
-    final lastRight = _lastSkidRight;
-    if (lastLeft != null && lastRight != null) {
-      marks.addMark(lastLeft, left);
-      marks.addMark(lastRight, right);
+    final lastLeftX = _lastSkidLeftX;
+    final lastLeftY = _lastSkidLeftY;
+    final lastRightX = _lastSkidRightX;
+    final lastRightY = _lastSkidRightY;
+    if (lastLeftX != null &&
+        lastLeftY != null &&
+        lastRightX != null &&
+        lastRightY != null) {
+      marks.addMarkAt(lastLeftX, lastLeftY, leftX, leftY);
+      marks.addMarkAt(lastRightX, lastRightY, rightX, rightY);
     }
 
-    _lastSkidLeft = left;
-    _lastSkidRight = right;
+    _lastSkidLeftX = leftX;
+    _lastSkidLeftY = leftY;
+    _lastSkidRightX = rightX;
+    _lastSkidRightY = rightY;
   }
 
   void _trackRace(double dt) {

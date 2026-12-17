@@ -13,6 +13,7 @@ import '../garage/car_spec.dart';
 import 'difficulty.dart';
 import 'world/scenery.dart';
 import 'fx/skid_marks.dart';
+import 'fx/smoke.dart';
 import 'start_lights.dart';
 import 'hud/race_hud.dart';
 import 'touch_controls.dart';
@@ -88,6 +89,7 @@ class _RaceScreenState extends State<RaceScreen> {
   );
   final DriveInput _input = DriveInput();
   late final SkidMarks _skids = SkidMarks(_track);
+  late final SmokeTrail _smoke = SmokeTrail();
 
   /// Five red lights over the grid, then the race starts.
   final ValueNotifier<StartLightsStatus> _lightsStatus =
@@ -229,6 +231,7 @@ class _RaceScreenState extends State<RaceScreen> {
       race: _race,
       touch: _input,
       skids: _skids,
+      smoke: _smoke,
       holdOnGrid: true,
       onError: _onLoadError,
     );
@@ -260,6 +263,7 @@ class _RaceScreenState extends State<RaceScreen> {
         isPlayer: false,
         holdOnGrid: true,
         skids: _skids,
+        smoke: _smoke,
         buckets: 24,
         onError: _onLoadError,
       )..entry.color =
@@ -281,6 +285,7 @@ class _RaceScreenState extends State<RaceScreen> {
       components: [
         TrackGround(_track),
         _skids,
+        _smoke,
         Scenery(track: _track, onError: _onLoadError),
         Helicopter(track: _track, onError: _onLoadError),
         _startLights,
