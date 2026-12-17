@@ -10,7 +10,7 @@ import 'dart:math' as math;
 class DriveTelemetry {
   DriveTelemetry({
     required this.maxSpeed,
-    this.gearCount = 8,
+    this.gearCount = 7,
     this.idleRpm = 0.12,
   })  : assert(gearCount > 0),
         assert(idleRpm >= 0 && idleRpm < 1);
@@ -20,10 +20,9 @@ class DriveTelemetry {
 
   /// Number of forward gears.
   ///
-  /// Eight, like a modern F1 box. Fewer gears with the same top speed means
-  /// wider steps: the revs fall further on each change and the car spends
-  /// longer in each one, which reads as a lazy road-car box rather than a
-  /// racing one.
+  /// Seven. Eight gears (like a modern F1 box) with this acceleration put the
+  /// second shift 0.4 s after the first; one fewer gear widens every step
+  /// enough to keep half a second or more between changes.
   final int gearCount;
 
   /// Revs shown while the car is stationary, as a fraction of the redline.
@@ -34,13 +33,13 @@ class DriveTelemetry {
   /// A real F1 first gear is good for a little over 100 km/h, not for a fifth
   /// of the car's top speed: that is what made every lower gear last a couple
   /// of frames and the box look like it was shifting at random.
-  static const double firstGearRatio = 0.23;
+  static const double firstGearRatio = 0.26;
 
   /// The box changes up at this fraction of the redline.
   static const double upshiftRpm = 0.97;
 
   /// And back down below this one. Deliberately well under the point an
-  /// upshift lands on (~0.81), so the display has a wide dead zone and cannot
+  /// upshift lands on (~0.80), so the display has a wide dead zone and cannot
   /// bounce across a boundary.
   static const double downshiftRpm = 0.45;
 
@@ -61,8 +60,8 @@ class DriveTelemetry {
   /// Ratio between the top speed of one gear and the one below it.
   ///
   /// Gearboxes are spaced evenly in ratio terms, not in km/h: every gear is
-  /// the same fraction above the previous one (about 1.23 for eight gears),
-  /// so the engine falls from the redline to ~81% on every change. The old
+  /// the same fraction above the previous one (about 1.25 for seven gears),
+  /// so the engine falls from the redline to ~80% on every change. The old
   /// `(gear/count)^1.25` curve made first gear span 46 km/h and the last one
   /// 100 km/h, which is why the first shifts came in a burst.
   double get _ratioStep => gearCount <= 1

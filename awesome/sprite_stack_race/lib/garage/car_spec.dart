@@ -72,13 +72,13 @@ class CarSpec {
   // Physics, in world pixels and seconds (4 px = 1 m). Every rating feeds a
   // derived value; a 10 is the F1, the reference car the tracks were tuned on.
   //
-  // Longitudinal numbers are calibrated against a real F1 car. The old
-  // constants were pure arcade: 260 px/s² (6.6 g) meant 0-100 km/h in 0.4 s
-  // and a gear change every ~0.3 s. With `accelRate` at 48 px/s² (1.2 g) plus
-  // the taper in [accelAt], the F1 does 0-100 km/h in ~2.6 s and 0-200 km/h
-  // in ~6 s, and each gear lasts a second or more — see the gearbox in
+  // Longitudinal numbers sit between a real F1 car and an arcade racer. The
+  // old constants were pure arcade: 260 px/s² (6.6 g) meant 0-100 km/h in
+  // 0.4 s and a gear change every ~0.3 s. `accelRate` is now ~1.8 g at the F1
+  // rating plus the taper in [accelAt]: 0-100 km/h in ~1.7 s, 0-200 km/h in
+  // ~3.9 s, and each gear lasts half a second or more — see the gearbox in
   // DriveTelemetry.
-  double get accelRate => 20 + 2.8 * acceleration;
+  double get accelRate => 30 + 4.05 * acceleration;
 
   /// Full-throttle acceleration at [speed], in px/s².
   ///

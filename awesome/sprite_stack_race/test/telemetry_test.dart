@@ -33,18 +33,18 @@ void main() {
     expect(telemetry.gear, 1);
   });
 
-  test('first gear is good for ~100 km/h, not a fifth of the top speed', () {
+  test('first gear is good for ~110 km/h, not a fifth of the top speed', () {
     final telemetry = make();
 
-    // 480 px/s is 432 km/h: first gear must top out near 100 km/h.
-    expect(telemetry.topOf(1) / 4 * 3.6, inInclusiveRange(90, 110));
+    // 480 px/s is 432 km/h: first gear must top out a little over 100 km/h.
+    expect(telemetry.topOf(1) / 4 * 3.6, inInclusiveRange(100, 130));
     expect(telemetry.topOf(telemetry.gearCount), closeTo(480, 1e-6));
 
     // Every gear is the same fraction above the one below — a real box.
     for (var g = 2; g <= telemetry.gearCount; g++) {
       expect(
         telemetry.topOf(g) / telemetry.topOf(g - 1),
-        closeTo(1.2336, 1e-3),
+        closeTo(1.2517, 1e-3),
       );
     }
   });
@@ -144,18 +144,18 @@ void main() {
       if (to100 == 0 && speed * 0.9 >= 100) to100 = time;
     }
 
-    // 0-100 km/h in the low 2 s, like the real car (it used to be ~0.4 s).
-    expect(to100, inInclusiveRange(2.2, 3.2));
+    // 0-100 km/h in the low 2 s (it used to be ~0.4 s).
+    expect(to100, inInclusiveRange(1.5, 2.0));
     expect(gaps.length, telemetry.gearCount - 1);
 
     // Every gear after the launch lasts at least half a second; the old box
     // changed gear every ~0.2-0.3 s.
     for (final gap in gaps.skip(1)) {
-      expect(gap, greaterThan(0.55));
+      expect(gap, greaterThan(0.5));
     }
 
-    // Reaching the redline in top gear takes long enough to feel like a car
-    // building speed, not a catapult.
-    expect(time, greaterThan(12));
+    // Reaching the redline in top gear still takes a while: it has to feel
+    // like a car building speed, not a catapult.
+    expect(time, greaterThan(9));
   });
 }
