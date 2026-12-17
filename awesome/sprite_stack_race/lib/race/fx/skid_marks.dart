@@ -5,59 +5,79 @@ import 'package:bonfire/bonfire.dart';
 
 import '../track/track.dart';
 
-/// Black tyre marks left on the asphalt when the car brakes.
+/// Black tyre marks left on the asphalt when a car brakes.
 ///
-/// The marks are short segments in world coordinates, accumulated while the
-/// brake is on and replayed in a single `drawRawPoints` call — hundreds of them
-/// cost one draw, not one each.
+/// Segments live in a fixed-size ring buffer of world coordinates, so the cost
+/// of a frame is bounded no matter how long the race runs — the trail is a
+/// rolling window over the last [capacity] marks and the oldest one is
+/// recycled as soon as a new one arrives. Replaying them is a single
+/// `drawRawPoints` call (two while the window wraps).
 class SkidMarks extends GameComponent {
   SkidMarks(Track track) {
     size = track.mapSize;
   }
 
-  /// Roughly 50 s of braking for a single car, or a third of that with every
-  /// car on the brakes at once — the grid shares one list.
-  static const int _capacity = 6000;
+  /// Hard cap on marks alive on the track. With the ring buffer this is the
+  /// whole memory of the effect: no list grows, no shift, no GC churn.
+  static const int capacity = 1600;
 
-  final List<Vector2> _from = [];
-  final List<Vector2> _to = [];
-  final Float32List _buffer = Float32List(_capacity * 4);
+  /// Four floats per segment: `x0, y0, x1, y1`.
+  final Float32List _points = Float32List(capacity * 4);
+
+  /// How many slots are in use; saturates at [capacity].
+  int _count = 0;
+
+  /// Slot the next segment goes into (the oldest one once full).
+  int _next = 0;
+
+  /// Segments currently on the track, never more than [capacity].
+  int get markCount => _count;
 
   void addMark(Vector2 from, Vector2 to) {
-    if (_from.length >= _capacity) {
-      // Amortised trim instead of removing one by one.
-      _from.removeRange(0, 200);
-      _to.removeRange(0, 200);
-    }
-    _from.add(from);
-    _to.add(to);
+    final at = _next * 4;
+    _points[at] = from.x;
+    _points[at + 1] = from.y;
+    _points[at + 2] = to.x;
+    _points[at + 3] = to.y;
+    _next = _next + 1 == capacity ? 0 : _next + 1;
+    if (_count < capacity) _count++;
   }
 
   @override
   int get priority => LayerPriority.MAP + 2;
 
+  static final Paint _paint = Paint()
+    ..color = const Color(0x59000000)
+    ..strokeWidth = 3
+    ..strokeCap = StrokeCap.round;
+
   @override
   void render(Canvas canvas) {
-    final count = _from.length;
+    final count = _count;
     if (count == 0) return;
 
-    for (var i = 0; i < count; i++) {
-      final offset = i * 4;
-      _buffer[offset] = _from[i].x;
-      _buffer[offset + 1] = _from[i].y;
-      _buffer[offset + 2] = _to[i].x;
-      _buffer[offset + 3] = _to[i].y;
+    if (count < capacity) {
+      canvas.drawRawPoints(
+        PointMode.lines,
+        Float32List.sublistView(_points, 0, count * 4),
+        _paint,
+      );
+      return;
     }
 
-    final paint = Paint()
-      ..color = const Color(0x59000000)
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-
+    // Full: the window wraps around the buffer, so the tail is the newest
+    // stretch and everything before _next is the oldest.
     canvas.drawRawPoints(
       PointMode.lines,
-      Float32List.sublistView(_buffer, 0, count * 4),
-      paint,
+      Float32List.sublistView(_points, _next * 4, capacity * 4),
+      _paint,
     );
+    if (_next > 0) {
+      canvas.drawRawPoints(
+        PointMode.lines,
+        Float32List.sublistView(_points, 0, _next * 4),
+        _paint,
+      );
+    }
   }
 }
