@@ -881,16 +881,24 @@ class Track {
   }
 
   /// Whether the segments `ab` and `cd` properly cross.
+  ///
+  /// Solved as parameters `p = a + t·(b−a) = c + u·(d−c)` and both t and u have
+  /// to fall strictly inside (0, 1). A plain orientation test reports a
+  /// crossing whenever the four cross products flip sign, and the relaxed ring
+  /// is full of near-collinear neighbours (6 px samples 4 px apart on a gentle
+  /// arc): rounding noise there looks like a crossing and the cutter ate most
+  /// of the ring. With t/u, parallel segments fail on the zero denominator and
+  /// a near-miss fails because t or u lands outside (0, 1).
   static bool _segmentsCross(Vector2 a, Vector2 b, Vector2 c, Vector2 d) {
-    final abx = b.x - a.x, aby = b.y - a.y;
-    final cdx = d.x - c.x, cdy = d.y - c.y;
-    final acx = c.x - a.x, acy = c.y - a.y;
-    final adx = d.x - a.x, ady = d.y - a.y;
-    final d1 = cdx * acy - cdy * acx;
-    final d2 = cdx * (b.y - c.y) - cdy * (b.x - c.x);
-    final d3 = abx * acy - aby * acx;
-    final d4 = abx * ady - aby * adx;
-    return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0));
+    const eps = 1e-6;
+    final rx = b.x - a.x, ry = b.y - a.y;
+    final sx = d.x - c.x, sy = d.y - c.y;
+    final den = rx * sy - ry * sx;
+    if (den.abs() < 1e-9) return false;
+    final qx = c.x - a.x, qy = c.y - a.y;
+    final t = (qx * sy - qy * sx) / den;
+    final u = (qx * ry - qy * rx) / den;
+    return t > eps && t < 1 - eps && u > eps && u < 1 - eps;
   }
 
   /// Barrier ring for [side] as a closed [Path].

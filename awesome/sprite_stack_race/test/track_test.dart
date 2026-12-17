@@ -34,11 +34,16 @@ int _selfIntersections(List<Vector2> ring) {
   }
 
   bool cross(Vector2 a, Vector2 b, Vector2 c, Vector2 d) {
-    final d1 = (d.x - c.x) * (a.y - c.y) - (d.y - c.y) * (a.x - c.x);
-    final d2 = (d.x - c.x) * (b.y - c.y) - (d.y - c.y) * (b.x - c.x);
-    final d3 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    final d4 = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
-    return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0));
+    const eps = 1e-6;
+    // Parameters of a + t·(b−a) = c + u·(d−c): both must be strictly inside.
+    final rx = b.x - a.x, ry = b.y - a.y;
+    final sx = d.x - c.x, sy = d.y - c.y;
+    final den = rx * sy - ry * sx;
+    if (den.abs() < 1e-9) return false;
+    final qx = c.x - a.x, qy = c.y - a.y;
+    final t = (qx * sy - qy * sx) / den;
+    final u = (qx * ry - qy * rx) / den;
+    return t > eps && t < 1 - eps && u > eps && u < 1 - eps;
   }
 
   var hits = 0;
