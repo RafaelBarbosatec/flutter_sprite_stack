@@ -934,7 +934,6 @@ class SpriteStack {
     }
 
     if (quads == 0) {
-      if (pivot != null) canvas.restore();
       return;
     }
 
