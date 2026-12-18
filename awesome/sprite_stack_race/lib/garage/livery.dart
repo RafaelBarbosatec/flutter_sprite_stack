@@ -60,6 +60,19 @@ const List<Livery> liveryOptions = [
   Livery(name: 'Roxo', hue: 280),
 ];
 
+/// [liveryOptions] minus the paint the car already wears.
+///
+/// A chip that matches the car's own hue would swap the paint for itself — no
+/// visible change. The garage leaves it out so no card shows the same colour
+/// twice. Hues are compared on the circle, so a red car hides `Vermelho` even
+/// when its art sits a few degrees either side of 0.
+List<Livery> liveryOptionsFor(double baseHue, {double tolerance = 20}) {
+  return [
+    for (final livery in liveryOptions)
+      if (_shortestHueDelta(livery.hue, baseHue).abs() > tolerance) livery,
+  ];
+}
+
 /// Recolours every pixel inside the livery hue window.
 ///
 /// [fromHue] is the hue the car's paint has in the source art; [toHue] is the

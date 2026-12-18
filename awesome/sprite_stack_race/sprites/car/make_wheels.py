@@ -38,6 +38,8 @@ HERE = Path(__file__).resolve().parent
 #                  x1/y1 exclusive. The right one is the same box mirrored
 #                  across the cell. The box spans the tyre's full bulge.
 #   wheel_slices — how many of the lowest cells the tyre occupies.
+#   trim         — hue (degrees) of the car's paint. Bodywork of that colour
+#                  crossing the tyre is dropped so it does not spin with it.
 CARS = {
     'f1': {
         'source': 'slices.png',
@@ -45,20 +47,23 @@ CARS = {
         'cell': (38, 72),
         'front': (3, 11, 48, 61),
         'wheel_slices': 12,
+        'trim': 0,
     },
-    'white': {
-        'source': 'white_car.png',
+    'cometa': {
+        'source': 'cometa_car.png',
         'slices': 18,
         'cell': (27, 44),
         'front': (0, 6, 31, 38),
         'wheel_slices': 2,
+        'trim': 130,
     },
-    'blue': {
-        'source': 'blue_car.png',
+    'cobra': {
+        'source': 'cobra_car.png',
         'slices': 15,
         'cell': (24, 43),
         'front': (1, 6, 31, 35),
         'wheel_slices': 2,
+        'trim': 212,
     },
 }
 
@@ -68,7 +73,7 @@ def mirror(box, cell_w):
     return (cell_w - x1, cell_w - x0, y0, y1)
 
 
-def wheel_crop(strip, box, cell, wheel_slices):
+def wheel_crop(strip, box, cell, wheel_slices, trim_hue):
     """One wheel as a horizontal strip: [wheel_slices] cells, bottom first."""
     x0, x1, y0, y1 = box
     crops = [
@@ -78,11 +83,31 @@ def wheel_crop(strip, box, cell, wheel_slices):
     wheel = np.concatenate(crops, axis=1)
 
     # Drop bodywork pixels that cross the tyre (the wing tips are painted over
-    # the wheel well): they would spin with the wheel if they stayed.
-    rgb = wheel[..., :3].astype(int)
-    red = (wheel[..., 3] > 0) & (rgb[..., 0] > 120) & (rgb[..., 1] < 90)
-    wheel[red] = 0
-    return wheel, int(red.sum())
+    # the wheel well): they would spin with the wheel if they stayed. Paint is
+    # anything saturated and bright within 30 degrees of the car's own colour.
+    rgb = wheel[..., :3].astype(float)
+    mx = rgb.max(axis=2)
+    mn = rgb.min(axis=2)
+    delta = mx - mn
+    sat = np.where(mx > 0, delta / np.maximum(mx, 1), 0.0)
+    val = mx / 255.0
+
+    hue = np.zeros_like(mx)
+    # Greys have no hue (and no divide): the mask keeps them out of the paint.
+    safe = np.where(delta > 0, delta, 1)
+    red = (mx == rgb[..., 0]) & (delta > 0)
+    green = (mx == rgb[..., 1]) & (delta > 0) & ~red
+    blue = (mx == rgb[..., 2]) & (delta > 0) & ~red & ~green
+    hue[red] = 60 * (((rgb[..., 1] - rgb[..., 2]) / safe)[red] % 6)
+    hue[green] = 60 * (((rgb[..., 2] - rgb[..., 0]) / safe)[green] + 2)
+    hue[blue] = 60 * (((rgb[..., 0] - rgb[..., 1]) / safe)[blue] + 4)
+    off = np.abs((hue - trim_hue + 180) % 360 - 180)
+
+    paint = (
+        (wheel[..., 3] > 0) & (sat > 0.5) & (val > 0.4) & (off <= 30)
+    )
+    wheel[paint] = 0
+    return wheel, int(paint.sum())
 
 
 def main():
@@ -98,7 +123,7 @@ def main():
         slices = cfg['wheel_slices']
 
         for side, box in (('left', left_box), ('right', right_box)):
-            wheel, dropped = wheel_crop(strip, box, cell, slices)
+            wheel, dropped = wheel_crop(strip, box, cell, slices, cfg['trim'])
             Image.fromarray(wheel).save(HERE / f'{name}_wheel_{side}.png')
             print(f'{name}_wheel_{side}: {box[1] - box[0]}x{box[3] - box[2]} cell, '
                   f'{slices} slices, body pixels dropped: {dropped}')

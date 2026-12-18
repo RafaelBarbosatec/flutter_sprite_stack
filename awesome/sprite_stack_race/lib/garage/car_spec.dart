@@ -218,25 +218,26 @@ class CarSpec {
     ),
   );
 
-  /// White and red, quick in a straight line and a handful in the twisty bits.
+  /// White with green trim, quick in a straight line and a handful in the
+  /// twisty bits.
   ///
   /// 18 slices, so the strip cells are 27 px wide; at this scale the car has
   /// the same on-track width as the F1 (30 px).
-  static const CarSpec white = CarSpec(
-    id: 'white',
-    name: 'White',
-    team: 'Branco · Vermelho',
-    asset: 'sprites/car/white_car.png',
+  static const CarSpec cometa = CarSpec(
+    id: 'cometa',
+    name: 'Cometa',
+    team: 'Branco · Verde',
+    asset: 'sprites/car/cometa_car.png',
     slices: 18,
     scale: 1.11,
     acceleration: 9,
     cornering: 6,
     topSpeed: 9,
-    liveryHue: 0, // red trim on white
+    liveryHue: 130, // green trim on white
     wheels: WheelSplit(
-      chassis: 'sprites/car/white_chassis.png',
-      left: 'sprites/car/white_wheel_left.png',
-      right: 'sprites/car/white_wheel_right.png',
+      chassis: 'sprites/car/cometa_chassis.png',
+      left: 'sprites/car/cometa_wheel_left.png',
+      right: 'sprites/car/cometa_wheel_right.png',
       slices: 2,
       leftOffset: Offset(-10.5, 12.5),
       rightOffset: Offset(10.5, 12.5),
@@ -244,11 +245,11 @@ class CarSpec {
   );
 
   /// Blue and white, slower on the straights and much happier in a corner.
-  static const CarSpec blue = CarSpec(
-    id: 'blue',
-    name: 'Blue',
+  static const CarSpec cobra = CarSpec(
+    id: 'cobra',
+    name: 'Cobra',
     team: 'Azul · Branco',
-    asset: 'sprites/car/blue_car.png',
+    asset: 'sprites/car/cobra_car.png',
     slices: 15,
     scale: 1.25,
     acceleration: 6,
@@ -256,9 +257,9 @@ class CarSpec {
     topSpeed: 8,
     liveryHue: 212, // blue body
     wheels: WheelSplit(
-      chassis: 'sprites/car/blue_chassis.png',
-      left: 'sprites/car/blue_wheel_left.png',
-      right: 'sprites/car/blue_wheel_right.png',
+      chassis: 'sprites/car/cobra_chassis.png',
+      left: 'sprites/car/cobra_wheel_left.png',
+      right: 'sprites/car/cobra_wheel_right.png',
       slices: 2,
       leftOffset: Offset(-8.5, 11.5),
       rightOffset: Offset(8.5, 11.5),
@@ -266,7 +267,7 @@ class CarSpec {
   );
 
   /// Every car the garage offers. New cars go here plus their slice strip.
-  static const List<CarSpec> roster = [f1, white, blue];
+  static const List<CarSpec> roster = [f1, cometa, cobra];
 
   static CarSpec byId(String id) =>
       roster.firstWhere((car) => car.id == id, orElse: () => f1);

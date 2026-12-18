@@ -11,7 +11,7 @@ RaceState _race() {
   final race = RaceState(maxSpeed: 480, totalLaps: 3);
   final player = RaceEntry(name: 'F1', isPlayer: true, lapLength: 17000)
     ..laps = 1;
-  final bot = RaceEntry(name: 'White', isPlayer: false, lapLength: 17000);
+  final bot = RaceEntry(name: 'Cometa', isPlayer: false, lapLength: 17000);
   race
     ..addEntry(player)
     ..addEntry(bot)
@@ -60,7 +60,7 @@ void main() {
 
     expect(find.text('RANKING'), findsOneWidget);
     expect(find.text('F1'), findsOneWidget);
-    expect(find.text('White'), findsOneWidget);
+    expect(find.text('Cometa'), findsOneWidget);
   });
 
   testWidgets('the minimap sits in the top-right corner', (tester) async {

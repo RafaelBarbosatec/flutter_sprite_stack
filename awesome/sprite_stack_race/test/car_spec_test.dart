@@ -6,29 +6,30 @@ void main() {
   test('the garage offers three distinct cars', () {
     expect(
       CarSpec.roster.map((car) => car.id).toList(),
-      ['f1', 'white', 'blue'],
+      ['f1', 'cometa', 'cobra'],
     );
     expect(CarSpec.roster.map((car) => car.id).toSet().length, 3);
   });
 
   test('the new cars keep the slice count their strips were exported with', () {
-    expect(CarSpec.white.slices, 18);
-    expect(CarSpec.white.asset, 'sprites/car/white_car.png');
-    expect(CarSpec.blue.slices, 15);
-    expect(CarSpec.blue.asset, 'sprites/car/blue_car.png');
+    expect(CarSpec.cometa.slices, 18);
+    expect(CarSpec.cometa.asset, 'sprites/car/cometa_car.png');
+    expect(CarSpec.cobra.slices, 15);
+    expect(CarSpec.cobra.asset, 'sprites/car/cobra_car.png');
   });
 
   test('the stats differ, so the garage is a real choice', () {
-    expect(CarSpec.white.acceleration, greaterThan(CarSpec.blue.acceleration));
-    expect(CarSpec.blue.cornering, greaterThan(CarSpec.white.cornering));
+    expect(
+        CarSpec.cometa.acceleration, greaterThan(CarSpec.cobra.acceleration));
+    expect(CarSpec.cobra.cornering, greaterThan(CarSpec.cometa.cornering));
   });
 
   test('the scales put every car at the same on-track width', () {
     // Rendered footprint width = cell width x scale. The strips are 38 px
-    // (F1, 15 slices), 27 px (White, 18) and 24 px (Blue, 15) per cell.
+    // (F1, 15 slices), 27 px (Cometa, 18) and 24 px (Cobra, 15) per cell.
     expect(38 * CarSpec.f1.scale, closeTo(30.4, 0.5));
-    expect(27 * CarSpec.white.scale, closeTo(30, 0.5));
-    expect(24 * CarSpec.blue.scale, closeTo(30, 0.5));
+    expect(27 * CarSpec.cometa.scale, closeTo(30, 0.5));
+    expect(24 * CarSpec.cobra.scale, closeTo(30, 0.5));
   });
 
   test('every car has its front wheels cut out, one socket per side', () {
@@ -77,13 +78,13 @@ void main() {
     expect(480 * spec.yawRateAt(480), closeTo(spec.gripRate, 1e-6));
 
     // More cornering still means more grip.
-    expect(CarSpec.blue.gripRate, greaterThan(CarSpec.white.gripRate));
-    expect(CarSpec.f1.gripRate, greaterThan(CarSpec.blue.gripRate));
+    expect(CarSpec.cobra.gripRate, greaterThan(CarSpec.cometa.gripRate));
+    expect(CarSpec.f1.gripRate, greaterThan(CarSpec.cobra.gripRate));
   });
 
   test('byId falls back to the F1 for an unknown id', () {
     expect(CarSpec.byId('nope').id, 'f1');
-    expect(CarSpec.byId('white').id, 'white');
-    expect(CarSpec.byId('blue').id, 'blue');
+    expect(CarSpec.byId('cometa').id, 'cometa');
+    expect(CarSpec.byId('cobra').id, 'cobra');
   });
 }

@@ -90,8 +90,8 @@ single car used before the garage existed.
 | Car | Aceleração | Curvas | Velocidade | Slices |
 | --- | :---: | :---: | :---: | :---: |
 | F1 (vermelho/prata) | 10 | 10 | 10 | 15 |
-| White (branco/vermelho) | 9 | 6 | 9 | 18 |
-| Blue (azul/branco) | 6 | 9 | 8 | 15 |
+| Cometa (branco/verde) | 9 | 6 | 9 | 18 |
+| Cobra (azul/branco) | 6 | 9 | 8 | 15 |
 
 Adding a car is one const in `CarSpec.roster` plus a horizontal slice strip
 (one cell per slice) declared in `pubspec.yaml`.
