@@ -234,6 +234,13 @@ class SpriteStack {
   /// as the projected ground shadow by the software rasterizer.
   final Uint8List? _footprintMasks;
 
+  /// GPU quad path state, built on the first [renderQuads] call and kept for
+  /// the stack's lifetime.
+  ImageShader? _quadShader;
+  Paint? _quadPaint;
+  Paint? _quadOutlinePaint;
+  List<Image?>? _footprintImages;
+
   /// Default pitch: `asin(0.75)`, the same 0.75 vertical squash the reference
   /// viewer uses for its angled top-down camera.
   static const double defaultPitch = 0.848062078981481;
@@ -493,6 +500,732 @@ class SpriteStack {
       );
     }
     if (pivot != null) canvas.restore();
+  }
+
+  // ---------------------------------------------------------------------
+  // GPU quad path (experimental)
+  // ---------------------------------------------------------------------
+
+  /// Largest strip width, in source pixels, that [renderQuads] will sample as
+  /// one GPU texture.
+  ///
+  /// WebGL and some mobile GPUs cap a texture at 4096 px; the 70-slice
+  /// grandstand strip is 8400 px wide and would not fit. A stack above the cap
+  /// keeps using the software rasterizer — [renderQuads] falls back to
+  /// [render] for it. Raise the value on a target that allows more.
+  static int maxGpuTextureWidth = 4096;
+
+  /// Whether [renderQuads] can sample the whole strip as one GPU texture.
+  bool get fitsGpuTexture => image.width <= maxGpuTextureWidth;
+
+  /// Draws this stack as **textured quads on the GPU** (experimental).
+  ///
+  /// The same picture as [render], through a different machine: every drawn
+  /// slice is a quad in a single [Vertices] batch whose texture coordinates
+  /// point into the strip's [image], and the canvas samples that texture with
+  /// nearest filtering. No pixel is looped over in Dart.
+  ///
+  /// When a pitch so shallow makes a slice project shorter than the lift to
+  /// the next drawn slice, the quad is stretched to cover the step so no line
+  /// of background opens between slices — the same thing the 1x rasterizer
+  /// gets from rounding a slice out to a whole art-pixel row.
+  ///
+  /// It is a separate entry point while the path is being measured; [render]
+  /// stays the reference for bounds, picking and the pixel tests. Known
+  /// differences:
+  ///
+  ///  * a [SliceCut] fade is a cut: a slice is drawn or skipped, there is no
+  ///    ordered dither per art pixel;
+  ///  * the 1 px ink ring is four offset copies of the silhouette (the same
+  ///    technique as the `drawImageRect` fallback), not a dilation of a merged
+  ///    buffer — same thickness, slightly different corners;
+  ///  * sampling happens on the device pixel grid, so a rotated slice's edge
+  ///    can land a pixel away from the 1x rasterizer's;
+  ///  * a strip wider than [maxGpuTextureWidth] is drawn by [render].
+  void renderQuads(
+    Canvas canvas, {
+    required Offset position,
+    double yaw = 0,
+    double pitch = defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    bool outline = true,
+    bool shadow = true,
+    bool pixelSnap = true,
+    Color outlineColor = const Color(0xFF181C24),
+    Color shadowColor = const Color(0x55000000),
+    double roll = 0,
+    double rollPivot = 0,
+    int sliceStep = 1,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+  }) {
+    if (!fitsGpuTexture) {
+      render(
+        canvas,
+        position: position,
+        yaw: yaw,
+        pitch: pitch,
+        scale: scale,
+        spacing: spacing,
+        frame: frame,
+        motion: motion,
+        time: time,
+        cut: cut,
+        outline: outline,
+        shadow: shadow,
+        pixelSnap: pixelSnap,
+        outlineColor: outlineColor,
+        shadowColor: shadowColor,
+        roll: roll,
+        rollPivot: rollPivot,
+        sliceStep: sliceStep,
+        anchor: anchor,
+      );
+      return;
+    }
+
+    final squash = squashFor(pitch);
+    final frameIndex = frameCount == 1 ? 0 : frame.clamp(0, frameCount - 1);
+    final drawPosition = anchor == SpriteStackAnchor.bottomCentre
+        ? position
+        : position +
+            anchorOffset(
+              anchor: anchor,
+              yaw: yaw,
+              pitch: pitch,
+              scale: scale,
+              frame: frameIndex,
+            );
+
+    final pivot = roll == 0
+        ? null
+        : Offset(
+            drawPosition.dx,
+            drawPosition.dy -
+                heightFor(pitch: pitch, spacing: spacing) * scale * rollPivot,
+          );
+    if (pivot != null) {
+      canvas.save();
+      canvas.translate(pivot.dx, pivot.dy);
+      canvas.rotate(roll);
+      canvas.translate(-pivot.dx, -pivot.dy);
+    }
+
+    // The ground slice centre, on the same snapped grid the software
+    // rasterizer uses, so both paths put the prop in the same place.
+    final rawAnchorY = drawPosition.dy - sliceHeight * squash * scale / 2;
+    final originX =
+        pixelSnap ? drawPosition.dx.roundToDouble() : drawPosition.dx;
+    final originY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+
+    final ca = math.cos(yaw);
+    final sa = math.sin(yaw);
+    final w = sliceWidth.toDouble();
+    final h = sliceHeight.toDouble();
+    final n = sliceCount;
+    final step = sliceStep < 1 ? 1 : sliceStep;
+
+    if (shadow) {
+      _renderQuadShadow(
+        canvas,
+        frame: frameIndex,
+        originX: originX,
+        originY: originY,
+        yaw: yaw,
+        squash: squash,
+        scale: scale,
+        color: shadowColor,
+      );
+    }
+
+    final opaque = _opaqueBounds;
+    final maxQuads = math.min(n, 16383);
+    final positions = Float32List(maxQuads * 8);
+    final texels = Float32List(maxQuads * 8);
+    final colors = Int32List(maxQuads * 4);
+    final indices = Uint16List(maxQuads * 6);
+    var quads = 0;
+
+    for (var z = 0; z < n; z++) {
+      if (quads >= maxQuads) break;
+      if (step > 1 && z % step != 0 && z != n - 1) continue;
+      if (cut != null && cut.visibilityAt(z) < 0.5) continue;
+
+      // Only the slice's opaque rectangle becomes a quad: the transparent
+      // margin around the art would be shaded for nothing.
+      double sx0 = 0;
+      double sy0 = 0;
+      double sx1 = w;
+      double sy1 = h;
+      if (opaque != null) {
+        final at = (frameIndex * n + z) * 4;
+        final bx0 = opaque[at];
+        final by0 = opaque[at + 1];
+        final bx1 = opaque[at + 2];
+        final by1 = opaque[at + 3];
+        if (bx1 < bx0) continue; // fully transparent slice
+        sx0 = bx0.toDouble();
+        sy0 = by0.toDouble();
+        sx1 = bx1 + 1.0;
+        sy1 = by1 + 1.0;
+      }
+
+      // Lift and sway snap to the art-pixel grid first (like the software
+      // rasterizer's buffer), then scale to device pixels.
+      final shift = motion?.offsetAt(z, n, time) ?? Offset.zero;
+      final lift = (z * spacing).roundToDouble() * scale;
+      final cx = originX + shift.dx.roundToDouble() * scale;
+      final cy = originY - lift + shift.dy.roundToDouble() * scale;
+
+      final u0 = sx0 - w / 2;
+      final u1 = sx1 - w / 2;
+      final v0 = sy0 - h / 2;
+      final v1 = sy1 - h / 2;
+      final column = z * w;
+      final top = frameIndex * h;
+
+      // At a shallow pitch a slice can project shorter than the lift to the
+      // next drawn slice (the opaque box is only part of the slice height, and
+      // [sliceStep] skips slices), so the quads would leave a line of
+      // background between them. Stretch the quad to cover the step — the
+      // rasterizer never had the gap: a slice always covers at least one
+      // art-pixel row there and the lift is whole rows.
+      final covered = _coverVertical(
+        u0: u0,
+        u1: u1,
+        v0: v0,
+        v1: v1,
+        yaw: yaw,
+        partScale: 1,
+        squash: squash,
+        coverage: spacing * step,
+      );
+      final gu0 = covered.$1;
+      final gu1 = covered.$2;
+      final gv0 = covered.$3;
+      final gv1 = covered.$4;
+
+      final base = quads * 4;
+      final p = base * 2;
+      positions[p] = cx + (gu0 * ca - gv0 * sa) * scale;
+      positions[p + 1] = cy + (gu0 * sa + gv0 * ca) * squash * scale;
+      positions[p + 2] = cx + (gu1 * ca - gv0 * sa) * scale;
+      positions[p + 3] = cy + (gu1 * sa + gv0 * ca) * squash * scale;
+      positions[p + 4] = cx + (gu1 * ca - gv1 * sa) * scale;
+      positions[p + 5] = cy + (gu1 * sa + gv1 * ca) * squash * scale;
+      positions[p + 6] = cx + (gu0 * ca - gv1 * sa) * scale;
+      positions[p + 7] = cy + (gu0 * sa + gv1 * ca) * squash * scale;
+
+      texels[p] = column + sx0;
+      texels[p + 1] = top + sy0;
+      texels[p + 2] = column + sx1;
+      texels[p + 3] = top + sy0;
+      texels[p + 4] = column + sx1;
+      texels[p + 5] = top + sy1;
+      texels[p + 6] = column + sx0;
+      texels[p + 7] = top + sy1;
+
+      colors[base] = 0xFFFFFFFF;
+      colors[base + 1] = 0xFFFFFFFF;
+      colors[base + 2] = 0xFFFFFFFF;
+      colors[base + 3] = 0xFFFFFFFF;
+
+      final i = quads * 6;
+      indices[i] = base;
+      indices[i + 1] = base + 1;
+      indices[i + 2] = base + 2;
+      indices[i + 3] = base;
+      indices[i + 4] = base + 2;
+      indices[i + 5] = base + 3;
+      quads++;
+    }
+
+    if (quads == 0) {
+      if (pivot != null) canvas.restore();
+      return;
+    }
+
+    final vertices = Vertices.raw(
+      VertexMode.triangles,
+      Float32List.sublistView(positions, 0, quads * 8),
+      colors: Int32List.sublistView(colors, 0, quads * 4),
+      textureCoordinates: Float32List.sublistView(texels, 0, quads * 8),
+      indices: Uint16List.sublistView(indices, 0, quads * 6),
+    );
+    final shader = _quadShader ??= ImageShader(
+      image,
+      TileMode.clamp,
+      TileMode.clamp,
+      _identityMatrix,
+      filterQuality: FilterQuality.none,
+    );
+
+    try {
+      if (outline) {
+        final outlinePaint = (_quadOutlinePaint ??= Paint())
+          ..shader = shader
+          ..colorFilter = ColorFilter.mode(outlineColor, BlendMode.srcIn)
+          ..isAntiAlias = false;
+        for (final offset in _outlineOffsets) {
+          canvas.save();
+          canvas.translate(offset.dx * scale, offset.dy * scale);
+          canvas.drawVertices(vertices, BlendMode.modulate, outlinePaint);
+          canvas.restore();
+        }
+      }
+      final bodyPaint = (_quadPaint ??= Paint())
+        ..shader = shader
+        ..colorFilter = null
+        ..isAntiAlias = false;
+      canvas.drawVertices(vertices, BlendMode.modulate, bodyPaint);
+    } finally {
+      vertices.dispose();
+    }
+
+    if (pivot != null) canvas.restore();
+  }
+
+  /// Draws this stack and [parts] as textured quads, merged by height
+  /// (experimental GPU sibling of [renderComposite]).
+  ///
+  /// Every slice of every part becomes its own textured quad, drawn in the
+  /// same bottom-to-top order a merged strip would use, so the parts occlude
+  /// each other like [renderComposite] does. The ground shadow is the union
+  /// of the casters' footprints, composited once so overlapping footprints do
+  /// not darken twice. Returns `false` (drawing nothing) when a strip is
+  /// wider than [maxGpuTextureWidth], so the caller can fall back to the
+  /// software path.
+  bool renderCompositeQuads(
+    Canvas canvas, {
+    required Offset position,
+    required List<SpriteStackPart> parts,
+    double yaw = 0,
+    double pitch = defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    bool outline = true,
+    bool shadow = true,
+    bool pixelSnap = true,
+    Color outlineColor = const Color(0xFF181C24),
+    Color shadowColor = const Color(0x55000000),
+    int sliceStep = 1,
+  }) {
+    if (!fitsGpuTexture) return false;
+    for (final part in parts) {
+      if (!part.stack.fitsGpuTexture) return false;
+    }
+
+    final squash = math.max(squashFor(pitch), 0.1);
+    final frameIndex = frameCount == 1 ? 0 : frame.clamp(0, frameCount - 1);
+    final step = sliceStep < 1 ? 1 : sliceStep;
+
+    // Every slice of the group, in the order a single strip would draw them.
+    final pieces = <_QuadPiece>[];
+    var order = 0;
+    for (var z = 0; z < sliceCount; z++) {
+      if (step > 1 && z % step != 0 && z != sliceCount - 1) continue;
+      final visibility = cut?.visibilityAt(z) ?? 1.0;
+      if (visibility < 0.5) continue;
+      pieces.add(_QuadPiece(
+        stack: this,
+        slice: z,
+        frame: frameIndex,
+        offset: motion?.offsetAt(z, sliceCount, time) ?? Offset.zero,
+        partYaw: 0,
+        partScale: 1,
+        z: z.toDouble(),
+        order: order++,
+      ));
+    }
+    for (final part in parts) {
+      final stack = part.stack;
+      final partFrame =
+          stack.frameCount == 1 ? 0 : part.frame.clamp(0, stack.frameCount - 1);
+      for (var k = 0; k < stack.sliceCount; k++) {
+        pieces.add(_QuadPiece(
+          stack: stack,
+          slice: k,
+          frame: partFrame,
+          offset: part.offset,
+          partYaw: part.yaw,
+          partScale: part.scale,
+          z: part.elevation + k * part.scale,
+          order: order++,
+        ));
+      }
+    }
+    if (pieces.isEmpty) return true;
+    pieces.sort((a, b) {
+      final byHeight = a.z.compareTo(b.z);
+      return byHeight != 0 ? byHeight : a.order.compareTo(b.order);
+    });
+
+    final rawAnchorY = position.dy - sliceHeight * squash * scale / 2;
+    final originX = pixelSnap ? position.dx.roundToDouble() : position.dx;
+    final originY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+
+    if (shadow) {
+      _renderCompositeQuadShadow(
+        canvas,
+        originX: originX,
+        originY: originY,
+        yaw: yaw,
+        squash: squash,
+        scale: scale,
+        color: shadowColor,
+        frame: frameIndex,
+        parts: parts,
+      );
+    }
+
+    final bodyPaint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..isAntiAlias = false;
+
+    if (outline) {
+      final outlinePaint = Paint()
+        ..filterQuality = FilterQuality.none
+        ..isAntiAlias = false
+        ..colorFilter = ColorFilter.mode(outlineColor, BlendMode.srcIn);
+      for (final offset in _outlineOffsets) {
+        for (final piece in pieces) {
+          _drawQuadPiece(
+            canvas,
+            piece: piece,
+            paint: outlinePaint,
+            originX: originX,
+            originY: originY,
+            yaw: yaw,
+            squash: squash,
+            scale: scale,
+            spacing: spacing,
+            coverage: spacing * math.max(step.toDouble(), piece.partScale),
+            shiftX: offset.dx * scale,
+            shiftY: offset.dy * scale,
+          );
+        }
+      }
+    }
+
+    for (final piece in pieces) {
+      _drawQuadPiece(
+        canvas,
+        piece: piece,
+        paint: bodyPaint,
+        originX: originX,
+        originY: originY,
+        yaw: yaw,
+        squash: squash,
+        scale: scale,
+        spacing: spacing,
+        coverage: spacing * math.max(step.toDouble(), piece.partScale),
+      );
+    }
+    return true;
+  }
+
+  /// Draws one slice of a composite quad render with [paint].
+  void _drawQuadPiece(
+    Canvas canvas, {
+    required _QuadPiece piece,
+    required Paint paint,
+    required double originX,
+    required double originY,
+    required double yaw,
+    required double squash,
+    required double scale,
+    required double spacing,
+    required double coverage,
+    double shiftX = 0,
+    double shiftY = 0,
+  }) {
+    final stack = piece.stack;
+    final w = stack.sliceWidth.toDouble();
+    final h = stack.sliceHeight.toDouble();
+    double sx0 = 0;
+    double sy0 = 0;
+    double sx1 = w;
+    double sy1 = h;
+    final opaque = stack._opaqueBounds;
+    if (opaque != null) {
+      final at = (piece.frame * stack.sliceCount + piece.slice) * 4;
+      final bx0 = opaque[at];
+      final by0 = opaque[at + 1];
+      final bx1 = opaque[at + 2];
+      final by1 = opaque[at + 3];
+      if (bx1 < bx0) return;
+      sx0 = bx0.toDouble();
+      sy0 = by0.toDouble();
+      sx1 = bx1 + 1.0;
+      sy1 = by1 + 1.0;
+    }
+
+    final covered = _coverVertical(
+      u0: sx0 - w / 2,
+      u1: sx1 - w / 2,
+      v0: sy0 - h / 2,
+      v1: sy1 - h / 2,
+      yaw: yaw + piece.partYaw,
+      partScale: piece.partScale,
+      squash: squash,
+      coverage: coverage,
+    );
+
+    canvas.save();
+    if (shiftX != 0 || shiftY != 0) {
+      canvas.translate(shiftX, shiftY);
+    }
+    canvas.translate(originX, originY);
+    canvas.translate(0, -piece.z * spacing * scale);
+    canvas.scale(scale, scale * squash);
+    canvas.rotate(yaw);
+    canvas.translate(piece.offset.dx, piece.offset.dy);
+    if (piece.partScale != 1) {
+      canvas.scale(piece.partScale, piece.partScale);
+    }
+    if (piece.partYaw != 0) {
+      canvas.rotate(piece.partYaw);
+    }
+    canvas.drawImageRect(
+      stack.image,
+      Rect.fromLTWH(
+        piece.slice * w + sx0,
+        piece.frame * h + sy0,
+        sx1 - sx0,
+        sy1 - sy0,
+      ),
+      Rect.fromLTRB(covered.$1, covered.$3, covered.$2, covered.$4),
+      paint,
+    );
+    canvas.restore();
+  }
+
+  /// The composite ground shadow of the quad path: every caster's footprint
+  /// flattened, composited once so overlapping footprints do not darken
+  /// twice — the same union the merged rasterizer paints.
+  void _renderCompositeQuadShadow(
+    Canvas canvas, {
+    required double originX,
+    required double originY,
+    required double yaw,
+    required double squash,
+    required double scale,
+    required Color color,
+    required int frame,
+    required List<SpriteStackPart> parts,
+  }) {
+    final ca = math.cos(yaw);
+    final sa = math.sin(yaw);
+
+    final casters = <({
+      SpriteStack stack,
+      int frame,
+      Offset offset,
+      double yaw,
+      double scale,
+    })>[
+      (stack: this, frame: frame, offset: Offset.zero, yaw: 0, scale: 1),
+      for (final part in parts)
+        (
+          stack: part.stack,
+          frame: part.stack.frameCount == 1
+              ? 0
+              : part.frame.clamp(0, part.stack.frameCount - 1),
+          offset: part.offset,
+          yaw: part.yaw,
+          scale: part.scale,
+        ),
+    ];
+
+    // Where the union lands, for the layer's bounds.
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+    for (final caster in casters) {
+      final w = caster.stack.sliceWidth.toDouble();
+      final h = caster.stack.sliceHeight.toDouble();
+      final cy = math.cos(caster.yaw);
+      final sy = math.sin(caster.yaw);
+      for (final u in <double>[-w / 2, w / 2]) {
+        for (final v in <double>[-h / 2, h / 2]) {
+          final lu = u * caster.scale;
+          final lv = v * caster.scale;
+          final pu = caster.offset.dx + lu * cy - lv * sy;
+          final pv = caster.offset.dy + lu * sy + lv * cy;
+          final x = originX + (pu * ca - pv * sa + 2) * scale;
+          final y = originY + ((pu * sa + pv * ca) * squash + 3) * scale;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX) return;
+
+    // The layer carries the shadow's alpha: inside it the silhouettes are
+    // opaque, so a pixel covered twice stays one shadow.
+    final argb = color.toARGB32();
+    final alpha = ((argb >> 24) & 0xFF) / 255.0;
+    final opaque = Color(0xFF000000 | (argb & 0x00FFFFFF));
+    final paint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..isAntiAlias = false
+      ..colorFilter = ColorFilter.mode(opaque, BlendMode.srcIn);
+
+    canvas.saveLayer(
+      Rect.fromLTRB(minX - 1, minY - 1, maxX + 1, maxY + 1),
+      Paint()..color = Color.fromRGBO(0, 0, 0, alpha),
+    );
+    for (final caster in casters) {
+      final stack = caster.stack;
+      final w = stack.sliceWidth.toDouble();
+      final h = stack.sliceHeight.toDouble();
+      final footprint = stack._footprintImage(caster.frame);
+      final Image source;
+      final Rect src;
+      if (footprint != null) {
+        source = footprint;
+        src = Rect.fromLTWH(0, 0, w, h);
+      } else {
+        source = stack.image;
+        src = Rect.fromLTWH(0, caster.frame * h, w, h);
+      }
+      canvas.save();
+      canvas.translate(originX, originY);
+      canvas.translate(2 * scale, 3 * scale);
+      canvas.scale(scale, scale * squash);
+      canvas.rotate(yaw);
+      canvas.translate(caster.offset.dx, caster.offset.dy);
+      if (caster.scale != 1) {
+        canvas.scale(caster.scale, caster.scale);
+      }
+      if (caster.yaw != 0) {
+        canvas.rotate(caster.yaw);
+      }
+      canvas.drawImageRect(
+        source,
+        src,
+        Rect.fromCenter(center: Offset.zero, width: w, height: h),
+        paint,
+      );
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  /// The projected ground shadow of [renderQuads]: the frame's footprint mask
+  /// (built once into an image) or, if that was not possible, the ground
+  /// slice — the same fallback the `drawImageRect` path uses.
+  void _renderQuadShadow(
+    Canvas canvas, {
+    required int frame,
+    required double originX,
+    required double originY,
+    required double yaw,
+    required double squash,
+    required double scale,
+    required Color color,
+  }) {
+    final footprint = _footprintImage(frame);
+    final Image source;
+    final Rect sourceRect;
+    if (footprint != null) {
+      source = footprint;
+      sourceRect = Rect.fromLTWH(
+        0,
+        0,
+        sliceWidth.toDouble(),
+        sliceHeight.toDouble(),
+      );
+    } else {
+      source = image;
+      sourceRect = Rect.fromLTWH(
+        0,
+        frame * sliceHeight.toDouble(),
+        sliceWidth.toDouble(),
+        sliceHeight.toDouble(),
+      );
+    }
+
+    final paint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..isAntiAlias = false
+      ..colorFilter = ColorFilter.mode(color, BlendMode.srcIn);
+    canvas.save();
+    canvas.translate(originX + 2 * scale, originY + 3 * scale);
+    canvas.scale(scale, scale * squash);
+    canvas.rotate(yaw);
+    canvas.drawImageRect(
+      source,
+      sourceRect,
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: sliceWidth.toDouble(),
+        height: sliceHeight.toDouble(),
+      ),
+      paint,
+    );
+    canvas.restore();
+  }
+
+  /// The footprint mask of [frame] as a white image with the mask's alpha,
+  /// built on first use and kept for the stack's lifetime.
+  ///
+  /// Returns `null` when the stack has no pixel data ([fromImage]) or when the
+  /// platform cannot rasterise a picture synchronously.
+  Image? _footprintImage(int frame) {
+    final masks = _footprintMasks;
+    if (masks == null) return null;
+    final cache = _footprintImages ??= List<Image?>.filled(frameCount, null);
+    final cached = cache[frame];
+    if (cached != null) return cached;
+
+    final w = sliceWidth;
+    final h = sliceHeight;
+    final base = frame * w * h;
+    try {
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      final paint = Paint()..color = const Color(0xFFFFFFFF);
+      for (var y = 0; y < h; y++) {
+        var x = 0;
+        while (x < w) {
+          if (masks[base + y * w + x] == 0) {
+            x++;
+            continue;
+          }
+          final start = x;
+          while (x < w && masks[base + y * w + x] != 0) {
+            x++;
+          }
+          canvas.drawRect(
+            Rect.fromLTWH(
+              start.toDouble(),
+              y.toDouble(),
+              (x - start).toDouble(),
+              1,
+            ),
+            paint,
+          );
+        }
+      }
+      final picture = recorder.endRecording();
+      final built = picture.toImageSync(w, h);
+      picture.dispose();
+      return cache[frame] = built;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Projected bounds of the stack for a given camera and scale.
@@ -1904,8 +2637,20 @@ class SpriteStack {
     Offset(1, 0),
   ];
 
-  /// Releases the decoded image. Do not use the stack afterwards.
-  void dispose() => image.dispose();
+  /// Releases the decoded image and the GPU quad path's caches. Do not use the
+  /// stack afterwards.
+  void dispose() {
+    _quadShader?.dispose();
+    _quadShader = null;
+    final footprints = _footprintImages;
+    if (footprints != null) {
+      for (final footprint in footprints) {
+        footprint?.dispose();
+      }
+      _footprintImages = null;
+    }
+    image.dispose();
+  }
 }
 
 /// Reusable typed buffers for the software rasterizer, reducing per-frame
@@ -1940,7 +2685,57 @@ class _RasterScratch {
   }
 }
 
+/// Stretches a quad's rectangle (in its stack's art pixels, around the slice
+/// centre) along the local axis that carries the screen-vertical direction so
+/// its projection covers at least [coverage] parent art pixels.
+///
+/// The quad path needs it at a shallow pitch: a slice's opaque rectangle can
+/// project shorter than the lift to the next drawn slice, and quads would
+/// leave a line of background between slices. The 1x rasterizer never did —
+/// it always paints at least one art-pixel row per slice and the lift is whole
+/// rows. [yaw] is the effective screen yaw (the parent's, plus a part's own),
+/// [partScale] the stack's scale relative to the parent, and [coverage] the
+/// lift between drawn slices in parent art pixels.
+(double, double, double, double) _coverVertical({
+  required double u0,
+  required double u1,
+  required double v0,
+  required double v1,
+  required double yaw,
+  required double partScale,
+  required double squash,
+  required double coverage,
+}) {
+  final cu = math.cos(yaw).abs();
+  final su = math.sin(yaw).abs();
+  final uExtent = u1 - u0;
+  final vExtent = v1 - v0;
+  final projected = (uExtent * su + vExtent * cu) * squash * partScale;
+  if (projected <= 0 || projected >= coverage) return (u0, u1, v0, v1);
+
+  final wanted = coverage / math.max(squash * partScale, 1e-6);
+  if (cu >= su) {
+    final factor = (wanted - uExtent * su) / (vExtent * cu);
+    final mid = (v0 + v1) / 2;
+    final half = vExtent * math.max(1.0, factor) / 2;
+    return (u0, u1, mid - half, mid + half);
+  }
+  final factor = (wanted - vExtent * cu) / (uExtent * su);
+  final mid = (u0 + u1) / 2;
+  final half = uExtent * math.max(1.0, factor) / 2;
+  return (mid - half, mid + half, v0, v1);
+}
+
 final _RasterScratch _sharedScratch = _RasterScratch();
+
+/// Identity matrix for the quad path's [ImageShader]: texture coordinates are
+/// already in strip pixels, so no mapping is needed.
+final Float64List _identityMatrix = Float64List.fromList(<double>[
+  1, 0, 0, 0, //
+  0, 1, 0, 0, //
+  0, 0, 1, 0, //
+  0, 0, 0, 1, //
+]);
 
 _RasterScratch _acquireScratch() {
   if (!_sharedScratch.inUse) {
@@ -1948,6 +2743,39 @@ _RasterScratch _acquireScratch() {
     return _sharedScratch;
   }
   return _RasterScratch()..inUse = true;
+}
+
+/// One slice of a composite quad render: which stack, which slice, where.
+class _QuadPiece {
+  const _QuadPiece({
+    required this.stack,
+    required this.slice,
+    required this.frame,
+    required this.offset,
+    required this.partYaw,
+    required this.partScale,
+    required this.z,
+    required this.order,
+  });
+
+  final SpriteStack stack;
+  final int slice;
+  final int frame;
+
+  /// Ground-slice centre of the part, in the parent's art pixels.
+  final Offset offset;
+
+  /// The part's own rotation, added to the parent's yaw.
+  final double partYaw;
+
+  /// The part's scale relative to the parent.
+  final double partScale;
+
+  /// Height above the parent's ground plane, in parent slices.
+  final double z;
+
+  /// Tie-breaker: the parent's slices come before a part at the same height.
+  final int order;
 }
 
 /// One slice of a composite render: which stack, which slice, where.

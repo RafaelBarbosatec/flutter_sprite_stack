@@ -351,6 +351,124 @@ class SpriteStackGroup {
     if (pivot != null) canvas.restore();
   }
 
+  /// Draws the parent and every visible child as textured quads the canvas
+  /// samples on the GPU (experimental — see [SpriteStack.renderQuads]).
+  ///
+  /// Same parameters and semantics as [render]: the parts share the parent's
+  /// height order, outline and shadow. Falls back to [render] when a strip is
+  /// wider than [SpriteStack.maxGpuTextureWidth].
+  void renderQuads(
+    Canvas canvas, {
+    required Offset position,
+    double yaw = 0,
+    double pitch = SpriteStack.defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    bool outline = true,
+    bool shadow = true,
+    bool pixelSnap = true,
+    Color outlineColor = const Color(0xFF181C24),
+    Color shadowColor = const Color(0x55000000),
+    double roll = 0,
+    double rollPivot = 0,
+    int sliceStep = 1,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+  }) {
+    var fits = stack.fitsGpuTexture;
+    if (fits) {
+      for (final child in children) {
+        if (child.visible && !child.stack.fitsGpuTexture) {
+          fits = false;
+          break;
+        }
+      }
+    }
+    if (!fits) {
+      render(
+        canvas,
+        position: position,
+        yaw: yaw,
+        pitch: pitch,
+        scale: scale,
+        spacing: spacing,
+        frame: frame,
+        motion: motion,
+        time: time,
+        cut: cut,
+        outline: outline,
+        shadow: shadow,
+        pixelSnap: pixelSnap,
+        outlineColor: outlineColor,
+        shadowColor: shadowColor,
+        roll: roll,
+        rollPivot: rollPivot,
+        sliceStep: sliceStep,
+        anchor: anchor,
+      );
+      return;
+    }
+
+    final frameIndex =
+        stack.frameCount == 1 ? 0 : frame.clamp(0, stack.frameCount - 1);
+    final drawPosition = anchor == SpriteStackAnchor.bottomCentre
+        ? position
+        : position +
+            stack.anchorOffset(
+              anchor: anchor,
+              yaw: yaw,
+              pitch: pitch,
+              scale: scale,
+              frame: frameIndex,
+            );
+
+    final pivot = roll == 0
+        ? null
+        : Offset(
+            drawPosition.dx,
+            drawPosition.dy -
+                stack.heightFor(pitch: pitch, spacing: spacing) *
+                    scale *
+                    rollPivot,
+          );
+    if (pivot != null) {
+      canvas.save();
+      canvas.translate(pivot.dx, pivot.dy);
+      canvas.rotate(roll);
+      canvas.translate(-pivot.dx, -pivot.dy);
+    }
+
+    final parts = <SpriteStackPart>[
+      for (final child in children)
+        if (child.visible) _partFor(child),
+    ];
+
+    stack.renderCompositeQuads(
+      canvas,
+      position: drawPosition,
+      parts: parts,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      frame: frameIndex,
+      motion: motion,
+      time: time,
+      cut: cut,
+      outline: outline,
+      shadow: shadow,
+      pixelSnap: pixelSnap,
+      outlineColor: outlineColor,
+      shadowColor: shadowColor,
+      sliceStep: sliceStep,
+    );
+
+    if (pivot != null) canvas.restore();
+  }
+
   /// The part a child draws as: its own stack plus the pose, taken from the
   /// socket it is attached to when it has one.
   SpriteStackPart _partFor(SpriteStackChild child) {

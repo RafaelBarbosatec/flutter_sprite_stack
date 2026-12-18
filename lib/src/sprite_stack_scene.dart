@@ -405,6 +405,32 @@ class SpriteStackSceneStats {
       'tiny $tooSmall, cut $cutouts, slices $slicesDrawn/$slicesTotal';
 }
 
+/// The two ways a prop is drawn — the software rasterizer
+/// ([SpriteStack.render]) and the GPU quad path ([SpriteStack.renderQuads]) —
+/// share the same call signature, so the scene picks one per paint without
+/// branching on every argument.
+typedef _SpriteStackDraw = void Function(
+  Canvas canvas, {
+  required Offset position,
+  double yaw,
+  double pitch,
+  double scale,
+  double spacing,
+  int frame,
+  StackMotion? motion,
+  double time,
+  SliceCut? cut,
+  bool outline,
+  bool shadow,
+  bool pixelSnap,
+  Color outlineColor,
+  Color shadowColor,
+  double roll,
+  double rollPivot,
+  int sliceStep,
+  SpriteStackAnchor anchor,
+});
+
 /// A set of sprite stacks drawn with an orbiting 3D camera.
 ///
 /// The renderer stays [SpriteStack] itself: the scene only projects each prop's
@@ -500,6 +526,18 @@ class SpriteStackScene {
   /// Whether props draw their ground shadow at all. [SpriteStackSceneObject.shadow]
   /// still applies per object.
   bool drawShadows = true;
+
+  /// Draws every prop with [SpriteStack.renderQuads] instead of the software
+  /// rasterizer (experimental).
+  ///
+  /// Same picture, different machine: each prop goes out as one batch of
+  /// textured quads the canvas samples on the GPU, so orbiting the camera no
+  /// longer rasterises every prop pixel by pixel in Dart. Props whose strip is
+  /// wider than [SpriteStack.maxGpuTextureWidth] keep the software path.
+  ///
+  /// Off by default while the path is being measured. Bounds, picking and
+  /// collision do not change with it: they never read the rendered pixels.
+  bool gpuQuads = false;
 
   /// Whether distant props drop cross-sections they cannot show.
   ///
@@ -1639,7 +1677,9 @@ class SpriteStackScene {
             : const Color(0xFF000000);
         canvas.saveLayer(projection.bounds.inflate(4), layerPaint);
       }
-      object.stack.render(
+      final _SpriteStackDraw drawStack =
+          gpuQuads ? object.stack.renderQuads : object.stack.render;
+      drawStack(
         canvas,
         position: projection.position,
         yaw: projection.yaw,
@@ -1740,6 +1780,7 @@ class SpriteStackScene {
       drawShadows,
       sliceLod,
       sliceLodPixels,
+      gpuQuads,
     );
 
     final sky = this.sky;

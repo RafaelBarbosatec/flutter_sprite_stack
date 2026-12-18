@@ -2,6 +2,17 @@
 
 ### Added
 
+- **Experimental GPU quad path: `SpriteStack.renderQuads` and
+  `SpriteStackScene.gpuQuads`.** Every drawn slice goes out as a quad in one
+  `Vertices` batch whose texture coordinates point at the strip; the canvas
+  samples it on the GPU with nearest filtering, so the software rasterizer's
+  per-pixel loop does not run. Anchor, roll, cut, slice step, motion, outline
+  and ground shadow are all there, and the tile grid is the same one `render`
+  uses so both put a prop in the same place. `render` stays the reference for
+  bounds, picking and the pixel tests. Strips wider than
+  `SpriteStack.maxGpuTextureWidth` (4096 px — the 70-slice grandstand is
+  8400 px) fall back to the software path. The example's orbit scene has a
+  `GPU quads` switch and a frame-time readout to compare both on a device.
 - **`SpriteStackGroupImageTurntable`: a group baked per pose (body yaw ×
   steering).** A `SpriteStackGroup` merges the chassis and its `SpriteStackChild`
   parts into one buffer — one outline, one shadow — but a child has its own
@@ -14,6 +25,12 @@
   `drawImageRect` per frame, and an unbaked pose falls back to a live
   `group.render`. The children are mutated while baking (their `yaw` is set per
   steering bucket) and left straight afterwards.
+- **`SpriteStackGroup.renderQuads` / `SpriteStack.renderCompositeQuads`:** the
+  same GPU quad path for a group — every slice of every part becomes a quad in
+  merged height order, so a chassis and its steering wheels occlude each other
+  like the baked group; the ground shadow is the union of the casters'
+  footprints composited once, and a strip too wide for a GPU texture falls
+  back to the software render.
 - **`SpriteStackImageTurntable` gained the hooks a game needs around the bake:**
   `footprint` (the ground-slice box), `paintBounds(yaw)` (everything the stack
   paints at that yaw, relative to the draw position — for culling against the
@@ -33,6 +50,16 @@
   with `kDemoShadow` in `example/lib/demo_shadow.dart`.
 
 ### Fixed
+
+- **`renderQuads` no longer shows the sprite's slices at a shallow pitch.**
+  With the pitch near zero a slice's opaque rectangle can project shorter than
+  the lift to the next drawn slice (worse still when `sliceStep` skips slices),
+  and the quads left a thin line of background between slices — the sprite
+  read as stacked slices. The quad is now stretched along the local axis that
+  carries the screen-vertical direction until it covers the step, texture
+  included; the ink and shadow passes share the same vertices. The 1x
+  rasterizer never had the gap because a slice always covers at least one
+  art-pixel row and the lift is whole rows.
 
 - **`SpriteStackWidget` no longer twitches when its stack is swapped for a new
   instance.** A palette swap (`withPalette` / `withHueShift`) returns a new
