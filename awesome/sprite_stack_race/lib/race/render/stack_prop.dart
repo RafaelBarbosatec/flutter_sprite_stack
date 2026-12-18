@@ -1,6 +1,5 @@
 import 'package:bonfire/bonfire.dart';
-
-import 'cached_stack.dart';
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 /// Static scenery (tree, house...) drawn from a pre-rendered sprite stack.
 ///
@@ -18,7 +17,7 @@ class StackProp extends GameComponent {
     position = center - size / 2;
   }
 
-  final CachedStack visual;
+  final SpriteStackImageTurntable visual;
   final double yaw;
 
   /// When set, a small solid circle at the ground point blocks vehicles.
@@ -33,10 +32,12 @@ class StackProp extends GameComponent {
   /// a tree would be culled while its crown is still on screen.
   @override
   Rect get cullingRect {
+    // `paintBounds` is relative to the stack's anchor — the bottom-centre of
+    // the footprint — while `position` is the top-left corner of the box.
     final b = visual.paintBounds(yaw);
     return Rect.fromLTWH(
       position.x + size.x / 2 + b.left,
-      position.y + size.y / 2 + b.top,
+      position.y + size.y + b.top,
       b.width,
       b.height,
     );
@@ -63,7 +64,7 @@ class StackProp extends GameComponent {
     super.render(canvas);
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
-    visual.paint(canvas, yaw);
+    visual.draw(canvas, Offset(0, size.y / 2), yaw);
     canvas.restore();
   }
 }

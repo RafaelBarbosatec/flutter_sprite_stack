@@ -263,12 +263,29 @@ class SpriteStackImageTurntable {
 
   final Map<int, BakedSpriteStackImage> _frames = {};
 
+  final Map<int, ui.Rect> _bounds = {};
+
   Future<void>? _warmUp;
 
   bool _disposed = false;
 
+  /// Set when the platform cannot rasterise a `Picture` into an image.
+  ///
+  /// The turntable then stops baking and [draw] keeps rendering live: slower,
+  /// but the prop still shows up.
+  bool _imagesUnavailable = false;
+
   /// Yaw covered by a single bucket, in radians.
   double get yawStep => 2 * math.pi / buckets;
+
+  /// Size of the stack's ground-slice footprint on screen.
+  ///
+  /// Only the ground slice: a tall prop reaches far above it, so culling has
+  /// to use [paintBounds] instead.
+  ui.Size get footprint => ui.Size(
+        stack.sliceWidth * scale,
+        stack.sliceHeight * SpriteStack.squashFor(pitch) * scale,
+      );
 
   /// How many buckets have been baked so far.
   int get bakedFrameCount => _frames.length;
@@ -285,6 +302,37 @@ class SpriteStackImageTurntable {
   /// The baked image for [yaw], or `null` if that bucket is not ready yet.
   BakedSpriteStackImage? frameFor(double yaw) => _frames[bucketFor(yaw)];
 
+  /// Everything the stack paints at [yaw], relative to the `position` passed
+  /// to [draw].
+  ///
+  /// The footprint is only the ground slice, so a tree reaches well above it
+  /// and a wide prop far to the sides. Culling against this rect — instead of
+  /// the footprint — keeps a prop from popping out while its body is still on
+  /// screen. The rect carries the same 3 px of slack the baked textures bake
+  /// in, so it covers the outline and the shadow's sideways offset.
+  ui.Rect paintBounds(double yaw) {
+    final index = bucketFor(yaw);
+    return _bounds.putIfAbsent(index, () {
+      final bounds = stack.boundsFor(
+        yaw: index * yawStep,
+        pitch: pitch,
+        roll: roll,
+        rollPivot: rollPivot,
+        scale: scale,
+        spacing: spacing,
+        outline: outline,
+        shadow: shadow,
+      );
+      const pad = 3.0;
+      return ui.Rect.fromLTWH(
+        -bounds.ground.dx - pad,
+        -bounds.ground.dy - pad,
+        (bounds.size.width + pad * 2).ceilToDouble(),
+        (bounds.size.height + pad * 2).ceilToDouble(),
+      );
+    });
+  }
+
   /// Bakes every bucket, once, and shares the work between callers.
   ///
   /// Await this in `onLoad` so the first full turn does not hitch. Buckets
@@ -296,10 +344,25 @@ class SpriteStackImageTurntable {
 
   Future<void> _warmUpAll() async {
     for (var i = 0; i < buckets; i++) {
-      if (_disposed) return;
-      if (_frames.containsKey(i)) continue;
+      if (_disposed || _imagesUnavailable) return;
+      await _bakeBucket(i);
+    }
+  }
+
+  /// Rasterises only the bucket [yaw] falls into.
+  ///
+  /// For props that never turn — a row of stands on a straight — this bakes
+  /// one texture instead of the whole turntable.
+  Future<void> bakeYaw(double yaw) async {
+    if (_disposed) return;
+    await _bakeBucket(bucketFor(yaw));
+  }
+
+  Future<void> _bakeBucket(int index) async {
+    if (_disposed || _imagesUnavailable || _frames.containsKey(index)) return;
+    try {
       final frame = await stack.bakeImage(
-        yaw: i * yawStep,
+        yaw: index * yawStep,
         pitch: pitch,
         roll: roll,
         rollPivot: rollPivot,
@@ -315,7 +378,11 @@ class SpriteStackImageTurntable {
         frame.dispose();
         return;
       }
-      _frames[i] = frame;
+      _frames[index] = frame;
+    } catch (_) {
+      // No `Picture.toImage` on this platform: stop baking and let `draw` keep
+      // rendering live.
+      _imagesUnavailable = true;
     }
   }
 
@@ -356,5 +423,6 @@ class SpriteStackImageTurntable {
       frame.dispose();
     }
     _frames.clear();
+    _bounds.clear();
   }
 }

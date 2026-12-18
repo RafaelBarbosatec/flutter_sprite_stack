@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
-import '../render/cached_stack.dart';
 import '../render/stack_prop.dart';
 import '../track/track.dart';
 
@@ -20,9 +19,9 @@ class Scenery extends GameComponent {
   final void Function(Object error)? onError;
 
   final List<SpriteStack> _stacks = [];
-  CachedStack? _tree;
-  CachedStack? _house;
-  CachedStack? _grandstand;
+  SpriteStackImageTurntable? _tree;
+  SpriteStackImageTurntable? _house;
+  SpriteStackImageTurntable? _grandstand;
 
   /// Grandstand bays along the start/finish straight. Planned in [onLoad] so
   /// the (70-slice) picture is warmed before the first frame.
@@ -53,16 +52,16 @@ class Scenery extends GameComponent {
       );
       _stacks.addAll([treeStack, houseStack, grandstandStack]);
 
-      _tree = CachedStack(treeStack, scale: 2, buckets: 8);
-      _house = CachedStack(houseStack, scale: 2, buckets: 4);
-      _grandstand =
-          CachedStack(grandstandStack, scale: _standScale, buckets: 24);
+      _tree = SpriteStackImageTurntable(treeStack, scale: 2, buckets: 8);
+      _house = SpriteStackImageTurntable(houseStack, scale: 2, buckets: 4);
+      _grandstand = SpriteStackImageTurntable(grandstandStack,
+          scale: _standScale, buckets: 24);
 
       // Rasterise the props once. A stack costs one draw call per palette
       // colour every frame while it is a picture; as an image it is a single
       // textured quad, which is what lets a row of stands exist at all.
-      await _tree!.bake();
-      await _house!.bake();
+      await _tree!.warmUp();
+      await _house!.warmUp();
 
       _stands = planGrandstands(track);
       // Only the buckets the row actually uses: the stands never turn, so
@@ -99,8 +98,8 @@ class Scenery extends GameComponent {
   }
 
   List<StackProp> _buildProps({
-    required CachedStack tree,
-    required CachedStack house,
+    required SpriteStackImageTurntable tree,
+    required SpriteStackImageTurntable house,
   }) {
     final rnd = math.Random(7);
     final props = <StackProp>[];

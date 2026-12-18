@@ -1,5 +1,27 @@
 ## Unreleased
 
+### Added
+
+- **`SpriteStackGroupImageTurntable`: a group baked per pose (body yaw ×
+  steering).** A `SpriteStackGroup` merges the chassis and its `SpriteStackChild`
+  parts into one buffer — one outline, one shadow — but a child has its own
+  `yaw`, so a plain turntable is not enough: the front wheels of a car turn
+  while the body keeps its heading. The new cache is a grid of `buckets` yaws
+  times `steerBuckets` steering angles from `-steerLock` to `+steerLock`, each
+  pose rasterised once into a `ui.Image` (`warmUp()`, `draw(canvas, position,
+  yaw, steer)`, `imageFor`, `paintBounds`, `dispose`). Both axes are quantised
+  — pixel art hides a few degrees — so a steered car still costs one
+  `drawImageRect` per frame, and an unbaked pose falls back to a live
+  `group.render`. The children are mutated while baking (their `yaw` is set per
+  steering bucket) and left straight afterwards.
+- **`SpriteStackImageTurntable` gained the hooks a game needs around the bake:**
+  `footprint` (the ground-slice box), `paintBounds(yaw)` (everything the stack
+  paints at that yaw, relative to the draw position — for culling against the
+  body instead of the footprint), and `bakeYaw(yaw)` to rasterise a single
+  bucket for props that never turn. A platform that cannot rasterise a
+  `Picture` now stops baking instead of failing, and `draw` stays on the live
+  render path.
+
 ### Fixed
 
 - **`SpriteStackWidget` no longer twitches when its stack is swapped for a new

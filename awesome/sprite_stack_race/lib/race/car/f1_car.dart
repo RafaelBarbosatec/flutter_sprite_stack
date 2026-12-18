@@ -6,8 +6,6 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'bot_controller.dart';
 import 'car_collision.dart';
-import '../render/cached_stack.dart';
-import '../render/cached_group.dart';
 import 'car_controller.dart';
 import '../../garage/car_spec.dart';
 import '../../garage/livery.dart';
@@ -92,8 +90,8 @@ class F1Car extends Player with WithCollision implements BumpableBody {
 
   /// Either the whole car baked per yaw, or (when the front wheels are their
   /// own stacks) the chassis plus wheels baked per yaw × steering.
-  CachedStack? _visual;
-  CachedGroup? _group;
+  SpriteStackImageTurntable? _visual;
+  SpriteStackGroupImageTurntable? _group;
 
   /// Every stack this car owns: the chassis and, when split, the two wheels.
   final List<SpriteStack> _stacks = [];
@@ -140,10 +138,14 @@ class F1Car extends Player with WithCollision implements BumpableBody {
       final split = spec.wheels;
       if (split == null) {
         final stack = await _loadStack(spec.asset, spec.slices);
-        final visual = CachedStack(stack, scale: spec.scale, buckets: buckets);
+        final visual = SpriteStackImageTurntable(
+          stack,
+          scale: spec.scale,
+          buckets: buckets,
+        );
         // Bake to a texture at load: the player car is drawn every frame, and
         // a picture would replay its colour-grouped points each time.
-        await visual.bake();
+        await visual.warmUp();
         _visual = visual;
       } else {
         // The chassis keeps the rear tyres; the front pair is its own stack
@@ -169,12 +171,12 @@ class F1Car extends Player with WithCollision implements BumpableBody {
             ),
           ],
         );
-        final visual = CachedGroup(
+        final visual = SpriteStackGroupImageTurntable(
           group,
           scale: spec.scale,
           buckets: buckets,
         );
-        await visual.bake();
+        await visual.warmUp();
         _group = visual;
       }
     } catch (e) {
@@ -612,9 +614,20 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
     if (group != null) {
-      group.paint(canvas, _heading - math.pi / 2, _steer);
+      // `draw` anchors the ground point, which sits half a footprint below
+      // the centre the canvas was moved to.
+      group.draw(
+        canvas,
+        Offset(0, group.footprint.height / 2),
+        _heading - math.pi / 2,
+        _steer,
+      );
     } else {
-      visual!.paint(canvas, _heading - math.pi / 2);
+      visual!.draw(
+        canvas,
+        Offset(0, visual.footprint.height / 2),
+        _heading - math.pi / 2,
+      );
     }
     canvas.restore();
   }
