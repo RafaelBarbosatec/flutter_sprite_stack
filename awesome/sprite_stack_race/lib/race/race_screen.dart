@@ -90,12 +90,10 @@ class _RaceScreenState extends State<RaceScreen> {
   final DriveInput _input = DriveInput();
   late final SkidMarks _skids = SkidMarks(_track);
 
-  /// Exhaust smoke is switched off for now: the pooled version is in place
-  /// and tested, but it is parked until the look is worth its frame cost.
-  /// Flip to `true` to bring it back — nothing else has to change.
-  static const bool _showSmoke = false;
-
-  late final SmokeTrail? _smoke = _showSmoke ? SmokeTrail(_track) : null;
+  /// Tyre smoke rises off the rear contact patches while the car brakes.
+  /// One pooled component for the whole race, so it costs nothing until a
+  /// car actually locks its wheels.
+  late final SmokeTrail _smoke = SmokeTrail(_track);
 
   /// Five red lights over the grid, then the race starts.
   final ValueNotifier<StartLightsStatus> _lightsStatus =
@@ -291,7 +289,7 @@ class _RaceScreenState extends State<RaceScreen> {
       components: [
         TrackGround(_track),
         _skids,
-        if (_smoke != null) _smoke,
+        _smoke,
         Scenery(track: _track, onError: _onLoadError),
         Helicopter(track: _track, onError: _onLoadError),
         _startLights,

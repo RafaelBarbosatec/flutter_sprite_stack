@@ -6,14 +6,15 @@ import 'package:bonfire/bonfire.dart';
 
 import '../track/track.dart';
 
-/// Exhaust smoke, kept in one fixed pool.
+/// Tyre smoke, kept in one fixed pool.
 ///
-/// The old version built a `ParticleSystemComponent` per puff and added it to
-/// the game. Three cars flat out emit ~75 puffs a second, so the race was
-/// adding and removing ~150 components a second: each with its own `Paint`,
-/// closures, particle objects and Bonfire lifecycle (async `onLoad`, priority
-/// insertion). That churn showed up as a hitch every few seconds once the
-/// minimap and the skid marks had stopped costing anything.
+/// Every puff is lit while a car locks its wheels, off the same rear contact
+/// patches the skid marks come from. (It used to be exhaust smoke that
+/// followed every car around, at ~75 puffs a second — and each puff was a
+/// `ParticleSystemComponent` added to and removed from the game, ~150
+/// component churns a second: own `Paint`, closures, particle objects, async
+/// `onLoad`, priority insertion. That churn showed up as a hitch every few
+/// seconds once the minimap and the skid marks had stopped costing anything.)
 ///
 /// Now every puff is ten floats in a fixed-size pool owned by this single
 /// component. Emitting allocates nothing, dying swaps the last puff into the
@@ -30,9 +31,9 @@ class SmokeTrail extends GameComponent {
 
   /// Hard cap on puffs alive at once.
   ///
-  /// A car emits at most every 40 ms and a puff lives at most a second, so
-  /// three cars need ~75 slots in the worst case; 160 leaves room for a fourth
-  /// grid slot without ever growing.
+  /// A braking car puffs twice every 70 ms and a puff lives under a second:
+  /// three cars braking together need ~60 slots at the very worst, so 160
+  /// leaves room for a fuller grid without ever growing.
   final int capacity;
 
   /// Floats per puff.
@@ -83,18 +84,19 @@ class SmokeTrail extends GameComponent {
     final index = _count < capacity ? _count++ : capacity - 1;
     final at = index * _stride;
 
-    final startSize = 3 + random.nextInt(2) * 1.0;
-    final grow = (7 + random.nextDouble() * 5) * (0.7 + intensity * 0.5);
+    // Small puffs: rubber smoke is a thin wisp at the wheel, not a cloud.
+    final startSize = 2 + random.nextInt(2) * 1.0;
+    final grow = (4 + random.nextDouble() * 3) * (0.7 + intensity * 0.5);
 
     _puffs[at + _x] = x;
     _puffs[at + _y] = y;
     _puffs[at + _vx] = vx;
     _puffs[at + _vy] = vy;
-    // Warm exhaust smoke rises (screen up) while it slows down.
+    // Hot rubber smoke drifts up the screen while it slows down.
     _puffs[at + _ax] = -vx * 1.4;
-    _puffs[at + _ay] = -26 - vy * 1.4;
+    _puffs[at + _ay] = -18 - vy * 1.4;
     _puffs[at + _age] = 0;
-    _puffs[at + _life] = 0.55 + random.nextDouble() * 0.45;
+    _puffs[at + _life] = 0.35 + random.nextDouble() * 0.35;
     _puffs[at + _size] = startSize;
     _puffs[at + _grow] = grow;
   }
