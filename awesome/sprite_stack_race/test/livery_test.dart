@@ -63,6 +63,31 @@ void main() {
     stack.dispose();
   });
 
+  test('the garage hides the paint the car already wears', () {
+    // The F1 is red, the Cometa's trim is green and the Cobra is blue: each
+    // card would otherwise show its own colour twice (Original + a chip).
+    expect(
+      liveryOptionsFor(0).map((livery) => livery.name),
+      isNot(contains('Vermelho')),
+    );
+    expect(
+      liveryOptionsFor(130).map((livery) => livery.name),
+      isNot(contains('Verde')),
+    );
+    expect(
+      liveryOptionsFor(212).map((livery) => livery.name),
+      isNot(contains('Azul')),
+    );
+    // A hue a few degrees off still counts, across the 0/360 seam.
+    expect(
+      liveryOptionsFor(350).map((livery) => livery.name),
+      isNot(contains('Vermelho')),
+    );
+    // The other paints stay, and a neutral grey car keeps all of them.
+    expect(liveryOptionsFor(0).length, liveryOptions.length - 1);
+    expect(liveryOptionsFor(60).length, liveryOptions.length);
+  });
+
   test('a paint lives inside the CarSpec that carries it', () {
     const azul = Livery(name: 'Azul', hue: 212);
     final painted = CarSpec.f1.withLivery(azul);

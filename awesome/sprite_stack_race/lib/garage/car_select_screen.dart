@@ -505,7 +505,7 @@ class _LiveryPicker extends StatelessWidget {
       children: [
         if (!compact) const Text('PINTURA', style: _label),
         _chip(null, baseHue, 'Original', size),
-        for (final livery in liveryOptions)
+        for (final livery in liveryOptionsFor(baseHue))
           _chip(livery, livery.hue, livery.name, size),
       ],
     );

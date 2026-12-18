@@ -101,7 +101,7 @@ void main() {
       closeTo(844 / 2, 3),
     );
     expect(
-      tester.getCenter(find.byKey(const ValueKey('car-white'))).dx,
+      tester.getCenter(find.byKey(const ValueKey('car-cometa'))).dx,
       greaterThan(centre),
     );
   });
@@ -185,7 +185,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(
-      tester.getCenter(find.byKey(const ValueKey('car-white'))).dx,
+      tester.getCenter(find.byKey(const ValueKey('car-cometa'))).dx,
       closeTo(1280 / 2, 4),
     );
   });
