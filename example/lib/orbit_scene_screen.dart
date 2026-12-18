@@ -28,8 +28,12 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
   Duration _lastElapsed = Duration.zero;
   bool _autoRotate = true;
   bool _dragging = false;
+  bool _gpuQuads = false;
   bool _loading = true;
   String? _error;
+
+  /// Smoothed frame time, for comparing the two render paths on device.
+  double _frameMs = 0;
 
   @override
   void initState() {
@@ -126,6 +130,10 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
         : (elapsed - _lastElapsed).inMicroseconds / 1000000;
     _lastElapsed = elapsed;
     _time += dt;
+    if (dt > 0) {
+      final ms = dt * 1000;
+      _frameMs = _frameMs == 0 ? ms : _frameMs * 0.9 + ms * 0.1;
+    }
     if (_autoRotate && !_dragging) _yaw += dt * 0.18;
 
     // The picture only changes while the camera does. A change of detail waits
@@ -158,7 +166,26 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Orbit scene')),
+      appBar: AppBar(
+        title: const Text('Orbit scene'),
+        actions: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('GPU quads', style: TextStyle(fontSize: 12)),
+              Switch(
+                value: _gpuQuads,
+                onChanged: (value) {
+                  setState(() {
+                    _gpuQuads = value;
+                    _scene.gpuQuads = value;
+                  });
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanStart: (_) => _dragging = true,
@@ -211,6 +238,8 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
                       ),
                       const SizedBox(width: 6),
                       Text(
+                        '${_frameMs.toStringAsFixed(1)} ms · '
+                        '${_gpuQuads ? 'gpu quads' : 'software'} · '
                         'q${_governor.level} · '
                         '${_scene.stats.slicesDrawn}/${_scene.stats.slicesTotal} '
                         'slices · ${_scene.stillFrameHits} cached',

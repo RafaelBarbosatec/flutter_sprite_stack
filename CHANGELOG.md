@@ -2,6 +2,17 @@
 
 ### Added
 
+- **Experimental GPU quad path: `SpriteStack.renderQuads` and
+  `SpriteStackScene.gpuQuads`.** Every drawn slice goes out as a quad in one
+  `Vertices` batch whose texture coordinates point at the strip; the canvas
+  samples it on the GPU with nearest filtering, so the software rasterizer's
+  per-pixel loop does not run. Anchor, roll, cut, slice step, motion, outline
+  and ground shadow are all there, and the tile grid is the same one `render`
+  uses so both put a prop in the same place. `render` stays the reference for
+  bounds, picking and the pixel tests. Strips wider than
+  `SpriteStack.maxGpuTextureWidth` (4096 px — the 70-slice grandstand is
+  8400 px) fall back to the software path. The example's orbit scene has a
+  `GPU quads` switch and a frame-time readout to compare both on a device.
 - **`SpriteStackGroupImageTurntable`: a group baked per pose (body yaw ×
   steering).** A `SpriteStackGroup` merges the chassis and its `SpriteStackChild`
   parts into one buffer — one outline, one shadow — but a child has its own

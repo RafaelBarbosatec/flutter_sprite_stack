@@ -1,0 +1,353 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// The GPU quad path: the same stack drawn as textured quads the canvas
+/// samples, compared against the software rasterizer it replaces.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('draws the same pixels as the software rasterizer when axis aligned',
+      () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    const position = ui.Offset(32, 60);
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      spacing: 8,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: false,
+    );
+    final quads = await _render(
+      stack,
+      quads: true,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      spacing: 8,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: false,
+    );
+
+    // Ground slice: 8x8 at scale 4, centred on (32, 44). Top slice: 8 art px
+    // higher, so it ends at y = 52 and the red ground shows below it.
+    expect(_pixelAt(quads, 64, 32, 24), _pixelAt(software, 64, 32, 24));
+    expect(_pixelAt(quads, 64, 32, 56), _pixelAt(software, 64, 32, 56));
+    expect(_pixelAt(quads, 64, 32, 24), 0xFF00FF00);
+    expect(_pixelAt(quads, 64, 32, 56), 0xFFFF0000);
+
+    expect(
+      _opaqueCount(quads, 64, 80),
+      _opaqueCount(software, 64, 80),
+    );
+  });
+
+  test('rotates with the same silhouette (nearest neighbours, no AA)',
+      () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    const position = ui.Offset(48, 72);
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 96,
+      height: 96,
+      scale: 4,
+      pitch: 0.9,
+      yaw: 0.6,
+      outline: true,
+      shadow: false,
+    );
+    final quads = await _render(
+      stack,
+      quads: true,
+      position: position,
+      width: 96,
+      height: 96,
+      scale: 4,
+      pitch: 0.9,
+      yaw: 0.6,
+      outline: true,
+      shadow: false,
+    );
+
+    final softwareInk = _inkRect(software, 96, 96)!;
+    final quadsInk = _inkRect(quads, 96, 96)!;
+    expect(quadsInk.left, closeTo(softwareInk.left, 2));
+    expect(quadsInk.top, closeTo(softwareInk.top, 2));
+    expect(quadsInk.right, closeTo(softwareInk.right, 2));
+    expect(quadsInk.bottom, closeTo(softwareInk.bottom, 2));
+
+    final softwareCount = _opaqueCount(software, 96, 96);
+    final quadsCount = _opaqueCount(quads, 96, 96);
+    expect(quadsCount, greaterThan(softwareCount * 0.85));
+    expect(quadsCount, lessThan(softwareCount * 1.15));
+
+    // Nearest sampling: every opaque pixel is the ink tint or one of the two
+    // slice colours — no blended edge.
+    const ink = 0xFF181C24;
+    for (var y = 0; y < 96; y++) {
+      for (var x = 0; x < 96; x++) {
+        final color = _pixelAt(quads, 96, x, y);
+        if ((color >> 24) == 0) continue;
+        expect(
+          color,
+          anyOf(ink, 0xFFFF0000, 0xFF00FF00),
+          reason: 'pixel ($x, $y) is $color',
+        );
+      }
+    }
+  });
+
+  test('paints the projected ground shadow in the footprint', () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    const position = ui.Offset(32, 60);
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: true,
+    );
+    final quads = await _render(
+      stack,
+      quads: true,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: true,
+    );
+
+    // The shadow sits 8 px right and 12 px down from the ground centre and
+    // this pixel is below the body, so only the shadow can paint it.
+    final alpha = _pixelAt(quads, 64, 30, 68) >>> 24;
+    expect(alpha, closeTo(0x55, 2));
+    expect(alpha, closeTo(_pixelAt(software, 64, 30, 68) >>> 24, 2));
+  });
+
+  test('falls back to the software rasterizer when the strip does not fit',
+      () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+    final previous = SpriteStack.maxGpuTextureWidth;
+    addTearDown(() => SpriteStack.maxGpuTextureWidth = previous);
+
+    SpriteStack.maxGpuTextureWidth = 8; // the strip is 16 px wide
+    expect(stack.fitsGpuTexture, isFalse);
+
+    const position = ui.Offset(32, 60);
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      outline: false,
+      shadow: false,
+    );
+    final quads = await _render(
+      stack,
+      quads: true,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      outline: false,
+      shadow: false,
+    );
+    expect(quads, software);
+  });
+
+  test('the scene can switch every prop to the quad path', () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    SpriteStackScene buildScene() {
+      return SpriteStackScene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0.4,
+          pitch: 0.9,
+          distance: 400,
+        ),
+        zoom: 2,
+      )..objects.add(
+          SpriteStackSceneObject(
+            stack: stack,
+            position: const SpriteStackPoint(0, 0, 0),
+            scale: 2,
+          ),
+        );
+    }
+
+    final softwareScene = buildScene();
+    final quadsScene = buildScene()..gpuQuads = true;
+
+    final software = await _paintScene(softwareScene);
+    final quads = await _paintScene(quadsScene);
+    expect(softwareScene.stats.drawn, 1);
+    expect(quadsScene.stats.drawn, 1);
+    expect(_opaqueCount(software, 96, 96), greaterThan(0));
+    expect(_opaqueCount(quads, 96, 96), greaterThan(0));
+  });
+}
+
+/// Two solid 8x8 slices: red on the ground, green on top.
+Future<SpriteStack> _twoSliceStack() async {
+  const sliceWidth = 8;
+  const sliceHeight = 8;
+  const width = sliceWidth * 2;
+  final pixels = Uint8List(width * sliceHeight * 4);
+  for (var y = 0; y < sliceHeight; y++) {
+    for (var x = 0; x < width; x++) {
+      final offset = (y * width + x) * 4;
+      final green = x >= sliceWidth;
+      pixels[offset] = green ? 0 : 255;
+      pixels[offset + 1] = green ? 255 : 0;
+      pixels[offset + 2] = 0;
+      pixels[offset + 3] = 255;
+    }
+  }
+  final image = await _decode(pixels, width, sliceHeight);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return SpriteStack.decode(
+    png!.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+    sliceCount: 2,
+  );
+}
+
+Future<ui.Image> _decode(Uint8List pixels, int width, int height) {
+  final completer = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    pixels,
+    width,
+    height,
+    ui.PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
+}
+
+Future<Uint8List> _render(
+  SpriteStack stack, {
+  required bool quads,
+  required ui.Offset position,
+  required int width,
+  required int height,
+  double yaw = 0,
+  double pitch = SpriteStack.defaultPitch,
+  double scale = 1,
+  double spacing = 1,
+  bool outline = true,
+  bool shadow = true,
+}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  if (quads) {
+    stack.renderQuads(
+      canvas,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      outline: outline,
+      shadow: shadow,
+    );
+  } else {
+    stack.render(
+      canvas,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      outline: outline,
+      shadow: shadow,
+    );
+  }
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  picture.dispose();
+  return data!.buffer.asUint8List();
+}
+
+Future<Uint8List> _paintScene(SpriteStackScene scene) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  scene.paint(canvas, const ui.Size(96, 96));
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(96, 96);
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  picture.dispose();
+  return data!.buffer.asUint8List();
+}
+
+int _pixelAt(Uint8List pixels, int width, int x, int y) {
+  final offset = (y * width + x) * 4;
+  return (pixels[offset + 3] << 24) |
+      (pixels[offset] << 16) |
+      (pixels[offset + 1] << 8) |
+      pixels[offset + 2];
+}
+
+int _opaqueCount(Uint8List pixels, int width, int height) {
+  var count = 0;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      if (pixels[(y * width + x) * 4 + 3] != 0) count++;
+    }
+  }
+  return count;
+}
+
+ui.Rect? _inkRect(Uint8List pixels, int width, int height) {
+  var minX = width;
+  var minY = height;
+  var maxX = -1;
+  var maxY = -1;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      if (pixels[(y * width + x) * 4 + 3] == 0) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  return ui.Rect.fromLTRB(
+    minX.toDouble(),
+    minY.toDouble(),
+    maxX + 1.0,
+    maxY + 1.0,
+  );
+}
