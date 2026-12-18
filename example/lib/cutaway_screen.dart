@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'stack_metrics.dart';
+import 'demo_shadow.dart';
 
 /// Roof cutaway demo: the house drops its roof so the interior shows.
 ///
@@ -268,6 +269,7 @@ class _CutawayScreenState extends State<CutawayScreen>
             Positioned.fill(
               child: CustomPaint(
                 painter: SpriteStackPainter(
+                  shadowColor: kDemoShadow,
                   stack: stack,
                   yaw: _yaw,
                   pitch: _pitch,

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Field of view and line of sight, computed on the same collision boxes.
 ///
@@ -80,11 +81,13 @@ class _VisionScreenState extends State<VisionScreen>
       if (!mounted) return;
 
       final guard = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: robot,
         scale: 1.4,
         collider: const SpriteStackCollider(),
       );
       final player = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: robot,
         position: const SpriteStackPoint(_orbitRadius, 0, 0),
         yaw: -math.pi / 2,
@@ -97,6 +100,7 @@ class _VisionScreenState extends State<VisionScreen>
         guard,
         player,
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: house,
           position: const SpriteStackPoint(-150, -170, 0),
           yaw: 0.6,
@@ -104,6 +108,7 @@ class _VisionScreenState extends State<VisionScreen>
           collider: const SpriteStackCollider(padding: 2),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: tree,
           position: const SpriteStackPoint(60, 190, 0),
           yaw: 0.2,

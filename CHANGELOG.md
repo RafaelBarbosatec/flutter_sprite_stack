@@ -1,5 +1,37 @@
 ## Unreleased
 
+### Added
+
+- **`SpriteStackGroupImageTurntable`: a group baked per pose (body yaw ×
+  steering).** A `SpriteStackGroup` merges the chassis and its `SpriteStackChild`
+  parts into one buffer — one outline, one shadow — but a child has its own
+  `yaw`, so a plain turntable is not enough: the front wheels of a car turn
+  while the body keeps its heading. The new cache is a grid of `buckets` yaws
+  times `steerBuckets` steering angles from `-steerLock` to `+steerLock`, each
+  pose rasterised once into a `ui.Image` (`warmUp()`, `draw(canvas, position,
+  yaw, steer)`, `imageFor`, `paintBounds`, `dispose`). Both axes are quantised
+  — pixel art hides a few degrees — so a steered car still costs one
+  `drawImageRect` per frame, and an unbaked pose falls back to a live
+  `group.render`. The children are mutated while baking (their `yaw` is set per
+  steering bucket) and left straight afterwards.
+- **`SpriteStackImageTurntable` gained the hooks a game needs around the bake:**
+  `footprint` (the ground-slice box), `paintBounds(yaw)` (everything the stack
+  paints at that yaw, relative to the draw position — for culling against the
+  body instead of the footprint), and `bakeYaw(yaw)` to rasterise a single
+  bucket for props that never turn. A platform that cannot rasterise a
+  `Picture` now stops baking instead of failing, and `draw` stays on the live
+  render path.
+
+### Changed
+
+- **The default `shadowColor` is black at 33% alpha (`0x55000000`), not the
+  light grey (`0xFFBAC6D4`).** The grey was tuned for the example app's pale
+  cards, and on a dark scene (a circuit, a night sky) it painted a pale patch
+  beside every prop instead of a shadow. A ground shadow is a shadow, so the
+  default is now a dark translucent tint that reads on either ground; a demo
+  that wants the old light grey passes it explicitly — the example app does,
+  with `kDemoShadow` in `example/lib/demo_shadow.dart`.
+
 ### Fixed
 
 - **`SpriteStackWidget` no longer twitches when its stack is swapped for a new

@@ -316,7 +316,7 @@ class Helicopter extends GameComponent {
 /// Pre-renders the helicopter atlas into one [Picture] per (rotor frame, yaw
 /// bucket).
 ///
-/// Same idea as `CachedStack` for the scenery: the software rasterizer is too
+/// Same idea as the scenery's `SpriteStackImageTurntable`: the rasterizer is too
 /// expensive to run every frame, but a few seconds of warm-up buys a picture
 /// that replays with a single `drawPicture`. The shadow is left out because the
 /// aircraft is drawn lifted off the ground; [Helicopter] paints its own.

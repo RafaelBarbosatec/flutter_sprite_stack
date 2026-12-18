@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Walk around the diorama with a collision proxy on every prop.
 ///
@@ -102,6 +103,7 @@ class _CollisionScreenState extends State<CollisionScreen>
       if (!mounted) return;
 
       _player = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: robot,
         position: SpriteStackPoint.zero,
         scale: 1.4,
@@ -109,6 +111,7 @@ class _CollisionScreenState extends State<CollisionScreen>
       _scene.objects.addAll([
         _player,
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: house,
           position: const SpriteStackPoint(-230, -40, 0),
           yaw: 0.5,
@@ -116,6 +119,7 @@ class _CollisionScreenState extends State<CollisionScreen>
           collider: const SpriteStackCollider(padding: 2),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: tree,
           position: const SpriteStackPoint(180, 130, 0),
           yaw: 0.2,
@@ -123,6 +127,7 @@ class _CollisionScreenState extends State<CollisionScreen>
           collider: const SpriteStackCollider(padding: 2),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: palm,
           position: const SpriteStackPoint(260, -140, 0),
           yaw: 1.2,
@@ -130,6 +135,7 @@ class _CollisionScreenState extends State<CollisionScreen>
           collider: const SpriteStackCollider(padding: 2),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: car,
           position: const SpriteStackPoint(-40, 150, 0),
           yaw: 2.4,

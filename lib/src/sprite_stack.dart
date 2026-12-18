@@ -369,7 +369,8 @@ class SpriteStack {
   /// [pixelSnap] rounds the ground anchor (and the per-slice lifts of the
   /// fallback path) to whole pixels, so an integer [scale] lands exactly on the
   /// device pixel grid instead of blurring every edge.
-  /// [outlineColor] and [shadowColor] control those two passes.
+  /// [outlineColor] and [shadowColor] control those two passes; the shadow
+  /// defaults to black at 33% alpha, which reads on a bright or a dark ground.
   /// [frame] selects the row of a frame atlas; it is clamped to the available
   /// frames and ignored when [frameCount] is `1`.
   /// [motion] deforms each slice (sway, lean); [time] is the clock it reads, in
@@ -409,7 +410,7 @@ class SpriteStack {
     bool shadow = true,
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
-    Color shadowColor = const Color(0xFFBAC6D4),
+    Color shadowColor = const Color(0x55000000),
     double roll = 0,
     double rollPivot = 0,
     int sliceStep = 1,
@@ -622,7 +623,7 @@ class SpriteStack {
     bool shadow = true,
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
-    Color shadowColor = const Color(0xFFBAC6D4),
+    Color shadowColor = const Color(0x55000000),
     double roll = 0,
     double rollPivot = 0,
     int sliceStep = 1,
@@ -1111,7 +1112,7 @@ class SpriteStack {
     bool shadow = true,
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
-    Color shadowColor = const Color(0xFFBAC6D4),
+    Color shadowColor = const Color(0x55000000),
     int sliceStep = 1,
   }) {
     if (_pixels == null) return false;

@@ -17,6 +17,7 @@ import 'palette_screen.dart';
 import 'stack_metrics.dart';
 import 'tap_screen.dart';
 import 'vision_screen.dart';
+import 'demo_shadow.dart';
 
 /// One demo reachable from the home app bar.
 class _Demo {
@@ -361,6 +362,7 @@ class _DemoScreenState extends State<DemoScreen>
                 CustomPaint(
                   size: stageSize,
                   painter: SpriteStackPainter(
+                    shadowColor: kDemoShadow,
                     stack: stack,
                     yaw: _yaw,
                     pitch: _pitch,

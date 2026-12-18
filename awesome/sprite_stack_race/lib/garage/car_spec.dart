@@ -1,8 +1,44 @@
 import 'dart:math' as math;
+import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
 
 import 'livery.dart';
+
+/// The front wheels of a car, split out of its strip so they can be steered.
+///
+/// A stack is a list of cells: one per height above the ground. Cutting the
+/// tyre out of the lowest cells into its own small stack turns it into a
+/// `SpriteStackChild`, which has its own `yaw` — so the wheel can turn while
+/// the body keeps its heading. The rear tyres never turn and stay painted in
+/// the chassis.
+@immutable
+class WheelSplit {
+  const WheelSplit({
+    required this.chassis,
+    required this.left,
+    required this.right,
+    required this.slices,
+    required this.leftOffset,
+    required this.rightOffset,
+  });
+
+  /// The strip with the front tyres erased.
+  final String chassis;
+
+  /// The two front tyres, each its own stack.
+  final String left;
+  final String right;
+
+  /// Slices in each wheel stack (the height the tyre occupies).
+  final int slices;
+
+  /// Where the centre of each tyre sits on the chassis, in its art pixels,
+  /// measured from the centre of the chassis' ground slice. `dy` is positive
+  /// towards the nose — the same convention as the stack itself.
+  final Offset leftOffset;
+  final Offset rightOffset;
+}
 
 /// One playable car.
 ///
@@ -24,6 +60,7 @@ class CarSpec {
     required this.topSpeed,
     this.liveryHue = 0,
     this.livery,
+    this.wheels,
   });
 
   /// Stable id, used by tests and by the saved selection later on.
@@ -56,6 +93,11 @@ class CarSpec {
   /// Paint picked in the garage, or `null` for the original livery.
   final Livery? livery;
 
+  /// Front wheels cut out of [asset] (`sprites/car/make_wheels.py` does the
+  /// cutting). `null` keeps the whole car in one strip, wheels included: they
+  /// then only turn with the body.
+  final WheelSplit? wheels;
+
   /// Copy of this car wearing [livery] (`null` restores the original paint).
   CarSpec withLivery(Livery? livery) => CarSpec(
         id: id,
@@ -69,6 +111,7 @@ class CarSpec {
         topSpeed: topSpeed,
         liveryHue: liveryHue,
         livery: livery,
+        wheels: wheels,
       );
 
   // Physics, in world pixels and seconds (4 px = 1 m). Every rating feeds a
@@ -165,6 +208,14 @@ class CarSpec {
     cornering: 10,
     topSpeed: 10,
     liveryHue: 0, // red
+    wheels: WheelSplit(
+      chassis: 'sprites/car/f1_chassis.png',
+      left: 'sprites/car/f1_wheel_left.png',
+      right: 'sprites/car/f1_wheel_right.png',
+      slices: 12,
+      leftOffset: Offset(-12, 18.5),
+      rightOffset: Offset(12, 18.5),
+    ),
   );
 
   /// White and red, quick in a straight line and a handful in the twisty bits.
@@ -182,6 +233,14 @@ class CarSpec {
     cornering: 6,
     topSpeed: 9,
     liveryHue: 0, // red trim on white
+    wheels: WheelSplit(
+      chassis: 'sprites/car/white_chassis.png',
+      left: 'sprites/car/white_wheel_left.png',
+      right: 'sprites/car/white_wheel_right.png',
+      slices: 2,
+      leftOffset: Offset(-10.5, 12.5),
+      rightOffset: Offset(10.5, 12.5),
+    ),
   );
 
   /// Blue and white, slower on the straights and much happier in a corner.
@@ -196,6 +255,14 @@ class CarSpec {
     cornering: 9,
     topSpeed: 8,
     liveryHue: 212, // blue body
+    wheels: WheelSplit(
+      chassis: 'sprites/car/blue_chassis.png',
+      left: 'sprites/car/blue_wheel_left.png',
+      right: 'sprites/car/blue_wheel_right.png',
+      slices: 2,
+      leftOffset: Offset(-8.5, 11.5),
+      rightOffset: Offset(8.5, 11.5),
+    ),
   );
 
   /// Every car the garage offers. New cars go here plus their slice strip.

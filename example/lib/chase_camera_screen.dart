@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Third-person chase camera: a car laps a stadium-shaped track (two
 /// straights, two turns) and the camera follows it with an exponential delay.
@@ -96,6 +97,7 @@ class _ChaseCameraScreenState extends State<ChaseCameraScreen>
       if (!mounted) return;
 
       _car = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: car,
         position: const SpriteStackPoint(0, 0, 0),
         scale: 1,
@@ -126,6 +128,7 @@ class _ChaseCameraScreenState extends State<ChaseCameraScreen>
         final offset = (140 + random.nextDouble() * 220) * side;
         _scene.objects.add(
           SpriteStackSceneObject(
+            shadowColor: kDemoShadow,
             stack: props[i % props.length],
             position: SpriteStackPoint(
               point.dx + normalX * offset,

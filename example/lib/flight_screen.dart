@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Banked flight: a spaceship laps a stadium-shaped track (two straights, two
 /// turns) in the air while the camera chases it and the hull rolls into every
@@ -104,6 +105,7 @@ class _FlightScreenState extends State<FlightScreen>
       if (!mounted) return;
 
       _ship = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: ship,
         position: const SpriteStackPoint(0, 0, _cruiseAltitude),
         scale: 1,
@@ -137,6 +139,7 @@ class _FlightScreenState extends State<FlightScreen>
         final offset = (220 + random.nextDouble() * 260) * side;
         _scene.objects.add(
           SpriteStackSceneObject(
+            shadowColor: kDemoShadow,
             stack: props[i % props.length],
             position: SpriteStackPoint(
               point.dx + normalX * offset,

@@ -120,6 +120,60 @@ void main() {
       expect(turntable.bakedFrameCount, 0);
       stack.dispose();
     });
+
+    test('bakeYaw rasterises one bucket and never the rest', () async {
+      final stack = SpriteStack.fromImage(
+        await _solidImage(4, 4, 0xFFFF0000),
+        sliceCount: 1,
+      );
+      final turntable = SpriteStackImageTurntable(
+        stack,
+        buckets: 8,
+        pitch: math.pi / 2,
+        outline: false,
+        shadow: false,
+      );
+
+      await turntable.bakeYaw(0);
+      expect(turntable.bakedFrameCount, 1);
+      expect(turntable.isReady, isFalse);
+      expect(turntable.frameFor(0), isNotNull);
+
+      // Asking again for the same bucket must not rasterise it twice.
+      await turntable.bakeYaw(0.01);
+      expect(turntable.bakedFrameCount, 1);
+
+      // A full warm-up still fills the rest.
+      await turntable.warmUp();
+      expect(turntable.isReady, isTrue);
+      expect(turntable.bakedFrameCount, 8);
+
+      turntable.dispose();
+      stack.dispose();
+    });
+
+    test('paintBounds is the rect the baked texture covers', () async {
+      final stack = SpriteStack.fromImage(
+        await _solidImage(4, 4, 0xFFFF0000),
+        sliceCount: 1,
+      );
+      final turntable = SpriteStackImageTurntable(
+        stack,
+        buckets: 4,
+        pitch: math.pi / 2,
+        outline: false,
+        shadow: false,
+      );
+      await turntable.warmUp();
+
+      final frame = turntable.frameFor(0)!;
+      // The image is drawn with its anchor at the ground point, so the rect it
+      // covers at the origin is what culling is handed.
+      expect(turntable.paintBounds(0), frame.destinationAt(ui.Offset.zero));
+
+      turntable.dispose();
+      stack.dispose();
+    });
   });
 }
 

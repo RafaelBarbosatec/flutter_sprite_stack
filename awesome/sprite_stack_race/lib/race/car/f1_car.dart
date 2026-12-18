@@ -6,7 +6,6 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'bot_controller.dart';
 import 'car_collision.dart';
-import '../render/cached_stack.dart';
 import 'car_controller.dart';
 import '../../garage/car_spec.dart';
 import '../../garage/livery.dart';
@@ -89,12 +88,20 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   /// Called if the car's sprite stack fails to load, instead of rethrowing.
   final void Function(Object error)? onError;
 
-  CachedStack? _visual;
-  SpriteStack? _stack;
+  /// Either the whole car baked per yaw, or (when the front wheels are their
+  /// own stacks) the chassis plus wheels baked per yaw × steering.
+  SpriteStackImageTurntable? _visual;
+  SpriteStackGroupImageTurntable? _group;
+
+  /// Every stack this car owns: the chassis and, when split, the two wheels.
+  final List<SpriteStack> _stacks = [];
 
   double _heading;
   double _speed = 0;
   bool _braking = false;
+
+  /// Steering command of the last frame, -1..1, kept for the wheel pose.
+  double _steer = 0;
 
   /// Rear-wheel positions of the previous frame, for the next skid segment.
   /// Plain numbers on purpose: braking every frame would otherwise allocate
@@ -128,38 +135,76 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   @override
   Future<void> onLoad() async {
     try {
-      var stack = await SpriteStack.load(
-        spec.asset,
-        sliceCount: spec.slices,
-      );
-
-      // Recolour the strip before baking: the palette swap only needs to run
-      // once per race, and every baked yaw inherits it.
-      final livery = spec.livery;
-      if (livery != null) {
-        final painted = await applyLivery(
+      final split = spec.wheels;
+      if (split == null) {
+        final stack = await _loadStack(spec.asset, spec.slices);
+        final visual = SpriteStackImageTurntable(
           stack,
-          fromHue: spec.liveryHue,
-          toHue: livery.hue,
-          window: livery.window,
-          minSaturation: livery.minSaturation,
+          scale: spec.scale,
+          buckets: buckets,
         );
-        if (!identical(painted, stack)) {
-          stack.dispose();
-          stack = painted;
-        }
+        // Bake to a texture at load: the player car is drawn every frame, and
+        // a picture would replay its colour-grouped points each time.
+        await visual.warmUp();
+        _visual = visual;
+      } else {
+        // The chassis keeps the rear tyres; the front pair is its own stack
+        // on a socket, so its yaw can follow the steering while the body
+        // keeps its heading. The group merges every slice back into one
+        // buffer, one outline and one shadow.
+        final chassis = await _loadStack(split.chassis, spec.slices);
+        final wheelLeft = await _loadStack(split.left, split.slices);
+        final wheelRight = await _loadStack(split.right, split.slices);
+        final group = SpriteStackGroup(
+          chassis,
+          sockets: {
+            'wheelFL': SpriteStackSocket(offset: split.leftOffset),
+            'wheelFR': SpriteStackSocket(offset: split.rightOffset),
+          },
+          children: [
+            SpriteStackChild(
+                name: 'wheelFL', stack: wheelLeft, socket: 'wheelFL'),
+            SpriteStackChild(
+              name: 'wheelFR',
+              stack: wheelRight,
+              socket: 'wheelFR',
+            ),
+          ],
+        );
+        final visual = SpriteStackGroupImageTurntable(
+          group,
+          scale: spec.scale,
+          buckets: buckets,
+        );
+        await visual.warmUp();
+        _group = visual;
       }
-      _stack = stack;
-
-      final visual = CachedStack(stack, scale: spec.scale, buckets: buckets);
-      // Bake to a texture at load: the player car is drawn every frame, and a
-      // picture would replay its colour-grouped points each time.
-      await visual.bake();
-      _visual = visual;
     } catch (e) {
       onError?.call(e);
     }
     return super.onLoad();
+  }
+
+  /// Loads one stack and, when a livery is picked, repaints it before the
+  /// bake so every baked pose inherits the colour.
+  Future<SpriteStack> _loadStack(String asset, int slices) async {
+    var stack = await SpriteStack.load(asset, sliceCount: slices);
+    final livery = spec.livery;
+    if (livery != null) {
+      final painted = await applyLivery(
+        stack,
+        fromHue: spec.liveryHue,
+        toHue: livery.hue,
+        window: livery.window,
+        minSaturation: livery.minSaturation,
+      );
+      if (!identical(painted, stack)) {
+        stack.dispose();
+        stack = painted;
+      }
+    }
+    _stacks.add(stack);
+    return stack;
   }
 
   @override
@@ -201,7 +246,10 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   @override
   void onRemove() {
     _visual?.dispose();
-    _stack?.dispose();
+    _group?.dispose();
+    for (final stack in _stacks) {
+      stack.dispose();
+    }
     super.onRemove();
   }
 
@@ -333,6 +381,10 @@ class F1Car extends Player with WithCollision implements BumpableBody {
 
     // Braking hard enough to leave a mark (the handbrake always does).
     _braking = (throttle < 0 && _speed > 20) || handbrake;
+
+    // Kept for the render: the front wheels turn with the steering input, at
+    // the same lock the car's yaw model uses.
+    _steer = steer;
 
     // Grass and run-off scrub speed; the kerb is still track, so a wheel on
     // the red-and-white does not slow the car like the lawn does.
@@ -556,11 +608,27 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   @override
   void render(Canvas canvas) {
     super.render(canvas);
+    final group = _group;
     final visual = _visual;
-    if (visual == null) return;
+    if (group == null && visual == null) return;
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
-    visual.paint(canvas, _heading - math.pi / 2);
+    if (group != null) {
+      // `draw` anchors the ground point, which sits half a footprint below
+      // the centre the canvas was moved to.
+      group.draw(
+        canvas,
+        Offset(0, group.footprint.height / 2),
+        _heading - math.pi / 2,
+        _steer,
+      );
+    } else {
+      visual!.draw(
+        canvas,
+        Offset(0, visual.footprint.height / 2),
+        _heading - math.pi / 2,
+      );
+    }
     canvas.restore();
   }
 }

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// A circular track on a mosaic-tiled ground, with a playable region around it.
 ///
@@ -251,6 +252,7 @@ class _BoundsScreenState extends State<BoundsScreen>
           await _cache.load('sprites/house/slices.png', sliceCount: 29);
       if (!mounted) return;
       _car = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: car,
         position: const SpriteStackPoint(_trackRadius, 0, 0),
         yaw: _heading - math.pi / 2,
@@ -263,6 +265,7 @@ class _BoundsScreenState extends State<BoundsScreen>
         _tree(tree, 30, 470, 2.7),
         _tree(tree, -470, -30, 0.9),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: house,
           position: const SpriteStackPoint(-420, 190, 0),
           yaw: 0.6,
@@ -286,6 +289,7 @@ class _BoundsScreenState extends State<BoundsScreen>
   SpriteStackSceneObject _tree(
       SpriteStack stack, double x, double y, double yaw) {
     return SpriteStackSceneObject(
+      shadowColor: kDemoShadow,
       stack: stack,
       position: SpriteStackPoint(x, y, 0),
       yaw: yaw,

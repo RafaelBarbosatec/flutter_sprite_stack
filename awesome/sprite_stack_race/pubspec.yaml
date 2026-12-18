@@ -25,6 +25,15 @@ flutter:
     - sprites/car/slices.png
     - sprites/car/white_car.png
     - sprites/car/blue_car.png
+    - sprites/car/f1_chassis.png
+    - sprites/car/f1_wheel_left.png
+    - sprites/car/f1_wheel_right.png
+    - sprites/car/white_chassis.png
+    - sprites/car/white_wheel_left.png
+    - sprites/car/white_wheel_right.png
+    - sprites/car/blue_chassis.png
+    - sprites/car/blue_wheel_left.png
+    - sprites/car/blue_wheel_right.png
     - sprites/grandstand/slices.png
     - sprites/helicopter/frames.png
     - sprites/house/slices.png

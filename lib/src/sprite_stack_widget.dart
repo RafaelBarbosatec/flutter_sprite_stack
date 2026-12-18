@@ -51,7 +51,7 @@ class SpriteStackWidget extends StatefulWidget {
     this.shadow = true,
     this.pixelSnap = true,
     this.outlineColor = const Color(0xFF181C24),
-    this.shadowColor = const Color(0xFFBAC6D4),
+    this.shadowColor = const Color(0x55000000),
     this.stackPaint,
     this.sliceStep = 1,
     this.center = true,
