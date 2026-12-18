@@ -25,6 +25,12 @@
   `drawImageRect` per frame, and an unbaked pose falls back to a live
   `group.render`. The children are mutated while baking (their `yaw` is set per
   steering bucket) and left straight afterwards.
+- **`SpriteStackGroup.renderQuads` / `SpriteStack.renderCompositeQuads`:** the
+  same GPU quad path for a group — every slice of every part becomes a quad in
+  merged height order, so a chassis and its steering wheels occlude each other
+  like the baked group; the ground shadow is the union of the casters'
+  footprints composited once, and a strip too wide for a GPU texture falls
+  back to the software render.
 - **`SpriteStackImageTurntable` gained the hooks a game needs around the bake:**
   `footprint` (the ground-slice box), `paintBounds(yaw)` (everything the stack
   paints at that yaw, relative to the draw position — for culling against the

@@ -191,6 +191,97 @@ void main() {
     }
   });
 
+  test('the group quad path matches the merged render', () async {
+    final parent = await _sliceStack([0xFFFF0000, 0xFF00FF00]);
+    final child = await _sliceStack([0xFF0000FF, 0xFFFFFF00]);
+    addTearDown(parent.dispose);
+    addTearDown(child.dispose);
+    final group = SpriteStackGroup(
+      parent,
+      children: [
+        SpriteStackChild(
+          name: 'child',
+          stack: child,
+          offset: const ui.Offset(6, 0),
+        ),
+      ],
+    );
+
+    const position = ui.Offset(64, 96);
+    final software = await _renderGroup(
+      group,
+      quads: false,
+      position: position,
+      width: 128,
+      height: 128,
+      scale: 4,
+      pitch: 0.9,
+      yaw: 0.5,
+      shadow: false,
+    );
+    final quads = await _renderGroup(
+      group,
+      quads: true,
+      position: position,
+      width: 128,
+      height: 128,
+      scale: 4,
+      pitch: 0.9,
+      yaw: 0.5,
+      shadow: false,
+    );
+
+    final softwareInk = _inkRect(software, 128, 128)!;
+    final quadsInk = _inkRect(quads, 128, 128)!;
+    expect(quadsInk.left, closeTo(softwareInk.left, 5));
+    expect(quadsInk.top, closeTo(softwareInk.top, 5));
+    expect(quadsInk.right, closeTo(softwareInk.right, 5));
+    expect(quadsInk.bottom, closeTo(softwareInk.bottom, 5));
+
+    final softwareCount = _opaqueCount(software, 128, 128);
+    final quadsCount = _opaqueCount(quads, 128, 128);
+    expect(quadsCount, greaterThan(softwareCount * 0.8));
+    expect(quadsCount, lessThan(softwareCount * 1.2));
+
+    // Nearest sampling: only the two stacks' colours and the ink.
+    const ink = 0xFF181C24;
+    for (var y = 0; y < 128; y++) {
+      for (var x = 0; x < 128; x++) {
+        final color = _pixelAt(quads, 128, x, y);
+        if ((color >> 24) == 0) continue;
+        expect(
+          color,
+          anyOf(ink, 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00),
+          reason: 'pixel ($x, $y) is $color',
+        );
+      }
+    }
+  });
+
+  test('the group shadow of overlapping footprints is one shadow', () async {
+    final stack = await _sliceStack([0xFFFF0000, 0xFF00FF00]);
+    addTearDown(stack.dispose);
+    final group = SpriteStackGroup(
+      stack,
+      children: [SpriteStackChild(name: 'same', stack: stack)],
+    );
+
+    final quads = await _renderGroup(
+      group,
+      quads: true,
+      position: const ui.Offset(32, 60),
+      width: 64,
+      height: 80,
+      scale: 2,
+      spacing: 8,
+      pitch: math.pi / 2,
+      outline: false,
+    );
+    // Below the body, right of the shadow's centre: only shadow can paint it.
+    final alpha = _pixelAt(quads, 64, 42, 64) >>> 24;
+    expect(alpha, closeTo(0x55, 3));
+  });
+
   test('falls back to the software rasterizer when the strip does not fit',
       () async {
     final stack = await _twoSliceStack();
@@ -256,6 +347,78 @@ void main() {
     expect(_opaqueCount(software, 96, 96), greaterThan(0));
     expect(_opaqueCount(quads, 96, 96), greaterThan(0));
   });
+}
+
+/// One solid-coloured 8x8 slice per entry of [colors], ground first.
+Future<SpriteStack> _sliceStack(List<int> colors) async {
+  const width = 8;
+  const height = 8;
+  final pixels = Uint8List(width * colors.length * height * 4);
+  for (var z = 0; z < colors.length; z++) {
+    final color = colors[z];
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final offset = (y * width * colors.length + z * width + x) * 4;
+        pixels[offset] = (color >> 16) & 0xFF;
+        pixels[offset + 1] = (color >> 8) & 0xFF;
+        pixels[offset + 2] = color & 0xFF;
+        pixels[offset + 3] = 0xFF;
+      }
+    }
+  }
+  final image = await _decode(pixels, width * colors.length, height);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return SpriteStack.decode(
+    png!.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+    sliceCount: colors.length,
+  );
+}
+
+Future<Uint8List> _renderGroup(
+  SpriteStackGroup group, {
+  required bool quads,
+  required ui.Offset position,
+  required int width,
+  required int height,
+  double yaw = 0,
+  double pitch = SpriteStack.defaultPitch,
+  double scale = 1,
+  double spacing = 1,
+  bool outline = true,
+  bool shadow = true,
+}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  if (quads) {
+    group.renderQuads(
+      canvas,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      outline: outline,
+      shadow: shadow,
+    );
+  } else {
+    group.render(
+      canvas,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      outline: outline,
+      shadow: shadow,
+    );
+  }
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  picture.dispose();
+  return data!.buffer.asUint8List();
 }
 
 /// Four 4x40 slices, each opaque only on rows 18..21: a band much shorter
