@@ -98,6 +98,11 @@ the silhouette without revealing a new side of the prop — for that, turn `yaw`
 Pivot it at the feet (`0`, a grounded lean) or at the body middle (`0.5`, a
 banked aircraft). `boundsFor` accounts for it, so culling stays correct.
 
+`shadow` paints the projected ground shadow as a black tint at 33% alpha;
+`shadowColor` and `outlineColor` override the two passes when the ground calls
+for something else — the example app asks for a light grey, because its cards
+are pale.
+
 ### Plain Flutter
 
 ```dart

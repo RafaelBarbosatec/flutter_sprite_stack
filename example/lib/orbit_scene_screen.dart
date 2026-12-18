@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Engine-free 3D diorama: an orbiting camera over sprite stacks placed on a
 /// ground grid. Drag to orbit; the props use the default world-aligned
@@ -34,6 +35,7 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
+      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: _yaw,
         pitch: _pitch,

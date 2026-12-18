@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Click a prop to identify it, or click the grass to send the robot there.
 ///
@@ -50,6 +51,7 @@ class _TapScreenState extends State<TapScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
+      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: 0.7,
         pitch: 0.55,

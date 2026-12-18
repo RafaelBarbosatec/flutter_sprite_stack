@@ -128,7 +128,7 @@ extension SpriteStackImageBake on SpriteStack {
     bool shadow = true,
     bool pixelSnap = true,
     ui.Color outlineColor = const ui.Color(0xFF181C24),
-    ui.Color shadowColor = const ui.Color(0xFFBAC6D4),
+    ui.Color shadowColor = const ui.Color(0x55000000),
     int sliceStep = 1,
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
   }) async {
@@ -221,7 +221,7 @@ class SpriteStackImageTurntable {
     this.outline = true,
     this.shadow = true,
     this.outlineColor = const ui.Color(0xFF181C24),
-    this.shadowColor = const ui.Color(0xFFBAC6D4),
+    this.shadowColor = const ui.Color(0x55000000),
     this.pixelSnap = true,
   }) : assert(buckets > 0, 'buckets must be greater than 0');
 

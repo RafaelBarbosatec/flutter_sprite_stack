@@ -244,9 +244,10 @@ void main() {
         shadow: true,
       );
 
-      // Shadow is the slice dropped at (+2, +3), body is on top of it.
+      // Shadow is the slice dropped at (+2, +3), body is on top of it. The
+      // default tint is black at 33% alpha.
       expect(_pixelAt(pixels, 24, 12, 18), 0xFFFF0000);
-      expect(_pixelAt(pixels, 24, 15, 22), 0xFFBAC6D4);
+      expect(_pixelAt(pixels, 24, 15, 22), 0x55000000);
 
       stack.dispose();
     });

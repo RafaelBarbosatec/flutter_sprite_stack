@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Field of view and line of sight, computed on the same collision boxes.
 ///
@@ -46,6 +47,7 @@ class _VisionScreenState extends State<VisionScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
+      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: 0.75,
         pitch: 0.58,

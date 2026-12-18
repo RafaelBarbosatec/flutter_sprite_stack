@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// A circular track on a mosaic-tiled ground, with a playable region around it.
 ///
@@ -90,6 +91,7 @@ class _BoundsScreenState extends State<BoundsScreen>
     super.initState();
     _mosaicTexture = _asphaltTexture();
     _scene = SpriteStackScene(
+      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         // Behind the car: the follow camera expects the sprite's yaw.
         yaw: _heading - math.pi / 2,

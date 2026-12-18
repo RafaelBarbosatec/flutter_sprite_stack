@@ -229,7 +229,7 @@ class SpriteStackGroup {
     bool shadow = true,
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
-    Color shadowColor = const Color(0xFFBAC6D4),
+    Color shadowColor = const Color(0x55000000),
     double roll = 0,
     double rollPivot = 0,
     int sliceStep = 1,

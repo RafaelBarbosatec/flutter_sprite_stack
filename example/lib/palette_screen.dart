@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'stack_metrics.dart';
+import 'demo_shadow.dart';
 
 /// One paint job reachable from the chips.
 ///
@@ -295,6 +296,7 @@ class _PaletteScreenState extends State<PaletteScreen>
             Positioned.fill(
               child: CustomPaint(
                 painter: SpriteStackPainter(
+                  shadowColor: kDemoShadow,
                   stack: stack,
                   yaw: _yaw,
                   pitch: _pitch,

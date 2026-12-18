@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Sprite stack **groups**: a parent stack with other stacks attached to it.
 ///
@@ -525,6 +526,7 @@ class _GroupPainter extends CustomPainter {
     group.render(
       canvas,
       position: position,
+      shadowColor: kDemoShadow,
       yaw: yaw,
       pitch: pitch,
       scale: scale,

@@ -22,6 +22,16 @@
   `Picture` now stops baking instead of failing, and `draw` stays on the live
   render path.
 
+### Changed
+
+- **The default `shadowColor` is black at 33% alpha (`0x55000000`), not the
+  light grey (`0xFFBAC6D4`).** The grey was tuned for the example app's pale
+  cards, and on a dark scene (a circuit, a night sky) it painted a pale patch
+  beside every prop instead of a shadow. A ground shadow is a shadow, so the
+  default is now a dark translucent tint that reads on either ground; a demo
+  that wants the old light grey passes it explicitly — the example app does,
+  with `kDemoShadow` in `example/lib/demo_shadow.dart`.
+
 ### Fixed
 
 - **`SpriteStackWidget` no longer twitches when its stack is swapped for a new

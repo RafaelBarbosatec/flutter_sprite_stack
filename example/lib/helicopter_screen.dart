@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Interactive military attack helicopter demo showcasing animated sprite stacking.
 ///
@@ -321,6 +322,7 @@ class _Stage extends StatelessWidget {
                     child: RepaintBoundary(
                       child: CustomPaint(
                         foregroundPainter: SpriteStackPainter(
+                          shadowColor: kDemoShadow,
                           stack: animation.stack,
                           frame: animation.frame,
                           yaw: yaw,

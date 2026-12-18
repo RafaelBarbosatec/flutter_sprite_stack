@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'demo_shadow.dart';
 
 /// Cutout demo: a robot walks a circle around the house while the camera
 /// watches from a fixed 3/4 angle.
@@ -51,6 +52,7 @@ class _CutoutScreenState extends State<CutoutScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
+      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: -0.62,
         pitch: SpriteStack.defaultPitch,

@@ -16,13 +16,6 @@ abstract final class RaceColors {
 
   /// Muted lines, borders and the circuit drawing.
   static const Color line = Color(0xFF2A3140);
-
-  /// Ground shadow under every sprite (car, scenery, garage preview).
-  ///
-  /// The package's default is a light grey tuned for its white demo backdrop;
-  /// on this dark scene it reads as a pale patch next to the car instead of a
-  /// shadow. A dark translucent tint is what the old race cache used.
-  static const Color spriteShadow = Color(0x55000000);
 }
 
 /// Dark, high-contrast theme with tight display type, so the home screen looks
