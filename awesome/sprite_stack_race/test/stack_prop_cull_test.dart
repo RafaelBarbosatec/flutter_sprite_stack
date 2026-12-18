@@ -2,7 +2,6 @@ import 'package:bonfire/bonfire.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:sprite_stack_race/race/render/cached_stack.dart';
 import 'package:sprite_stack_race/race/render/stack_prop.dart';
 
 void main() {
@@ -13,7 +12,7 @@ void main() {
         'sprites/tree/slices.png',
         sliceCount: 43,
       );
-      final visual = CachedStack(stack, scale: 2, buckets: 8);
+      final visual = SpriteStackImageTurntable(stack, scale: 2, buckets: 8);
       final prop = StackProp(center: Vector2(400, 400), visual: visual);
 
       // Bonfire asks the component for this rect (GameComponent.cullingRect)

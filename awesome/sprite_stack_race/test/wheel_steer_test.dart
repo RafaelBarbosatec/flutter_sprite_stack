@@ -5,7 +5,6 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:sprite_stack_race/garage/car_spec.dart';
-import 'package:sprite_stack_race/race/render/cached_group.dart';
 
 /// Builds the F1 chassis + front wheels exactly like the car does.
 Future<(SpriteStack, SpriteStack, SpriteStack, SpriteStackGroup)>
@@ -29,13 +28,19 @@ Future<(SpriteStack, SpriteStack, SpriteStack, SpriteStackGroup)>
   return (chassis, left, right, group);
 }
 
-Future<Uint8List> _render(CachedGroup cache, double yaw, double steer) async {
+Future<Uint8List> _render(
+  SpriteStackGroupImageTurntable poses,
+  double yaw,
+  double steer,
+) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
-  canvas.translate(120, 120);
-  cache.paint(canvas, yaw, steer);
+  // Ground point at the bottom centre of a 300x300 frame: the car is ~160 px
+  // tall at scale 3, so it fits.
+  canvas.translate(150, 240);
+  poses.draw(canvas, ui.Offset.zero, yaw, steer);
   final picture = recorder.endRecording();
-  final image = await picture.toImage(240, 240);
+  final image = await picture.toImage(300, 300);
   final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
   image.dispose();
   picture.dispose();
@@ -51,18 +56,20 @@ int _opaque(Uint8List pixels) {
 }
 
 void main() {
-  testWidgets('a cached group bakes yaw x steering into images',
+  testWidgets('the wheel poses bake yaw x steering into textures',
       (tester) async {
     await tester.runAsync(() async {
       final (chassis, left, right, group) = await _loadF1();
-      final cache = CachedGroup(group, scale: 3, buckets: 4, steerBuckets: 3);
-      expect(cache.frameCount, 12);
-      expect(cache.bakedFrames, 0);
+      final poses = SpriteStackGroupImageTurntable(group,
+          scale: 3, buckets: 4, steerBuckets: 3);
+      expect(poses.frameCount, 12);
+      expect(poses.bakedFrameCount, 0);
 
-      await cache.bake();
+      await poses.warmUp();
 
-      expect(cache.bakedFrames, 12);
-      cache.dispose();
+      expect(poses.bakedFrameCount, 12);
+      expect(poses.isReady, isTrue);
+      poses.dispose();
       chassis.dispose();
       left.dispose();
       right.dispose();
@@ -73,11 +80,12 @@ void main() {
       (tester) async {
     await tester.runAsync(() async {
       final (chassis, left, right, group) = await _loadF1();
-      final cache = CachedGroup(group, scale: 3, buckets: 4, steerBuckets: 3);
-      await cache.bake();
+      final poses = SpriteStackGroupImageTurntable(group,
+          scale: 3, buckets: 4, steerBuckets: 3);
+      await poses.warmUp();
 
-      final straight = await _render(cache, 0, 0);
-      final locked = await _render(cache, 0, 1);
+      final straight = await _render(poses, 0, 0);
+      final locked = await _render(poses, 0, 1);
 
       expect(_opaque(straight), greaterThan(200));
       expect(_opaque(locked), greaterThan(200));
@@ -85,7 +93,7 @@ void main() {
       // not, so the frames must differ somewhere.
       expect(straight, isNot(equals(locked)));
 
-      cache.dispose();
+      poses.dispose();
       chassis.dispose();
       left.dispose();
       right.dispose();

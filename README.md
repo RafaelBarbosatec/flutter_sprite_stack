@@ -772,6 +772,37 @@ carries its yellow band on the outer edge — then steers only those two. Both
 tyres attach by **socket**, and the **Sockets** toggle draws every projected
 socket so the markers sit on the tyres and the rear wing as the car turns.
 
+### Baking a group (steered wheels at one draw call)
+
+Merging the slices every frame is fine for a demo and too much for a grid of
+twenty cars. `SpriteStackGroupImageTurntable` bakes the group once per **pose**
+— body yaw × steering — into textures, and `draw` is then a single
+`drawImageRect`:
+
+```dart
+final car = SpriteStackGroup(chassis, sockets: {...}, children: [wheelFL, wheelFR]);
+final poses = SpriteStackGroupImageTurntable(
+  car,
+  buckets: 90,      // body yaws
+  steerBuckets: 5,  // full left .. straight .. full right (odd)
+  steerLock: 0.5,   // radians at the outermost bucket
+  scale: 4,
+);
+await poses.warmUp();                            // onLoad / loading screen
+
+// Per frame — the steer input is -1..1:
+poses.draw(canvas, groundPoint, heading, steer);
+```
+
+Both axes are quantised: a few degrees of yaw and half-locks of steering are
+invisible on pixel art, and every pose is one texture. `warmUp` is shared
+(calling it twice is a no-op), an unbaked pose falls back to a live
+`group.render` so the car is never missing mid-load, and `paintBounds(yaw,
+steer)` returns the box that pose paints — for culling against the body, not
+the footprint. The children's `yaw` is set to each steering bucket while
+baking and left straight afterwards, so hand the group to the cache while it
+is in use.
+
 ## Projected bounds
 
 `size` used to ignore yaw, so a 45° prop drew ~40% wider than its hit box.

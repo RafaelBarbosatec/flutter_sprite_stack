@@ -51,10 +51,12 @@ place that knows cars have wheels; `garage/` owns what a car *is*.
 | `lib/race/world/helicopter.dart` | Pad, flight cycle and cached rotor frames |
 | `lib/race/fx/skid_marks.dart` | Black tyre marks under braking, one draw call |
 | `lib/race/fx/smoke.dart` | Tyre smoke under braking, pooled |
-| `lib/race/render/cached_stack.dart` | Sprite stacks baked per yaw |
-| `lib/race/render/cached_group.dart` | Chassis + steered front wheels baked per yaw × steering |
-| `lib/race/render/baked_stack_image.dart` | Stacks rasterised into textures: one draw per prop |
 | `lib/race/render/stack_prop.dart` | A stack placed in the world with a footprint |
+
+The sprites are baked once into textures by the package's turntables —
+`SpriteStackImageTurntable` for the scenery and the cars' bodies,
+`SpriteStackGroupImageTurntable` for a chassis whose front wheels are child
+stacks that steer. The game only decides the pose each frame.
 
 ## Adding a circuit
 
