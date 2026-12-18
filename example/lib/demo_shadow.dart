@@ -1,3 +1,5 @@
+import 'dart:ui' show Color;
+
 /// Ground shadow colour for the demo screens.
 ///
 /// The package's default is a dark, translucent tint (`0x55000000`) — the

@@ -51,7 +51,6 @@ class _TapScreenState extends State<TapScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
-      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: 0.7,
         pitch: 0.55,
@@ -89,6 +88,7 @@ class _TapScreenState extends State<TapScreen>
       if (!mounted) return;
 
       _player = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: robot,
         position: const SpriteStackPoint(0, 0, 0),
         scale: 1.4,
@@ -96,6 +96,7 @@ class _TapScreenState extends State<TapScreen>
       _scene.objects.addAll([
         _player,
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: house,
           position: const SpriteStackPoint(-240, -60, 0),
           yaw: 0.5,
@@ -104,6 +105,7 @@ class _TapScreenState extends State<TapScreen>
           userData: const _Pick('House'),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: tree,
           position: const SpriteStackPoint(150, 140, 0),
           yaw: 0.2,
@@ -112,6 +114,7 @@ class _TapScreenState extends State<TapScreen>
           userData: const _Pick('Tree'),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: palm,
           position: const SpriteStackPoint(250, -130, 0),
           yaw: 1.2,
@@ -120,6 +123,7 @@ class _TapScreenState extends State<TapScreen>
           userData: const _Pick('Palm'),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: car,
           position: const SpriteStackPoint(-30, 170, 0),
           yaw: 2.4,

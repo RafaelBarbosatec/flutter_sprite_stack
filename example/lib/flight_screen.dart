@@ -54,7 +54,6 @@ class _FlightScreenState extends State<FlightScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
-      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: 0,
         pitch: 0.45,
@@ -106,6 +105,7 @@ class _FlightScreenState extends State<FlightScreen>
       if (!mounted) return;
 
       _ship = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: ship,
         position: const SpriteStackPoint(0, 0, _cruiseAltitude),
         scale: 1,
@@ -139,6 +139,7 @@ class _FlightScreenState extends State<FlightScreen>
         final offset = (220 + random.nextDouble() * 260) * side;
         _scene.objects.add(
           SpriteStackSceneObject(
+            shadowColor: kDemoShadow,
             stack: props[i % props.length],
             position: SpriteStackPoint(
               point.dx + normalX * offset,

@@ -47,7 +47,6 @@ class _ChaseCameraScreenState extends State<ChaseCameraScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
-      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: 0,
         pitch: 0.55,
@@ -98,6 +97,7 @@ class _ChaseCameraScreenState extends State<ChaseCameraScreen>
       if (!mounted) return;
 
       _car = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: car,
         position: const SpriteStackPoint(0, 0, 0),
         scale: 1,
@@ -128,6 +128,7 @@ class _ChaseCameraScreenState extends State<ChaseCameraScreen>
         final offset = (140 + random.nextDouble() * 220) * side;
         _scene.objects.add(
           SpriteStackSceneObject(
+            shadowColor: kDemoShadow,
             stack: props[i % props.length],
             position: SpriteStackPoint(
               point.dx + normalX * offset,

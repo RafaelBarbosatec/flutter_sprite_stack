@@ -47,7 +47,6 @@ class _VisionScreenState extends State<VisionScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
-      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: 0.75,
         pitch: 0.58,
@@ -82,11 +81,13 @@ class _VisionScreenState extends State<VisionScreen>
       if (!mounted) return;
 
       final guard = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: robot,
         scale: 1.4,
         collider: const SpriteStackCollider(),
       );
       final player = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: robot,
         position: const SpriteStackPoint(_orbitRadius, 0, 0),
         yaw: -math.pi / 2,
@@ -99,6 +100,7 @@ class _VisionScreenState extends State<VisionScreen>
         guard,
         player,
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: house,
           position: const SpriteStackPoint(-150, -170, 0),
           yaw: 0.6,
@@ -106,6 +108,7 @@ class _VisionScreenState extends State<VisionScreen>
           collider: const SpriteStackCollider(padding: 2),
         ),
         SpriteStackSceneObject(
+          shadowColor: kDemoShadow,
           stack: tree,
           position: const SpriteStackPoint(60, 190, 0),
           yaw: 0.2,

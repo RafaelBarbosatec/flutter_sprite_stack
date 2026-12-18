@@ -52,7 +52,6 @@ class _CutoutScreenState extends State<CutoutScreen>
   void initState() {
     super.initState();
     _scene = SpriteStackScene(
-      shadowColor: kDemoShadow,
       camera: SpriteStackCamera.orbit(
         yaw: -0.62,
         pitch: SpriteStack.defaultPitch,
@@ -97,12 +96,14 @@ class _CutoutScreenState extends State<CutoutScreen>
       if (!mounted) return;
 
       _robot = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: robot,
         position: SpriteStackPoint(_orbit, 0, 0),
         scale: 1.3,
         collider: const SpriteStackCollider(),
       );
       _house = SpriteStackSceneObject(
+        shadowColor: kDemoShadow,
         stack: house,
         position: SpriteStackPoint.zero,
         scale: 3,
