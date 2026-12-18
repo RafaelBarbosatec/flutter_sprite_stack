@@ -552,6 +552,16 @@ class _RevPainter extends CustomPainter {
   static const Color _mid = Color(0xFFE8D93C);
   static const Color _high = Color(0xFFFF3B30);
 
+  /// The strip's colours never change, so they are resolved once instead of
+  /// allocating a Paint per block on every HUD tick.
+  static final List<Color> _lit = [
+    for (var i = 0; i < _blocks; i++) _colorAt(i / (_blocks - 1)),
+  ];
+  static final List<Color> _dim = [
+    for (final color in _lit) color.withValues(alpha: 0.16),
+  ];
+  static final Paint _paint = Paint();
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
@@ -566,16 +576,11 @@ class _RevPainter extends CustomPainter {
     final lit = (rpm.clamp(0.0, 1.0) * _blocks).round();
 
     for (var i = 0; i < _blocks; i++) {
-      final t = i / (_blocks - 1);
-      final color = _colorAt(t);
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTWH(i * (blockWidth + _gap), 0, blockWidth, h),
         const Radius.circular(1.5),
       );
-      canvas.drawRRect(
-        rect,
-        Paint()..color = i < lit ? color : color.withValues(alpha: 0.16),
-      );
+      canvas.drawRRect(rect, _paint..color = i < lit ? _lit[i] : _dim[i]);
     }
   }
 

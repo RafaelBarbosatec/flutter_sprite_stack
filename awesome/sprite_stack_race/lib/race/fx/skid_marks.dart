@@ -46,12 +46,17 @@ class SkidMarks extends GameComponent {
   /// Segments currently on the track, never more than [capacity].
   int get markCount => _count;
 
-  void addMark(Vector2 from, Vector2 to) {
+  void addMark(Vector2 from, Vector2 to) =>
+      addMarkAt(from.x, from.y, to.x, to.y);
+
+  /// Same as [addMark] with plain numbers, so a car braking every frame does
+  /// not have to build four vectors just to feed the trail.
+  void addMarkAt(double x0, double y0, double x1, double y1) {
     final at = _next * 4;
-    _points[at] = from.x;
-    _points[at + 1] = from.y;
-    _points[at + 2] = to.x;
-    _points[at + 3] = to.y;
+    _points[at] = x0;
+    _points[at + 1] = y0;
+    _points[at + 2] = x1;
+    _points[at + 3] = y1;
     _next = _next + 1 == capacity ? 0 : _next + 1;
     if (_count < capacity) _count++;
   }

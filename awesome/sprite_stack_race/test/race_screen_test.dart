@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sprite_stack_race/race/car/f1_car.dart';
 import 'package:sprite_stack_race/race/difficulty.dart';
 import 'package:sprite_stack_race/race/fx/skid_marks.dart';
+import 'package:sprite_stack_race/race/fx/smoke.dart';
 import 'package:sprite_stack_race/race/race_loading.dart';
 import 'package:sprite_stack_race/race/race_screen.dart';
 
@@ -84,6 +85,22 @@ void main() {
     for (final bot in bots) {
       expect(bot.skids, same(skids),
           reason: 'a bot that brakes must leave marks like the player');
+    }
+  });
+
+  testWidgets('tyre smoke is mounted once and shared by every car',
+      (tester) async {
+    await _pumpRace(tester, const RaceScreen());
+
+    final bonfire = tester.widget<BonfireWidget>(find.byType(BonfireWidget));
+    final components = bonfire.components!;
+    // The smoke is live (not parked behind a flag): one pool for the race.
+    final smoke = components.whereType<SmokeTrail>().single;
+    final bots = components.whereType<F1Car>().toList();
+
+    for (final bot in bots) {
+      expect(bot.smoke, same(smoke),
+          reason: 'a bot that locks its wheels must smoke like the player');
     }
   });
 }

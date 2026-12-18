@@ -32,6 +32,7 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     this.holdOnGrid = false,
     this.buckets = 90,
     this.skids,
+    this.smoke,
     this.onError,
     double heading = 0,
   })  : _heading = heading,
@@ -81,6 +82,10 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   /// Marks left on the asphalt while braking.
   final SkidMarks? skids;
 
+  /// Shared exhaust smoke pool. Every car feeds the same component: one
+  /// component for the race instead of a particle system per puff.
+  final SmokeTrail? smoke;
+
   /// Called if the car's sprite stack fails to load, instead of rethrowing.
   final void Function(Object error)? onError;
 
@@ -92,14 +97,26 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   bool _braking = false;
 
   /// Rear-wheel positions of the previous frame, for the next skid segment.
-  Vector2? _lastSkidLeft;
-  Vector2? _lastSkidRight;
+  /// Plain numbers on purpose: braking every frame would otherwise allocate
+  /// four vectors per car per frame.
+  double? _lastSkidLeftX;
+  double? _lastSkidLeftY;
+  double? _lastSkidRightX;
+  double? _lastSkidRightY;
 
   JoystickMoveDirectional _keyDirectional = JoystickMoveDirectional.IDLE;
   bool _handbrake = false;
 
   final math.Random _random = math.Random();
   double _smokeClock = 0;
+
+  /// Time between two puffs per wheel while the brakes are locked. Fast enough
+  /// to read as a continuous wisp, slow enough to stay a handful of puffs.
+  static const double _smokeInterval = 0.07;
+
+  /// Whether the last [_emitSkids] call actually laid a mark down: the smoke
+  /// keys off it so both effects come from exactly the same condition.
+  bool _skidLeaving = false;
 
   /// Lap progress (pixels from the start/finish line) on the previous frame.
   double? _progress;
@@ -197,36 +214,50 @@ class F1Car extends Player with WithCollision implements BumpableBody {
     _trackRace(dt);
   }
 
-  /// Exhaust smoke: more and bigger puffs the faster (or harder) the car goes.
+  /// Tyre smoke: only while the wheels are locked, and from the same contact
+  /// patches the skid marks are drawn from — a wisp of rubber smoke, not an
+  /// exhaust cloud following the car around.
   void _emitSmoke(double dt) {
-    final speed = _speed.abs();
-    if (speed < 25 || !hasGameRef) return;
+    final trail = smoke;
+    if (trail == null) return;
 
-    final load = (speed / spec.maxSpeed).clamp(0.0, 1.0);
+    if (!_skidLeaving) {
+      // Reset so the first locked frame puffs immediately: the smoke is the
+      // feedback that the brakes bit.
+      _smokeClock = 0;
+      return;
+    }
+
     _smokeClock += dt;
-    final interval = 0.11 - 0.07 * load;
-    if (_smokeClock < interval) return;
+    if (_smokeClock < _smokeInterval) return;
     _smokeClock = 0;
 
-    // Rear of the car along the heading (the exhaust sits ~21 px behind the
-    // centre and ~4 px above the ground in the stack).
-    final dir = Vector2(math.cos(_heading), math.sin(_heading));
-    final back = _speed >= 0 ? -dir : dir;
-    final origin = center + back * 21 + Vector2(0, -4);
-    final jitter = Vector2(
-      (_random.nextDouble() - 0.5) * 8,
-      (_random.nextDouble() - 0.5) * 8,
-    );
+    final load = (_speed.abs() / spec.maxSpeed).clamp(0.0, 1.0);
 
-    gameRef.add(
-      buildSmokePuff(
-        position: origin + jitter,
-        velocity: back * (18 + 30 * load) + jitter * 1.5,
+    // Same rear-wheel contact points as [_emitSkids]: 11 px behind the centre,
+    // 9 px either side of it along the heading.
+    final fx = math.cos(_heading);
+    final fy = math.sin(_heading);
+    final sx = -fy;
+    final sy = fx;
+    final cx = center.x - fx * 11;
+    final cy = center.y - fy * 11;
+    final drift = _speed >= 0 ? 1.0 : -1.0;
+    final push = (8 + 16 * load) * drift;
+
+    for (var side = -1.0; side <= 1.0; side += 2.0) {
+      final jitterX = (_random.nextDouble() - 0.5) * 4;
+      final jitterY = (_random.nextDouble() - 0.5) * 4;
+      trail.puff(
+        x: cx + sx * 9 * side + jitterX,
+        y: cy + sy * 9 * side + jitterY,
+        // Trails behind the wheel, then the puff's own drag + rise takes over.
+        vx: fx * push + jitterX * 1.5,
+        vy: fy * push + jitterY * 1.5,
         random: _random,
-        priority: priority + 1,
         intensity: load,
-      ),
-    );
+      );
+    }
   }
 
   @override
@@ -404,32 +435,52 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   /// Leaves two black strips behind the rear wheels while the brake is on.
   void _emitSkids() {
     final marks = skids;
-    if (marks == null) return;
+    if (marks == null) {
+      _skidLeaving = false;
+      return;
+    }
 
     final leaving = _braking &&
         _speed.abs() > 40 &&
         track.cellAt(center) == TrackCell.asphalt;
+    // The smoke shares this condition, so a puff can never appear without a
+    // matching mark (or on grass, where the wheels do not lock).
+    _skidLeaving = leaving;
     if (!leaving) {
-      _lastSkidLeft = null;
-      _lastSkidRight = null;
+      _lastSkidLeftX = null;
+      _lastSkidLeftY = null;
+      _lastSkidRightX = null;
+      _lastSkidRightY = null;
       return;
     }
 
-    final forward = Vector2(math.cos(_heading), math.sin(_heading));
-    final side = Vector2(-forward.y, forward.x);
-    final rear = center - forward * 11;
-    final left = rear - side * 9;
-    final right = rear + side * 9;
+    final fx = math.cos(_heading);
+    final fy = math.sin(_heading);
+    final sx = -fy; // side = (-forward.y, forward.x)
+    final sy = fx;
+    final cx = center.x - fx * 11;
+    final cy = center.y - fy * 11;
+    final leftX = cx - sx * 9;
+    final leftY = cy - sy * 9;
+    final rightX = cx + sx * 9;
+    final rightY = cy + sy * 9;
 
-    final lastLeft = _lastSkidLeft;
-    final lastRight = _lastSkidRight;
-    if (lastLeft != null && lastRight != null) {
-      marks.addMark(lastLeft, left);
-      marks.addMark(lastRight, right);
+    final lastLeftX = _lastSkidLeftX;
+    final lastLeftY = _lastSkidLeftY;
+    final lastRightX = _lastSkidRightX;
+    final lastRightY = _lastSkidRightY;
+    if (lastLeftX != null &&
+        lastLeftY != null &&
+        lastRightX != null &&
+        lastRightY != null) {
+      marks.addMarkAt(lastLeftX, lastLeftY, leftX, leftY);
+      marks.addMarkAt(lastRightX, lastRightY, rightX, rightY);
     }
 
-    _lastSkidLeft = left;
-    _lastSkidRight = right;
+    _lastSkidLeftX = leftX;
+    _lastSkidLeftY = leftY;
+    _lastSkidRightX = rightX;
+    _lastSkidRightY = rightY;
   }
 
   void _trackRace(double dt) {
