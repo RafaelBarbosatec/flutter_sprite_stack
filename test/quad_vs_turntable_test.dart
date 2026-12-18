@@ -167,6 +167,17 @@ void main() {
         );
       }
 
+      void playerSoftwareFrame(ui.Canvas canvas, int i) {
+        final steer = math.sin(i * 0.11) * 0.6;
+        steerCar(quadsGroup, steer);
+        quadsGroup.render(
+          canvas,
+          position: carPosition,
+          yaw: i * 0.05,
+          scale: carScale,
+        );
+      }
+
       void botTurntableFrame(ui.Canvas canvas, int i) {
         botBake.turntable.draw(
           canvas,
@@ -225,6 +236,7 @@ void main() {
 
       // Warm up the JIT.
       _record(playerTurntableFrame, frames: 10);
+      _record(playerSoftwareFrame, frames: 10);
       _record(playerQuadsFrame, frames: 10);
       _record(playerQuadsSteppedFrame, frames: 10);
       _record(botTurntableFrame, frames: 10);
@@ -233,6 +245,7 @@ void main() {
       _record(treeQuadsFrame, frames: 10);
 
       final playerTurntable = <_Stats>[];
+      final playerSoftware = <_Stats>[];
       final playerQuads = <_Stats>[];
       final playerQuadsStepped = <_Stats>[];
       final botTurntable = <_Stats>[];
@@ -246,6 +259,7 @@ void main() {
 
       for (var round = 0; round < 3; round++) {
         playerTurntable.add(_record(playerTurntableFrame, frames: 80));
+        playerSoftware.add(_record(playerSoftwareFrame, frames: 80));
         playerQuads.add(_record(playerQuadsFrame, frames: 80));
         playerQuadsStepped.add(
           _record(playerQuadsSteppedFrame, frames: 80),
@@ -257,6 +271,7 @@ void main() {
       }
 
       _report('record_player_car_turntable', playerTurntable);
+      _report('record_player_car_software', playerSoftware);
       _report('record_player_car_quads', playerQuads);
       _report('record_player_car_quads_stepped', playerQuadsStepped);
       _report('record_bot_car_turntable', botTurntable);
