@@ -152,6 +152,45 @@ void main() {
     expect(alpha, closeTo(_pixelAt(software, 64, 30, 68) >>> 24, 2));
   });
 
+  test('has no gap between slices at a shallow pitch', () async {
+    final stack = await _thinSliceStack();
+    addTearDown(stack.dispose);
+
+    const position = ui.Offset(32, 80);
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 64,
+      height: 96,
+      scale: 4,
+      pitch: 0.05,
+      outline: false,
+      shadow: false,
+    );
+    final quads = await _render(
+      stack,
+      quads: true,
+      position: position,
+      width: 64,
+      height: 96,
+      scale: 4,
+      pitch: 0.05,
+      outline: false,
+      shadow: false,
+    );
+
+    // Four slices, each an opaque band of 4 rows inside a 40-row slice. At
+    // squash 0.08 that band is 0.32 art px — shorter than the 1 px lift — so
+    // the raw quads would leave a line of background between slices. The
+    // column through the middle has to be solid in both paths.
+    for (var y = 63; y <= 73; y++) {
+      expect(_pixelAt(quads, 64, 32, y) >>> 24, 255, reason: 'quads row $y');
+      expect(_pixelAt(software, 64, 32, y) >>> 24, 255,
+          reason: 'software row $y');
+    }
+  });
+
   test('falls back to the software rasterizer when the strip does not fit',
       () async {
     final stack = await _twoSliceStack();
@@ -217,6 +256,34 @@ void main() {
     expect(_opaqueCount(software, 96, 96), greaterThan(0));
     expect(_opaqueCount(quads, 96, 96), greaterThan(0));
   });
+}
+
+/// Four 4x40 slices, each opaque only on rows 18..21: a band much shorter
+/// than the slice box, so the quads are shorter than the lift at a low pitch.
+Future<SpriteStack> _thinSliceStack() async {
+  const sliceWidth = 4;
+  const sliceHeight = 40;
+  const slices = 4;
+  const width = sliceWidth * slices;
+  final pixels = Uint8List(width * sliceHeight * 4);
+  for (var z = 0; z < slices; z++) {
+    for (var y = 18; y <= 21; y++) {
+      for (var x = 0; x < sliceWidth; x++) {
+        final offset = (y * width + z * sliceWidth + x) * 4;
+        pixels[offset] = 255;
+        pixels[offset + 1] = 0;
+        pixels[offset + 2] = 0;
+        pixels[offset + 3] = 255;
+      }
+    }
+  }
+  final image = await _decode(pixels, width, sliceHeight);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return SpriteStack.decode(
+    png!.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+    sliceCount: slices,
+  );
 }
 
 /// Two solid 8x8 slices: red on the ground, green on top.

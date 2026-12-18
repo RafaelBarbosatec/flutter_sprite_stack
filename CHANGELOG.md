@@ -45,6 +45,16 @@
 
 ### Fixed
 
+- **`renderQuads` no longer shows the sprite's slices at a shallow pitch.**
+  With the pitch near zero a slice's opaque rectangle can project shorter than
+  the lift to the next drawn slice (worse still when `sliceStep` skips slices),
+  and the quads left a thin line of background between slices — the sprite
+  read as stacked slices. The quad is now stretched along the local axis that
+  carries the screen-vertical direction until it covers the step, texture
+  included; the ink and shadow passes share the same vertices. The 1x
+  rasterizer never had the gap because a slice always covers at least one
+  art-pixel row and the lift is whole rows.
+
 - **`SpriteStackWidget` no longer twitches when its stack is swapped for a new
   instance.** A palette swap (`withPalette` / `withHueShift`) returns a new
   `SpriteStack`, and `didUpdateWidget` dropped the measured silhouette height

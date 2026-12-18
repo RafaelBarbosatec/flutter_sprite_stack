@@ -525,6 +525,11 @@ class SpriteStack {
   /// point into the strip's [image], and the canvas samples that texture with
   /// nearest filtering. No pixel is looped over in Dart.
   ///
+  /// When a pitch so shallow makes a slice project shorter than the lift to
+  /// the next drawn slice, the quad is stretched to cover the step so no line
+  /// of background opens between slices — the same thing the 1x rasterizer
+  /// gets from rounding a slice out to a whole art-pixel row.
+  ///
   /// It is a separate entry point while the path is being measured; [render]
   /// stays the reference for bounds, picking and the pixel tests. Known
   /// differences:
@@ -683,16 +688,50 @@ class SpriteStack {
       final column = z * w;
       final top = frameIndex * h;
 
+      // At a shallow pitch a slice can project shorter than the lift to the
+      // next drawn slice — the opaque box is only part of the slice height,
+      // and [sliceStep] skips slices — so the quads would leave a line of
+      // background between them. The 1x rasterizer never did: a slice always
+      // covers at least one art-pixel row there, and the lift is whole rows.
+      // Stretch the quad along the local axis that carries the screen-vertical
+      // direction until it covers the step; the texture stretches with it, so
+      // the silhouette stays solid (the ink and shadow passes follow).
+      final uExtent = u1 - u0;
+      final vExtent = v1 - v0;
+      final projectedY =
+          (uExtent * sa.abs() + vExtent * ca.abs()) * squash * scale;
+      final minCoverage = spacing * step * scale;
+      var gu0 = u0;
+      var gu1 = u1;
+      var gv0 = v0;
+      var gv1 = v1;
+      if (projectedY > 0 && projectedY < minCoverage) {
+        final wanted = minCoverage / math.max(squash * scale, 1e-6);
+        if (ca.abs() >= sa.abs()) {
+          final factor = (wanted - uExtent * sa.abs()) / (vExtent * ca.abs());
+          final mid = (v0 + v1) / 2;
+          final half = vExtent * math.max(1.0, factor) / 2;
+          gv0 = mid - half;
+          gv1 = mid + half;
+        } else {
+          final factor = (wanted - vExtent * ca.abs()) / (uExtent * sa.abs());
+          final mid = (u0 + u1) / 2;
+          final half = uExtent * math.max(1.0, factor) / 2;
+          gu0 = mid - half;
+          gu1 = mid + half;
+        }
+      }
+
       final base = quads * 4;
       final p = base * 2;
-      positions[p] = cx + (u0 * ca - v0 * sa) * scale;
-      positions[p + 1] = cy + (u0 * sa + v0 * ca) * squash * scale;
-      positions[p + 2] = cx + (u1 * ca - v0 * sa) * scale;
-      positions[p + 3] = cy + (u1 * sa + v0 * ca) * squash * scale;
-      positions[p + 4] = cx + (u1 * ca - v1 * sa) * scale;
-      positions[p + 5] = cy + (u1 * sa + v1 * ca) * squash * scale;
-      positions[p + 6] = cx + (u0 * ca - v1 * sa) * scale;
-      positions[p + 7] = cy + (u0 * sa + v1 * ca) * squash * scale;
+      positions[p] = cx + (gu0 * ca - gv0 * sa) * scale;
+      positions[p + 1] = cy + (gu0 * sa + gv0 * ca) * squash * scale;
+      positions[p + 2] = cx + (gu1 * ca - gv0 * sa) * scale;
+      positions[p + 3] = cy + (gu1 * sa + gv0 * ca) * squash * scale;
+      positions[p + 4] = cx + (gu1 * ca - gv1 * sa) * scale;
+      positions[p + 5] = cy + (gu1 * sa + gv1 * ca) * squash * scale;
+      positions[p + 6] = cx + (gu0 * ca - gv1 * sa) * scale;
+      positions[p + 7] = cy + (gu0 * sa + gv1 * ca) * squash * scale;
 
       texels[p] = column + sx0;
       texels[p + 1] = top + sy0;
