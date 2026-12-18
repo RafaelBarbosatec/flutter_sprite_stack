@@ -31,6 +31,9 @@ jobs:
       - name: Benchmark hot paths
         run: PERF=1 flutter test test/performance_test.dart
 
+      - name: Benchmark quads vs turntable
+        run: PERF=1 flutter test test/quad_vs_turntable_test.dart
+
       - name: Lint agent skills
         run: dart run skills_lint
 
