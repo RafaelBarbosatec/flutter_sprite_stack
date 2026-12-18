@@ -316,6 +316,235 @@ void main() {
     expect(quads, software);
   });
 
+  test('the stepped quad path repaints the software pixels exactly', () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    const position = ui.Offset(32, 60);
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      spacing: 8,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: false,
+    );
+    final stepped = await _render(
+      stack,
+      quads: true,
+      stepped: true,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      spacing: 8,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: false,
+    );
+
+    expect(stepped, software);
+  });
+
+  test('the stepped quad path keeps the silhouette in art-pixel blocks',
+      () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    // position (32, 72) at pitch pi/2 and scale 4 puts the ground slice centre
+    // at (32, 56): both multiples of 4, so the art grid is a 4 px block grid.
+    const position = ui.Offset(32, 72);
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 64,
+      height: 96,
+      scale: 4,
+      pitch: math.pi / 2,
+      yaw: 0.6,
+      outline: true,
+      shadow: false,
+    );
+    final smooth = await _render(
+      stack,
+      quads: true,
+      position: position,
+      width: 64,
+      height: 96,
+      scale: 4,
+      pitch: math.pi / 2,
+      yaw: 0.6,
+      outline: true,
+      shadow: false,
+    );
+    final stepped = await _render(
+      stack,
+      quads: true,
+      stepped: true,
+      position: position,
+      width: 64,
+      height: 96,
+      scale: 4,
+      pitch: math.pi / 2,
+      yaw: 0.6,
+      outline: true,
+      shadow: false,
+    );
+
+    // The stepped image is constant inside every 4x4 art-pixel block: that is
+    // the staircase. The same quads drawn straight to the device grid cut
+    // through blocks, so they cannot be.
+    expect(_blocksUniform(stepped, 64, 96, 4), isTrue);
+    expect(_blocksUniform(smooth, 64, 96, 4), isFalse);
+
+    // And the blocks sit where the software rasterizer puts them.
+    final softwareInk = _inkRect(software, 64, 96)!;
+    final steppedInk = _inkRect(stepped, 64, 96)!;
+    expect(steppedInk.left, closeTo(softwareInk.left, 4));
+    expect(steppedInk.top, closeTo(softwareInk.top, 4));
+    expect(steppedInk.right, closeTo(softwareInk.right, 4));
+    expect(steppedInk.bottom, closeTo(softwareInk.bottom, 4));
+    final softwareCount = _opaqueCount(software, 64, 96);
+    final steppedCount = _opaqueCount(stepped, 64, 96);
+    expect(steppedCount, greaterThan(softwareCount * 0.85));
+    expect(steppedCount, lessThan(softwareCount * 1.15));
+
+    const ink = 0xFF181C24;
+    for (var y = 0; y < 96; y++) {
+      for (var x = 0; x < 64; x++) {
+        final color = _pixelAt(stepped, 64, x, y);
+        if ((color >> 24) == 0) continue;
+        expect(color, anyOf(ink, 0xFFFF0000, 0xFF00FF00));
+      }
+    }
+  });
+
+  test('the stepped group path matches the merged render', () async {
+    final parent = await _sliceStack([0xFFFF0000, 0xFF00FF00]);
+    final child = await _sliceStack([0xFF0000FF, 0xFFFFFF00]);
+    addTearDown(parent.dispose);
+    addTearDown(child.dispose);
+    final group = SpriteStackGroup(
+      parent,
+      children: [
+        SpriteStackChild(
+          name: 'child',
+          stack: child,
+          offset: const ui.Offset(6, 0),
+        ),
+      ],
+    );
+
+    // pitch pi/2 and position (64, 96) put the ground centre at (64, 80).
+    const position = ui.Offset(64, 96);
+    final software = await _renderGroup(
+      group,
+      quads: false,
+      position: position,
+      width: 128,
+      height: 128,
+      scale: 4,
+      pitch: math.pi / 2,
+      yaw: 0.5,
+      shadow: false,
+    );
+    final stepped = await _renderGroup(
+      group,
+      quads: true,
+      stepped: true,
+      position: position,
+      width: 128,
+      height: 128,
+      scale: 4,
+      pitch: math.pi / 2,
+      yaw: 0.5,
+      shadow: false,
+    );
+
+    expect(_blocksUniform(stepped, 128, 128, 4), isTrue);
+
+    final softwareInk = _inkRect(software, 128, 128)!;
+    final steppedInk = _inkRect(stepped, 128, 128)!;
+    expect(steppedInk.left, closeTo(softwareInk.left, 4));
+    expect(steppedInk.top, closeTo(softwareInk.top, 4));
+    expect(steppedInk.right, closeTo(softwareInk.right, 4));
+    expect(steppedInk.bottom, closeTo(softwareInk.bottom, 4));
+    final softwareCount = _opaqueCount(software, 128, 128);
+    final steppedCount = _opaqueCount(stepped, 128, 128);
+    expect(steppedCount, greaterThan(softwareCount * 0.85));
+    expect(steppedCount, lessThan(softwareCount * 1.15));
+  });
+
+  test('the stepped quad path paints the footprint shadow', () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    const position = ui.Offset(32, 60);
+    final stepped = await _render(
+      stack,
+      quads: true,
+      stepped: true,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      spacing: 8,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: true,
+    );
+    final software = await _render(
+      stack,
+      quads: false,
+      position: position,
+      width: 64,
+      height: 80,
+      scale: 4,
+      spacing: 8,
+      pitch: math.pi / 2,
+      outline: false,
+      shadow: true,
+    );
+    final alpha = _pixelAt(stepped, 64, 30, 68) >>> 24;
+    expect(alpha, closeTo(0x55, 2));
+    expect(alpha, closeTo(_pixelAt(software, 64, 30, 68) >>> 24, 2));
+  });
+
+  test('the scene can switch every prop to the stepped quad path', () async {
+    final stack = await _twoSliceStack();
+    addTearDown(stack.dispose);
+
+    SpriteStackScene buildScene() {
+      return SpriteStackScene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0.4,
+          pitch: 0.9,
+          distance: 400,
+        ),
+        zoom: 2,
+      )..objects.add(
+          SpriteStackSceneObject(
+            stack: stack,
+            position: const SpriteStackPoint(0, 0, 0),
+            scale: 2,
+          ),
+        );
+    }
+
+    final scene = buildScene()
+      ..gpuQuads = true
+      ..gpuQuadsStepped = true;
+
+    final pixels = await _paintScene(scene);
+    expect(scene.stats.drawn, 1);
+    expect(_opaqueCount(pixels, 96, 96), greaterThan(0));
+  });
+
   test('the scene can switch every prop to the quad path', () async {
     final stack = await _twoSliceStack();
     addTearDown(stack.dispose);
@@ -387,6 +616,7 @@ Future<Uint8List> _renderGroup(
   double spacing = 1,
   bool outline = true,
   bool shadow = true,
+  bool stepped = false,
 }) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
@@ -400,6 +630,7 @@ Future<Uint8List> _renderGroup(
       spacing: spacing,
       outline: outline,
       shadow: shadow,
+      stepped: stepped,
     );
   } else {
     group.render(
@@ -498,6 +729,7 @@ Future<Uint8List> _render(
   double spacing = 1,
   bool outline = true,
   bool shadow = true,
+  bool stepped = false,
 }) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
@@ -511,6 +743,7 @@ Future<Uint8List> _render(
       spacing: spacing,
       outline: outline,
       shadow: shadow,
+      stepped: stepped,
     );
   } else {
     stack.render(
@@ -560,6 +793,23 @@ int _opaqueCount(Uint8List pixels, int width, int height) {
     }
   }
   return count;
+}
+
+/// Whether the image is constant inside every [block] x [block] cell of the
+/// grid anchored at the top-left (the art-pixel grid when the origin is a
+/// multiple of [block]).
+bool _blocksUniform(Uint8List pixels, int width, int height, int block) {
+  for (var y = 0; y < height; y += block) {
+    for (var x = 0; x < width; x += block) {
+      final first = _pixelAt(pixels, width, x, y);
+      for (var dy = 0; dy < block; dy++) {
+        for (var dx = 0; dx < block; dx++) {
+          if (_pixelAt(pixels, width, x + dx, y + dy) != first) return false;
+        }
+      }
+    }
+  }
+  return true;
 }
 
 ui.Rect? _inkRect(Uint8List pixels, int width, int height) {

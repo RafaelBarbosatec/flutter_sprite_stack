@@ -405,31 +405,80 @@ class SpriteStackSceneStats {
       'tiny $tooSmall, cut $cutouts, slices $slicesDrawn/$slicesTotal';
 }
 
-/// The two ways a prop is drawn — the software rasterizer
-/// ([SpriteStack.render]) and the GPU quad path ([SpriteStack.renderQuads]) —
-/// share the same call signature, so the scene picks one per paint without
-/// branching on every argument.
-typedef _SpriteStackDraw = void Function(
+/// Draws one prop with the software rasterizer ([SpriteStack.render]) or the
+/// GPU quad path ([SpriteStack.renderQuads]), which share a call signature —
+/// the scene branches here instead of at every argument.
+void _drawStack(
+  SpriteStack stack,
   Canvas canvas, {
   required Offset position,
-  double yaw,
-  double pitch,
-  double scale,
-  double spacing,
-  int frame,
+  double yaw = 0,
+  double pitch = SpriteStack.defaultPitch,
+  double scale = 1,
+  double spacing = 1,
+  int frame = 0,
   StackMotion? motion,
-  double time,
+  double time = 0,
   SliceCut? cut,
-  bool outline,
-  bool shadow,
-  bool pixelSnap,
-  Color outlineColor,
-  Color shadowColor,
-  double roll,
-  double rollPivot,
-  int sliceStep,
-  SpriteStackAnchor anchor,
-});
+  bool outline = true,
+  bool shadow = true,
+  bool pixelSnap = true,
+  Color outlineColor = const Color(0xFF181C24),
+  Color shadowColor = const Color(0x55000000),
+  double roll = 0,
+  double rollPivot = 0,
+  int sliceStep = 1,
+  SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+  bool gpu = false,
+  bool stepped = false,
+}) {
+  if (gpu) {
+    stack.renderQuads(
+      canvas,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      frame: frame,
+      motion: motion,
+      time: time,
+      cut: cut,
+      outline: outline,
+      shadow: shadow,
+      pixelSnap: pixelSnap,
+      outlineColor: outlineColor,
+      shadowColor: shadowColor,
+      roll: roll,
+      rollPivot: rollPivot,
+      sliceStep: sliceStep,
+      anchor: anchor,
+      stepped: stepped,
+    );
+    return;
+  }
+  stack.render(
+    canvas,
+    position: position,
+    yaw: yaw,
+    pitch: pitch,
+    scale: scale,
+    spacing: spacing,
+    frame: frame,
+    motion: motion,
+    time: time,
+    cut: cut,
+    outline: outline,
+    shadow: shadow,
+    pixelSnap: pixelSnap,
+    outlineColor: outlineColor,
+    shadowColor: shadowColor,
+    roll: roll,
+    rollPivot: rollPivot,
+    sliceStep: sliceStep,
+    anchor: anchor,
+  );
+}
 
 /// A set of sprite stacks drawn with an orbiting 3D camera.
 ///
@@ -538,6 +587,12 @@ class SpriteStackScene {
   /// Off by default while the path is being measured. Bounds, picking and
   /// collision do not change with it: they never read the rendered pixels.
   bool gpuQuads = false;
+
+  /// Whether [gpuQuads] draws each prop through a 1x art-pixel tile (staircase
+  /// silhouette) instead of straight to the device grid (smooth edges).
+  ///
+  /// Only read when [gpuQuads] is on. Costs one offscreen per prop per frame.
+  bool gpuQuadsStepped = false;
 
   /// Whether distant props drop cross-sections they cannot show.
   ///
@@ -1677,9 +1732,8 @@ class SpriteStackScene {
             : const Color(0xFF000000);
         canvas.saveLayer(projection.bounds.inflate(4), layerPaint);
       }
-      final _SpriteStackDraw drawStack =
-          gpuQuads ? object.stack.renderQuads : object.stack.render;
-      drawStack(
+      _drawStack(
+        object.stack,
         canvas,
         position: projection.position,
         yaw: projection.yaw,
@@ -1699,6 +1753,8 @@ class SpriteStackScene {
         rollPivot: object.rollPivot,
         sliceStep: item.step,
         anchor: SpriteStackAnchor.footprintCentre,
+        gpu: gpuQuads,
+        stepped: gpuQuadsStepped,
       );
       if (cut) {
         if (cutout.mode == SpriteStackCutoutMode.hole) {
@@ -1781,6 +1837,7 @@ class SpriteStackScene {
       sliceLod,
       sliceLodPixels,
       gpuQuads,
+      gpuQuadsStepped,
     );
 
     final sky = this.sky;

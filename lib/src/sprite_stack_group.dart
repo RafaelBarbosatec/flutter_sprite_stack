@@ -357,6 +357,10 @@ class SpriteStackGroup {
   /// Same parameters and semantics as [render]: the parts share the parent's
   /// height order, outline and shadow. Falls back to [render] when a strip is
   /// wider than [SpriteStack.maxGpuTextureWidth].
+  ///
+  /// With [stepped] the quads go through a 1x art-pixel tile before being
+  /// scaled up, keeping the pixel-art silhouette (see
+  /// [SpriteStack.renderQuads]).
   void renderQuads(
     Canvas canvas, {
     required Offset position,
@@ -377,6 +381,7 @@ class SpriteStackGroup {
     double rollPivot = 0,
     int sliceStep = 1,
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+    bool stepped = false,
   }) {
     var fits = stack.fitsGpuTexture;
     if (fits) {
@@ -464,6 +469,7 @@ class SpriteStackGroup {
       outlineColor: outlineColor,
       shadowColor: shadowColor,
       sliceStep: sliceStep,
+      stepped: stepped,
     );
 
     if (pivot != null) canvas.restore();

@@ -29,6 +29,7 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
   bool _autoRotate = true;
   bool _dragging = false;
   bool _gpuQuads = false;
+  bool _gpuQuadsStepped = false;
   bool _loading = true;
   String? _error;
 
@@ -172,6 +173,16 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const Text('stepped', style: TextStyle(fontSize: 12)),
+              Switch(
+                value: _gpuQuadsStepped,
+                onChanged: (value) {
+                  setState(() {
+                    _gpuQuadsStepped = value;
+                    _scene.gpuQuadsStepped = value;
+                  });
+                },
+              ),
               const Text('GPU quads', style: TextStyle(fontSize: 12)),
               Switch(
                 value: _gpuQuads,
@@ -239,7 +250,7 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
                       const SizedBox(width: 6),
                       Text(
                         '${_frameMs.toStringAsFixed(1)} ms · '
-                        '${_gpuQuads ? 'gpu quads' : 'software'} · '
+                        '${_gpuQuads ? (_gpuQuadsStepped ? 'gpu quads stepped' : 'gpu quads') : 'software'} · '
                         'q${_governor.level} · '
                         '${_scene.stats.slicesDrawn}/${_scene.stats.slicesTotal} '
                         'slices · ${_scene.stillFrameHits} cached',

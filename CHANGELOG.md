@@ -31,6 +31,14 @@
   like the baked group; the ground shadow is the union of the casters'
   footprints composited once, and a strip too wide for a GPU texture falls
   back to the software render.
+- **`stepped` on the quad path (`renderQuads`, `renderCompositeQuads`,
+  `SpriteStackGroup.renderQuads`, `SpriteStackScene.gpuQuadsStepped`):** the
+  quads are rasterised into a 1x art-pixel tile first and that tile is drawn
+  scaled up with nearest filtering, so the silhouette keeps the pixel-art
+  staircase instead of a smooth device-pixel edge. Costs one offscreen
+  `Picture.toImageSync` per prop per frame; falls back to the direct quads
+  where `toImageSync` is unavailable. The example's orbit scene has a
+  `stepped` switch next to `GPU quads`.
 - **`SpriteStackImageTurntable` gained the hooks a game needs around the bake:**
   `footprint` (the ground-slice box), `paintBounds(yaw)` (everything the stack
   paints at that yaw, relative to the draw position — for culling against the
