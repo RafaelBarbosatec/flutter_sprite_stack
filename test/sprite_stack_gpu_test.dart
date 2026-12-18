@@ -86,12 +86,15 @@ void main() {
       shadow: false,
     );
 
+    // The rasterizer quantises the rotated silhouette to the art grid (one
+    // art pixel is `scale` device pixels); the GPU samples per device pixel,
+    // so an edge can land up to one art pixel away.
     final softwareInk = _inkRect(software, 96, 96)!;
     final quadsInk = _inkRect(quads, 96, 96)!;
-    expect(quadsInk.left, closeTo(softwareInk.left, 2));
-    expect(quadsInk.top, closeTo(softwareInk.top, 2));
-    expect(quadsInk.right, closeTo(softwareInk.right, 2));
-    expect(quadsInk.bottom, closeTo(softwareInk.bottom, 2));
+    expect(quadsInk.left, closeTo(softwareInk.left, 5));
+    expect(quadsInk.top, closeTo(softwareInk.top, 5));
+    expect(quadsInk.right, closeTo(softwareInk.right, 5));
+    expect(quadsInk.bottom, closeTo(softwareInk.bottom, 5));
 
     final softwareCount = _opaqueCount(software, 96, 96);
     final quadsCount = _opaqueCount(quads, 96, 96);
