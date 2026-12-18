@@ -31,6 +31,23 @@ void main() {
     expect(24 * CarSpec.blue.scale, closeTo(30, 0.5));
   });
 
+  test('every car has its front wheels cut out, one socket per side', () {
+    for (final car in CarSpec.roster) {
+      final wheels = car.wheels;
+      expect(wheels, isNotNull, reason: '${car.id} has no wheel split');
+      // The two tyres sit at the front, the same distance either side of the
+      // centre line: the socket offsets are the mirrored pair the cutter used.
+      expect(wheels!.leftOffset.dx, closeTo(-wheels.rightOffset.dx, 1e-9));
+      expect(wheels.leftOffset.dy, wheels.rightOffset.dy);
+      expect(wheels.leftOffset.dy, greaterThan(0),
+          reason: 'the nose points down the strip, so the front is +dy');
+      expect(wheels.slices, greaterThan(0));
+      expect(wheels.chassis, isNot(car.asset));
+      // The carving keeps the livery, so the split copies on a repaint.
+      expect(car.withLivery(null).wheels, same(wheels));
+    }
+  });
+
   test('the standstill snap never fights the throttle', () {
     final spec = CarSpec.f1;
 

@@ -50,8 +50,9 @@ place that knows cars have wheels; `garage/` owns what a car *is*.
 | `lib/race/world/scenery.dart` | Trees, houses and the grandstand row |
 | `lib/race/world/helicopter.dart` | Pad, flight cycle and cached rotor frames |
 | `lib/race/fx/skid_marks.dart` | Black tyre marks under braking, one draw call |
-| `lib/race/fx/smoke.dart` | Exhaust puffs |
+| `lib/race/fx/smoke.dart` | Tyre smoke under braking, pooled |
 | `lib/race/render/cached_stack.dart` | Sprite stacks baked per yaw |
+| `lib/race/render/cached_group.dart` | Chassis + steered front wheels baked per yaw × steering |
 | `lib/race/render/baked_stack_image.dart` | Stacks rasterised into textures: one draw per prop |
 | `lib/race/render/stack_prop.dart` | A stack placed in the world with a footprint |
 
