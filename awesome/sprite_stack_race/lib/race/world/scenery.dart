@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:bonfire/bonfire.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import '../../app_theme.dart';
 import '../render/stack_prop.dart';
 import '../track/track.dart';
 
@@ -52,10 +53,24 @@ class Scenery extends GameComponent {
       );
       _stacks.addAll([treeStack, houseStack, grandstandStack]);
 
-      _tree = SpriteStackImageTurntable(treeStack, scale: 2, buckets: 8);
-      _house = SpriteStackImageTurntable(houseStack, scale: 2, buckets: 4);
-      _grandstand = SpriteStackImageTurntable(grandstandStack,
-          scale: _standScale, buckets: 24);
+      _tree = SpriteStackImageTurntable(
+        treeStack,
+        scale: 2,
+        buckets: 8,
+        shadowColor: RaceColors.spriteShadow,
+      );
+      _house = SpriteStackImageTurntable(
+        houseStack,
+        scale: 2,
+        buckets: 4,
+        shadowColor: RaceColors.spriteShadow,
+      );
+      _grandstand = SpriteStackImageTurntable(
+        grandstandStack,
+        scale: _standScale,
+        buckets: 24,
+        shadowColor: RaceColors.spriteShadow,
+      );
 
       // Rasterise the props once. A stack costs one draw call per palette
       // colour every frame while it is a picture; as an image it is a single

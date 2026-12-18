@@ -7,6 +7,7 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'bot_controller.dart';
 import 'car_collision.dart';
 import 'car_controller.dart';
+import '../../app_theme.dart';
 import '../../garage/car_spec.dart';
 import '../../garage/livery.dart';
 import '../race_entry.dart';
@@ -142,6 +143,7 @@ class F1Car extends Player with WithCollision implements BumpableBody {
           stack,
           scale: spec.scale,
           buckets: buckets,
+          shadowColor: RaceColors.spriteShadow,
         );
         // Bake to a texture at load: the player car is drawn every frame, and
         // a picture would replay its colour-grouped points each time.
@@ -175,6 +177,7 @@ class F1Car extends Player with WithCollision implements BumpableBody {
           group,
           scale: spec.scale,
           buckets: buckets,
+          shadowColor: RaceColors.spriteShadow,
         );
         await visual.warmUp();
         _group = visual;

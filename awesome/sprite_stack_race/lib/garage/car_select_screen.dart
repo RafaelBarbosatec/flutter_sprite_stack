@@ -457,6 +457,7 @@ class _CarPreviewState extends State<_CarPreview> {
                           .clamp(1, 6)
                           .toDouble(),
                       spin: 0.55,
+                      shadowColor: RaceColors.spriteShadow,
                     ),
                   ),
       ),
