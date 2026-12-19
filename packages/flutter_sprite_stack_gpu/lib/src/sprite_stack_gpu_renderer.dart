@@ -15,6 +15,7 @@ const String _kShaderBundleAsset =
 const String _kPackageName = 'flutter_sprite_stack_gpu';
 const String _kVertexShaderName = 'SliceVertex';
 const String _kFragmentShaderName = 'SliceFragment';
+const String _kInkFragmentShaderName = 'InkFragment';
 const String _kSolidVertexShaderName = 'SolidVertex';
 const String _kSolidFragmentShaderName = 'SolidFragment';
 const String _kFrameInfoUniform = 'FrameInfo';
@@ -106,8 +107,10 @@ class SpriteStackGpuRenderer {
   gpu.ShaderLibrary? _library;
   gpu.Shader? _vertexShader;
   gpu.Shader? _fragmentShader;
+  gpu.Shader? _inkFragmentShader;
   gpu.Shader? _solidVertexShader;
   gpu.RenderPipeline? _pipeline;
+  gpu.RenderPipeline? _inkPipeline;
   gpu.RenderPipeline? _solidPipeline;
   gpu.Texture? _atlasTexture;
   Future<void>? _initializing;
@@ -117,7 +120,8 @@ class SpriteStackGpuRenderer {
   gpu.ShaderLibrary? get shaderLibrary => _library;
 
   /// Whether [initialize] has finished and [render] can be called.
-  bool get isInitialized => _pipeline != null && _solidPipeline != null;
+  bool get isInitialized =>
+      _pipeline != null && _inkPipeline != null && _solidPipeline != null;
 
   /// Loads the shader bundle and uploads the atlas texture.
   ///
@@ -131,23 +135,28 @@ class SpriteStackGpuRenderer {
     final library = await _loadShaderLibrary();
     final vertex = library[_kVertexShaderName];
     final fragment = library[_kFragmentShaderName];
+    final inkFragment = library[_kInkFragmentShaderName];
     final solidVertex = library[_kSolidVertexShaderName];
     final solidFragment = library[_kSolidFragmentShaderName];
     if (vertex == null ||
         fragment == null ||
+        inkFragment == null ||
         solidVertex == null ||
         solidFragment == null) {
       throw StateError(
         'Shader bundle $_kShaderBundleAsset is missing '
         '$_kVertexShaderName, $_kFragmentShaderName, '
+        '$_kInkFragmentShaderName, '
         '$_kSolidVertexShaderName or $_kSolidFragmentShaderName.',
       );
     }
     _library = library;
     _vertexShader = vertex;
     _fragmentShader = fragment;
+    _inkFragmentShader = inkFragment;
     _solidVertexShader = solidVertex;
     _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
+    _inkPipeline = gpu.gpuContext.createRenderPipeline(vertex, inkFragment);
     _solidPipeline =
         gpu.gpuContext.createRenderPipeline(solidVertex, solidFragment);
 
@@ -205,7 +214,7 @@ class SpriteStackGpuRenderer {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
     _buildBatch(batch, draws);
-    return _submit(batch, null, width, height, clearColor);
+    return _submit(batch, null, null, width, height, clearColor);
   }
 
   /// Renders the objects of a core [SpriteStackScene] into a [width] x
@@ -218,8 +227,10 @@ class SpriteStackGpuRenderer {
   ///
   /// The backdrop of the scene — its `sky` gradient (or `background` colour)
   /// and its `ground` grid — is painted first, in the same render pass, by
-  /// [backdropBatch]. Outline, shadow, cutout, roll, cut and motion passes are
-  /// not drawn yet.
+  /// [backdropBatch]. The outline of each prop is emitted as ink quads and
+  /// painted before the bodies, so the ring sits under the art it belongs to
+  /// and over the props behind it. Shadow, cutout, roll, cut and motion passes
+  /// are not drawn yet.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
   /// owned by the caller, dispose it when done.
@@ -231,20 +242,22 @@ class SpriteStackGpuRenderer {
   }) {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
+    final ink = SliceQuadBatch(atlas);
     final size = ui.Size(width.toDouble(), height.toDouble());
     final stats = sceneBatch.addScene(
       scene,
       size,
       batch,
+      ink: ink,
     );
     final backdrop = SolidQuadBatch();
     final backdropStats = backdropBatch.addBackdrop(scene, size, backdrop);
     lastSceneStats = stats.withBackdrop(backdropStats);
-    return _submit(batch, backdrop, width, height, clearColor);
+    return _submit(batch, ink, backdrop, width, height, clearColor);
   }
 
   void _requireInitialized() {
-    if (_pipeline == null) {
+    if (_pipeline == null || _inkPipeline == null || _solidPipeline == null) {
       throw StateError(
         'SpriteStackGpuRenderer.initialize() must be awaited before render().',
       );
@@ -253,6 +266,7 @@ class SpriteStackGpuRenderer {
 
   ui.Image _submit(
     SliceQuadBatch batch,
+    SliceQuadBatch? ink,
     SolidQuadBatch? backdrop,
     int width,
     int height,
@@ -260,6 +274,7 @@ class SpriteStackGpuRenderer {
   ) {
     final context = gpu.gpuContext;
     final hasBackdrop = backdrop != null && !backdrop.isEmpty;
+    final hasInk = ink != null && !ink.isEmpty;
 
     final target = context.createTexture(
       gpu.StorageMode.devicePrivate,
@@ -315,7 +330,7 @@ class SpriteStackGpuRenderer {
       ),
     );
 
-    if (!batch.isEmpty || hasBackdrop) {
+    if (!batch.isEmpty || hasBackdrop || hasInk) {
       final host = context.createHostBuffer();
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
@@ -338,6 +353,30 @@ class SpriteStackGpuRenderer {
           frameInfo,
         );
         pass.draw(backdrop.vertexCount);
+      }
+
+      // The outline quads go next, in their own pipeline: the ink colour comes
+      // from the vertex and only the texel's alpha is sampled, and their depth
+      // sits between the body slices of the props behind and the ones they
+      // belong to.
+      if (hasInk) {
+        final inkStream = ink.vertices;
+        final inkView = host.emplace(
+          inkStream.buffer
+              .asByteData(inkStream.offsetInBytes, inkStream.lengthInBytes),
+        );
+        final frameInfo = host.emplace(viewportBytes);
+        pass.bindPipeline(_inkPipeline!);
+        pass.bindVertexBuffer(inkView);
+        pass.bindUniform(
+          _vertexShader!.getUniformSlot(_kFrameInfoUniform),
+          frameInfo,
+        );
+        pass.bindTexture(
+          _inkFragmentShader!.getUniformSlot(_kTextureUniform),
+          _atlasTexture!,
+        );
+        pass.draw(ink.vertexCount);
       }
 
       if (!batch.isEmpty) {
@@ -393,10 +432,12 @@ class SpriteStackGpuRenderer {
   void dispose() {
     _atlasTexture = null;
     _pipeline = null;
+    _inkPipeline = null;
     _solidPipeline = null;
     _initializing = null;
     _vertexShader = null;
     _fragmentShader = null;
+    _inkFragmentShader = null;
     _solidVertexShader = null;
     _library = null;
   }

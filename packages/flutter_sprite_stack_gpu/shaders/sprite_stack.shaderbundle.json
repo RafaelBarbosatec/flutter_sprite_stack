@@ -7,6 +7,10 @@
         "type": "fragment",
         "file": "shaders/slice.frag"
     },
+    "InkFragment": {
+        "type": "fragment",
+        "file": "shaders/ink.frag"
+    },
     "SolidVertex": {
         "type": "vertex",
         "file": "shaders/solid.vert"

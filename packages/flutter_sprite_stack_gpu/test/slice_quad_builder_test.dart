@@ -37,8 +37,8 @@ void main() {
       expect(_vertex(vertices, 7), [102, 195]);
 
       // Depth grows with the slice: 0.25 and 0.75 in the default band.
-      expect(vertices[4], closeTo(0.25, 1e-6));
-      expect(vertices[6 * kSpriteStackVertexFloats + 4], closeTo(0.75, 1e-6));
+      expect(vertices[8], closeTo(0.25, 1e-6));
+      expect(vertices[6 * kSpriteStackVertexFloats + 8], closeTo(0.75, 1e-6));
     });
 
     test('rotates the slice corners around the slice centre', () async {
@@ -82,12 +82,12 @@ void main() {
         final at =
             slice * kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats;
         // TL corner UV
-        expect(vertices[at + 2], closeTo(rect.left / atlas.width, 1e-6));
-        expect(vertices[at + 3], closeTo(rect.top / atlas.height, 1e-6));
+        expect(vertices[at + 6], closeTo(rect.left / atlas.width, 1e-6));
+        expect(vertices[at + 7], closeTo(rect.top / atlas.height, 1e-6));
         // BR corner (third vertex)
         final br = at + 2 * kSpriteStackVertexFloats;
-        expect(vertices[br + 2], closeTo(rect.right / atlas.width, 1e-6));
-        expect(vertices[br + 3], closeTo(rect.bottom / atlas.height, 1e-6));
+        expect(vertices[br + 6], closeTo(rect.right / atlas.width, 1e-6));
+        expect(vertices[br + 7], closeTo(rect.bottom / atlas.height, 1e-6));
       }
     });
 
@@ -144,8 +144,8 @@ void main() {
 
       final vertices = batch.vertices;
       final rect = atlas.sliceRect(stack, slice: 0, frame: 1);
-      expect(vertices[2], closeTo(rect.left / atlas.width, 1e-6));
-      expect(vertices[3], closeTo(rect.top / atlas.height, 1e-6));
+      expect(vertices[6], closeTo(rect.left / atlas.width, 1e-6));
+      expect(vertices[7], closeTo(rect.top / atlas.height, 1e-6));
     });
 
     test(
@@ -174,8 +174,8 @@ void main() {
             pitch: pi / 2,
             pixelSnap: false,
           );
-        expect(raw.vertices[0], closeTo(98.4, 1e-5));
-        expect(raw.vertices[1], closeTo(196.6, 1e-5));
+        expect(raw.vertices[4], closeTo(98.4, 1e-5));
+        expect(raw.vertices[5], closeTo(196.6, 1e-5));
       },
     );
 
@@ -235,18 +235,174 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('addInk writes four shifted copies of every slice', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      final body = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          depthLow: 0.1,
+          depthHigh: 0.5,
+        );
+      final ink = SliceQuadBatch(atlas)
+        ..addInk(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          color: const ui.Color(0xFF181C24),
+          depth: 0.05,
+        );
+
+      expect(ink.sliceCount, 0);
+      expect(ink.inkQuadCount, 8);
+      expect(ink.vertexCount, 8 * kSpriteStackVerticesPerSlice);
+      expect(ink.isEmpty, isFalse);
+
+      final shifts = <ui.Offset>[
+        const ui.Offset(1, 0),
+        const ui.Offset(-1, 0),
+        const ui.Offset(0, 1),
+        const ui.Offset(0, -1),
+      ];
+      const inkColor = ui.Color(0xFF181C24);
+      for (var slice = 0; slice < 2; slice++) {
+        for (var copy = 0; copy < 4; copy++) {
+          for (var corner = 0; corner < 6; corner++) {
+            final inkAt =
+                ((slice * 4 + copy) * 6 + corner) * kSpriteStackVertexFloats;
+            final bodyAt = (slice * 6 + corner) * kSpriteStackVertexFloats;
+            expect(
+              ink.vertices[inkAt + 4],
+              closeTo(body.vertices[bodyAt + 4] + shifts[copy].dx, 1e-4),
+              reason: 'x of slice $slice copy $copy corner $corner',
+            );
+            expect(
+              ink.vertices[inkAt + 5],
+              closeTo(body.vertices[bodyAt + 5] + shifts[copy].dy, 1e-4),
+              reason: 'y of slice $slice copy $copy corner $corner',
+            );
+            // Same source rectangle ...
+            expect(ink.vertices[inkAt + 6], body.vertices[bodyAt + 6]);
+            expect(ink.vertices[inkAt + 7], body.vertices[bodyAt + 7]);
+            // ... one depth for the whole outline ...
+            expect(ink.vertices[inkAt + 8], closeTo(0.05, 1e-6));
+            // ... and the ink colour, not the texel's.
+            expect(ink.vertices[inkAt], closeTo(inkColor.r, 1e-3));
+            expect(ink.vertices[inkAt + 1], closeTo(inkColor.g, 1e-3));
+            expect(ink.vertices[inkAt + 2], closeTo(inkColor.b, 1e-3));
+            expect(ink.vertices[inkAt + 3], closeTo(inkColor.a, 1e-3));
+          }
+        }
+      }
+    });
+
+    test('addInk follows the sliceStep, skips empty slices and scales the ring',
+        () async {
+      final stack = await _stack([
+        0xFFFF0000,
+        0xFF00FF00,
+        0x00000000,
+        0xFF0000FF,
+      ]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      final stepped = SliceQuadBatch(atlas)
+        ..addInk(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          color: const ui.Color(0xFF000000),
+          depth: 0.05,
+          sliceStep: 2,
+          shift: 2,
+        );
+      // Slices 0 and 3 (the top one is always kept), four copies each.
+      expect(stepped.inkQuadCount, 8);
+      // The ring is shift pixels wide: the first copy is +2 in x.
+      final body = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          sliceStep: 2,
+        );
+      expect(
+        stepped.vertices[4],
+        closeTo(body.vertices[4] + 2, 1e-4),
+      );
+
+      // An empty stack slice is skipped like it is for the body.
+      final empty = await _stack([0xFFFF0000, 0x00000000]);
+      final emptyAtlas = await SpriteStackAtlas.pack([empty], padding: 0);
+      addTearDown(() {
+        emptyAtlas.dispose();
+        empty.dispose();
+      });
+      final oneSlice = SliceQuadBatch(emptyAtlas)
+        ..addInk(
+          empty,
+          position: ui.Offset.zero,
+          color: const ui.Color(0xFF000000),
+          depth: 0.05,
+        );
+      expect(oneSlice.inkQuadCount, 4);
+
+      // A zero shift would ink nothing at all.
+      final none = SliceQuadBatch(atlas)
+        ..addInk(
+          stack,
+          position: ui.Offset.zero,
+          color: const ui.Color(0xFF000000),
+          depth: 0.05,
+          shift: 0,
+        );
+      expect(none.isEmpty, isTrue);
+    });
+
+    test('clear resets the ink count too', () async {
+      final stack = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      final batch = SliceQuadBatch(atlas)
+        ..addInk(
+          stack,
+          position: ui.Offset.zero,
+          color: const ui.Color(0xFF000000),
+          depth: 0.05,
+        );
+      expect(batch.inkQuadCount, 4);
+      batch.clear();
+      expect(batch.inkQuadCount, 0);
+      expect(batch.isEmpty, isTrue);
+    });
   });
 }
 
 List<double> _vertex(Float32List vertices, int index) {
   final at = index * kSpriteStackVertexFloats;
-  return [vertices[at], vertices[at + 1]];
+  return [vertices[at + 4], vertices[at + 5]];
 }
 
 void _expectVertex(Float32List vertices, int index, double x, double y) {
   final at = index * kSpriteStackVertexFloats;
-  expect(vertices[at], closeTo(x, 1e-5), reason: 'x of vertex $index');
-  expect(vertices[at + 1], closeTo(y, 1e-5), reason: 'y of vertex $index');
+  expect(vertices[at + 4], closeTo(x, 1e-5), reason: 'x of vertex $index');
+  expect(vertices[at + 5], closeTo(y, 1e-5), reason: 'y of vertex $index');
 }
 
 Future<SpriteStack> _stack(List<int> colors) async {

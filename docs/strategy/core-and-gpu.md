@@ -78,8 +78,8 @@ is free. The benchmark numbers stay recorded below.
 2. done — package skeleton, `flutter_gpu` API of 3.47+, example on a 256 px
    target.
 3. in progress — camera/projection, culling, slice LOD and picking are shared
-   with the core scene; sky and ground landed in 0.2. Outline, shadow, cutout,
-   roll, cut and motion still missing.
+   with the core scene; sky and ground landed in 0.2, the outline (ink pass) in
+   0.3. Shadow, cutout, roll, cut and motion still missing.
 
 ## Constraints and risks
 

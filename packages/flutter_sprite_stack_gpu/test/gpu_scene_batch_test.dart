@@ -39,6 +39,9 @@ void main() {
       expect(projection.position.dy, closeTo(size.height / 2, 1e-6));
       expect(projection.scale, closeTo(1, 1e-6));
 
+      // One prop: it takes the whole band, whose first tenth is the outline
+      // slot and the rest the body slices.
+      final stride = 0.96;
       final reference = SliceQuadBatch(atlas)
         ..addStack(
           stack,
@@ -47,8 +50,8 @@ void main() {
           pitch: projection.pitch,
           scale: projection.scale,
           anchor: SpriteStackAnchor.footprintCentre,
-          depthLow: 0.02,
-          depthHigh: 0.98,
+          depthLow: kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction,
+          depthHigh: kGpuPropDepthLow + stride,
         );
       expect(batch.vertexCount, reference.vertexCount);
       for (var i = 0; i < batch.vertices.length; i++) {
@@ -83,17 +86,17 @@ void main() {
 
       expect(bottom.vertexCount, centred.vertexCount);
       expect(
-        centred.vertices[0],
+        centred.vertices[4],
         closeTo(
-          bottom.vertices[0] +
+          bottom.vertices[4] +
               stack.anchorOffset(anchor: SpriteStackAnchor.footprintCentre).dx,
           1e-4,
         ),
       );
       expect(
-        centred.vertices[1],
+        centred.vertices[5],
         closeTo(
-          bottom.vertices[1] +
+          bottom.vertices[5] +
               stack.anchorOffset(anchor: SpriteStackAnchor.footprintCentre).dy,
           1e-4,
         ),
@@ -202,13 +205,13 @@ void main() {
       // 1 slice (6 vertices) of `far`, then 2 slices (12 vertices) of `near`.
       expect(batch.sliceCount, 3);
       const floatPerVertex = kSpriteStackVertexFloats;
-      final farDepth = batch.vertices[4];
-      final nearDepth = batch.vertices[6 * floatPerVertex + 4];
+      final farDepth = batch.vertices[8];
+      final nearDepth = batch.vertices[6 * floatPerVertex + 8];
       expect(farDepth, lessThan(0.5));
       expect(nearDepth, greaterThan(0.5));
       // And the far prop's band stays below the near prop's first slice.
       for (var i = 0; i < 6; i++) {
-        expect(batch.vertices[i * floatPerVertex + 4], lessThan(nearDepth));
+        expect(batch.vertices[i * floatPerVertex + 8], lessThan(nearDepth));
       }
     });
 
@@ -246,6 +249,180 @@ void main() {
             .addScene(scene, const ui.Size(200, 200), SliceQuadBatch(atlas)),
         throwsArgumentError,
       );
+    });
+
+    test('the outline is inked in the prop colour under its body', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: stack);
+      final scene = _scene([object]);
+      const size = ui.Size(200, 200);
+
+      final batch = SliceQuadBatch(atlas);
+      final ink = SliceQuadBatch(atlas);
+      final stats = GpuSceneBatch(atlas).addScene(
+        scene,
+        size,
+        batch,
+        ink: ink,
+      );
+
+      expect(stats.outlined, 1);
+      // Two slices, four shifted copies each.
+      expect(stats.inkQuads, 8);
+      expect(ink.inkQuadCount, 8);
+      expect(ink.sliceCount, 0);
+      expect(batch.sliceCount, 2);
+
+      const stride = 0.96;
+      final inkDepth =
+          kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction * 0.5;
+      for (var vertex = 0; vertex < ink.vertexCount; vertex++) {
+        final at = vertex * kSpriteStackVertexFloats;
+        expect(ink.vertices[at], closeTo(object.outlineColor.r, 1e-3));
+        expect(ink.vertices[at + 1], closeTo(object.outlineColor.g, 1e-3));
+        expect(ink.vertices[at + 2], closeTo(object.outlineColor.b, 1e-3));
+        expect(ink.vertices[at + 3], closeTo(object.outlineColor.a, 1e-3));
+        expect(ink.vertices[at + 8], closeTo(inkDepth, 1e-6));
+      }
+
+      // The ink sits under the body: every body slice is in front of it.
+      for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
+        expect(
+          batch.vertices[vertex * kSpriteStackVertexFloats + 8],
+          greaterThan(inkDepth),
+        );
+      }
+
+      // The first copy is the body quad shifted one art pixel to the right,
+      // the second one shifted to the left.
+      final scale = scene.projectObject(object, size)!.scale;
+      expect(ink.vertices[4], closeTo(batch.vertices[4] + scale, 1e-4));
+      expect(ink.vertices[5], closeTo(batch.vertices[5], 1e-4));
+      final secondCopy = 6 * kSpriteStackVertexFloats;
+      expect(
+        ink.vertices[secondCopy + 4],
+        closeTo(batch.vertices[4] - scale, 1e-4),
+      );
+      expect(ink.vertices[secondCopy + 5], closeTo(batch.vertices[5], 1e-4));
+      // Same source rectangle as the body slice.
+      expect(ink.vertices[6], batch.vertices[6]);
+      expect(ink.vertices[7], batch.vertices[7]);
+    });
+
+    test('the outline follows the scene and prop flags', () async {
+      final stack = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: stack);
+      final scene = _scene([object]);
+      const size = ui.Size(200, 200);
+      final batch = GpuSceneBatch(atlas);
+
+      // No ink batch: no outline is emitted, and the stats say so.
+      final plain = batch.addScene(scene, size, SliceQuadBatch(atlas));
+      expect(plain.outlined, 0);
+      expect(plain.inkQuads, 0);
+      expect(plain.drawn, 1);
+
+      final ink = SliceQuadBatch(atlas);
+      expect(
+        batch.addScene(scene, size, SliceQuadBatch(atlas), ink: ink).outlined,
+        1,
+      );
+      expect(ink.inkQuadCount, 4);
+
+      // The prop turns it off.
+      final offInk = SliceQuadBatch(atlas);
+      object.outline = false;
+      expect(
+        batch
+            .addScene(scene, size, SliceQuadBatch(atlas), ink: offInk)
+            .outlined,
+        0,
+      );
+      expect(offInk.isEmpty, isTrue);
+      object.outline = true;
+
+      // The scene turns it off for every prop.
+      final sceneOffInk = SliceQuadBatch(atlas);
+      scene.drawOutlines = false;
+      expect(
+        batch
+            .addScene(scene, size, SliceQuadBatch(atlas), ink: sceneOffInk)
+            .outlined,
+        0,
+      );
+      expect(sceneOffInk.isEmpty, isTrue);
+      scene.drawOutlines = true;
+
+      // Below the size floor the ring is a blot, so the core skips it.
+      final floorInk = SliceQuadBatch(atlas);
+      scene.outlineMinimumPixels = 10000;
+      expect(
+        batch
+            .addScene(scene, size, SliceQuadBatch(atlas), ink: floorInk)
+            .outlined,
+        0,
+      );
+      expect(floorInk.isEmpty, isTrue);
+    });
+
+    test('a nearer outline paints over the prop behind it', () async {
+      final near = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final far = await _stack([0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([near, far], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        near.dispose();
+        far.dispose();
+      });
+      final basis = _camera.basis;
+      final scene = _scene([
+        SpriteStackSceneObject(stack: near),
+        SpriteStackSceneObject(stack: far, position: basis.forward * 400),
+      ]);
+      const size = ui.Size(200, 200);
+
+      final batch = SliceQuadBatch(atlas);
+      final ink = SliceQuadBatch(atlas);
+      final stats = GpuSceneBatch(atlas).addScene(
+        scene,
+        size,
+        batch,
+        ink: ink,
+      );
+      expect(stats.outlined, 2);
+      expect(stats.inkQuads, (2 + 1) * 4);
+
+      // Three body depths (far slice, two near slices) and two ink depths.
+      List<double> depths(SliceQuadBatch source) {
+        final values = <double>{};
+        for (var vertex = 0; vertex < source.vertexCount; vertex++) {
+          values.add(
+            (source.vertices[vertex * kSpriteStackVertexFloats + 8] * 10000)
+                    .round() /
+                10000,
+          );
+        }
+        return values.toList()..sort();
+      }
+
+      final bodyDepths = depths(batch);
+      final inkDepths = depths(ink);
+      expect(bodyDepths.length, 3);
+      expect(inkDepths.length, 2);
+      // far ink < far body < near ink < near body slices.
+      expect(inkDepths[0], lessThan(bodyDepths[0]));
+      expect(inkDepths[1], greaterThan(bodyDepths[0]));
+      expect(inkDepths[1], lessThan(bodyDepths[1]));
     });
   });
 }

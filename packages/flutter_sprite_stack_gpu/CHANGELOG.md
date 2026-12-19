@@ -1,3 +1,24 @@
+## 0.3.0
+
+- **Outline on the GPU**: `renderScene` now draws the outline of every prop
+  that wants one, decided by the same flags as the core scene
+  (`scene.drawOutlines`, `object.outline`, `scene.outlineMinimumPixels`,
+  `object.outlineColor`). `GpuSceneBatch.addScene(..., ink: batch)` emits the
+  ring into a second `SliceQuadBatch` (`SliceQuadBatch.addInk`), a pass of its
+  own in the same render pass with an `InkFragment` shader (ink colour from the
+  vertex, coverage from the texel's alpha). The ring is the core rasteriser's
+  four-connected one: four copies of every slice shifted one art pixel along
+  the screen axes, at a depth slot reserved under the prop's body slices so
+  ink covers the props behind and is covered by its own art.
+- `SliceQuadBatch` vertex layout is now `r, g, b, a, x, y, u, v, depth` (nine
+  floats): the tint is per vertex (white for a body slice, the ink colour for
+  an outline quad). Colour first keeps the vertex 36 bytes with no alignment
+  hole.
+- `GpuSceneStats` gained `outlined` and `inkQuads`.
+- `example/`: a switch for the outline pass in the scene mode.
+- Still not drawn in scene mode: ground shadow, cutout, roll, cut, motion and
+  the perspective ground texture.
+
 ## 0.2.0
 
 - **Scene backdrop on the GPU**: `renderScene` now paints the scene's `sky`

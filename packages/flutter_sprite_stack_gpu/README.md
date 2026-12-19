@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.1 — first light.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.3 — scene backdrop and outline.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
@@ -34,6 +34,11 @@ many-props path.
   paints its props with the scene's own camera, projection, culling and slice
   LOD — same numbers the CPU scene would use, so a scene looks the same in both
   renderers and picking keeps working through `SpriteStackScene.objectAt`.
+- **Outline**: `object.outline` / `scene.drawOutlines` / `outlineColor` /
+  `outlineMinimumPixels` work like the core scene's. The ring is the core
+  rasteriser's four-connected one: every slice is emitted four more times,
+  shifted one art pixel along the screen axes and painted in ink under the
+  body, in a pass of its own.
 - **Scene backdrop**: the scene's `sky` gradient (or flat `background`) and its
   `ground` grid — painted cells from `colorAt` / mosaic `texture` / `checker`
   / `fill`, the depth `fadeColor`, `followCamera`, and the grid `step` lines —
@@ -122,11 +127,17 @@ viewport exactly like the core scene, using
 `SpriteStackScene.projectPoint`). The counters land in
 `renderer.lastSceneStats.groundCells` / `groundLines` / `sky`.
 
-Not drawn yet in scene mode: outlines, ground shadows, the cutout window,
-`roll`, `SliceCut` dither, `StackMotion` sway and the perspective ground
-texture (`SpriteStackGroundTextureMode.perspective`) — cells still take the
-texture's mosaic colours. The CPU scene remains the reference for those
-passes.
+The outline is a second batch and a second pipeline in that same pass: every
+drawn slice of a prop that wants one is written four more times (shifted by
+`projection.scale` pixels in ±x and ±y) with the prop's `outlineColor`, in a
+depth slot reserved under the body slices — so ink covers the props behind,
+is covered by its own art, and the counters show up as
+`renderer.lastSceneStats.outlined` / `inkQuads`.
+
+Not drawn yet in scene mode: ground shadows, the cutout window, `roll`,
+`SliceCut` dither, `StackMotion` sway and the perspective ground texture
+(`SpriteStackGroundTextureMode.perspective`) — cells still take the texture's
+mosaic colours. The CPU scene remains the reference for those passes.
 
 ## Requirements
 
@@ -141,8 +152,8 @@ passes.
 `example/` renders three rotating robots on a 256×256 target with sliders for
 pitch, scale, spacing and slice step, and switches (view-in-ar button) to a
 15-robot `SpriteStackScene` under an orbiting camera, on a checker floor below a
-gradient sky, showing culling, slice LOD and ground stats. The platform runners
-are not checked in;
+gradient sky, with a switch for the outline pass and stats for culling, slice
+LOD, ink and ground. The platform runners are not checked in;
 generate the ones you need once and run on a device:
 
 ```sh
@@ -151,9 +162,10 @@ flutter create --platforms=macos,ios,android .
 flutter run -d macos   # or an iOS/Android device
 ```
 
-## Not in 0.1 yet
+## Not aligned with the core yet
 
-Outline, ground shadow, `SliceCut`, `StackMotion`, `SpriteStackGroup` parts and
-multi-frame animation are not drawn; the slice LOD (`sliceStep`) is. In scene
-mode the cutout window, roll and the perspective ground texture are still
-missing too. Those passes and a device benchmark are the next milestones.
+Ground shadow, `SliceCut`, `StackMotion`, `SpriteStackGroup` parts and
+multi-frame animation are not drawn; the slice LOD (`sliceStep`) is, in both
+modes. In scene mode the cutout window, roll and the perspective ground
+texture are still missing too. Those passes and a device benchmark are the
+next milestones.

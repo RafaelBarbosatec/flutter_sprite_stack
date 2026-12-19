@@ -63,6 +63,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   int _sliceStep = 1;
   bool _spinning = true;
   bool _showScene = false;
+  bool _outlines = true;
 
   Duration _lastTick = Duration.zero;
   double _fps = 0;
@@ -172,6 +173,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final scene = _scene;
     final ui.Image image;
     if (_showScene && scene != null) {
+      // The ink pass is the scene's own flag: turning it off shows the props
+      // without their ring, with no rebuild of the quads' source data.
+      scene.drawOutlines = _outlines;
       image = renderer.renderScene(
         scene: scene,
         width: _kTargetSide,
@@ -273,6 +277,25 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                       ),
               ),
             ),
+            if (_showScene)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    const Text('outline'),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Switch(
+                          value: _outlines,
+                          onChanged: (value) =>
+                              _update(() => _outlines = value),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (!_showScene) ...[
               _slider(
                 label: 'pitch',
