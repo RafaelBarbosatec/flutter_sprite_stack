@@ -91,6 +91,76 @@ void main() {
       }
     });
 
+    test('a slice with transparent margins is a tight quad with tight UVs',
+        () async {
+      // 8x8 slice, opaque only in the 4x4 box at (2, 2).
+      const width = 8;
+      const height = 8;
+      final pixels = Uint8List(width * height * 4);
+      for (var y = 2; y < 6; y++) {
+        for (var x = 2; x < 6; x++) {
+          final at = (y * width + x) * 4;
+          pixels[at] = 0xFF;
+          pixels[at + 3] = 0xFF;
+        }
+      }
+      final stack = await _decodeStack(pixels, width, height, sliceCount: 1);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      final batch = SliceQuadBatch(atlas);
+      batch.addStack(stack, position: const ui.Offset(100, 200), pitch: pi / 2);
+
+      final vertices = batch.vertices;
+      final rect = atlas.sliceRect(stack, slice: 0);
+      // The quad is the opaque 4x4 box: x 98..102, y 194..198.
+      _expectVertex(vertices, 0, 98, 194);
+      _expectVertex(vertices, 2, 102, 198);
+      // ... and the UVs cover the same box inside the atlas slice, not the
+      // whole slice: sampling the full 8x8 rect would squeeze the art into the
+      // 4x4 quad.
+      expect(vertices[6], closeTo((rect.left + 2) / atlas.width, 1e-6));
+      expect(vertices[7], closeTo((rect.top + 2) / atlas.height, 1e-6));
+      final br = 2 * kSpriteStackVertexFloats;
+      expect(vertices[br + 6], closeTo((rect.left + 6) / atlas.width, 1e-6));
+      expect(vertices[br + 7], closeTo((rect.top + 6) / atlas.height, 1e-6));
+    });
+
+    test('a band thinner than one art pixel grows to a whole row', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      // Pitch 0 → squash 0.08: the 4 px slice would be 0.32 px tall. The band
+      // grows to a whole art pixel about the slice centre, so the two slices
+      // still touch: slice 1 bottom == slice 0 top.
+      final batch = SliceQuadBatch(atlas)
+        ..addStack(stack, position: const ui.Offset(100, 200), pitch: 0);
+      final vertices = batch.vertices;
+      _expectVertex(vertices, 0, 98, 199.5);
+      _expectVertex(vertices, 2, 102, 200.5);
+      _expectVertex(vertices, 6, 98, 198.5);
+
+      // With spacing 2 the lift step is 2 art px, so the band grows to 2 and
+      // consecutive slices still touch.
+      final spaced = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: 0,
+          spacing: 2,
+        );
+      _expectVertex(spaced.vertices, 0, 98, 199);
+      _expectVertex(spaced.vertices, 2, 102, 201);
+      _expectVertex(spaced.vertices, 6, 98, 197);
+    });
+
     test('sliceStep keeps every Nth slice and the top one', () async {
       final stack = await _stack([
         0xFFFF0000,

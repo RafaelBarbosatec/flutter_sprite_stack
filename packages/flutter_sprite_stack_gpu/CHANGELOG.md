@@ -1,3 +1,32 @@
+## 0.4.0
+
+- **Fixed the slice UVs**: `SliceQuadBatch` drew the tight opaque box of a
+  slice but sampled the whole atlas slice into it, so every cross-section's art
+  was squeezed by its transparent margins (55–70% of the slice for the house
+  and tree strips — and a different amount per slice). The UVs now cover the
+  opaque sub-rect, so a slice draws at its true size.
+- **Shallow pitch no longer leaves gaps**: a slice whose squashed band is
+  thinner than one art pixel (pitch near `0`, or a slice whose opaque box is a
+  few pixels tall) is grown about its centre until it covers a whole art pixel
+  — and the lift step when `spacing` rounds up — which is the row coverage the
+  CPU rasteriser gives the same slice. Consecutive cross-sections touch instead
+  of showing stripes of background.
+- `example/`: the demo is interactive — drag turns the sprites or orbits the
+  scene camera, pinch scales the sprites or zooms the camera, and the app bar
+  has reset-view and play/pause. The slice spacing default is `1` art px, like
+  the core package.
+- `example/`: the robot, house and tree stacks are packed into one atlas and
+  shown together in every mode.
+- `example/`: new **Stress** mode — a crowd of 250–5000 props on an orbit
+  camera, with chips for the outline pass, the slice LOD and culling, and the
+  frame counters: props drawn / culled / behind / too small, slices drawn and
+  total, ink quads, and the Dart time of the `renderScene` call (projection,
+  vertex stream and submit — not the GPU's own time).
+- `example/`: the Scene mode is now a diorama (houses at the back, trees in the
+  middle, robots in front) and reports the frame time next to the counters.
+- Still not drawn in scene mode: ground shadow, cutout, roll, cut, motion and
+  the perspective ground texture.
+
 ## 0.3.0
 
 - **Outline on the GPU**: `renderScene` now draws the outline of every prop

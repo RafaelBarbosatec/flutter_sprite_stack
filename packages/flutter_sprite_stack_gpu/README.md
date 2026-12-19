@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.3 — scene backdrop and outline.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.4 — interactive example and stress scene.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
@@ -149,12 +149,28 @@ mosaic colours. The CPU scene remains the reference for those passes.
 
 ## Example
 
-`example/` renders three rotating robots on a 256×256 target with sliders for
-pitch, scale, spacing and slice step, and switches (view-in-ar button) to a
-15-robot `SpriteStackScene` under an orbiting camera, on a checker floor below a
-gradient sky, with a switch for the outline pass and stats for culling, slice
-LOD, ink and ground. The platform runners are not checked in;
-generate the ones you need once and run on a device:
+`example/` is an interactive demo on a 256×256 target. It loads three stacks —
+robot (`assets/robot_stack.png`), house (`assets/house_stack.png`) and tree
+(`assets/tree_stack.png`) — and packs them into one atlas with
+`SpriteStackAtlas.pack`. On the picture: **drag to turn or orbit, pinch to scale
+or zoom**; the app bar has reset-view and play/pause, and a segmented button
+switches between three modes:
+
+- **Sprites** — the house, the robot and the tree on a flat background, with
+  sliders for pitch, scale, slice spacing and `sliceStep`.
+- **Scene** — a diorama (houses at the back, trees in the middle, robots in
+  front) on a checker floor under a gradient sky, with the outline switch and
+  the frame stats.
+- **Stress** — a crowd of 250–5000 props on an orbit camera, with chips for the
+  outline pass, the slice LOD and culling, and the frame counters: props drawn,
+  culled, behind the camera and too small, slices drawn/total, ink quads, and
+  the Dart time of the `renderScene` call (projection + vertex stream + submit;
+  the GPU's own time is not visible from Dart). Turning the LOD and the culling
+  off with a few thousand props is deliberately slow — it shows where the CPU
+  half of the renderer hits its limit.
+
+The platform runners are not checked in; generate the ones you need once and
+run on a device:
 
 ```sh
 cd example
@@ -167,5 +183,5 @@ flutter run -d macos   # or an iOS/Android device
 Ground shadow, `SliceCut`, `StackMotion`, `SpriteStackGroup` parts and
 multi-frame animation are not drawn; the slice LOD (`sliceStep`) is, in both
 modes. In scene mode the cutout window, roll and the perspective ground
-texture are still missing too. Those passes and a device benchmark are the
-next milestones.
+texture are still missing too. Those passes are the next milestones, together
+with a device benchmark of the stress scene.
