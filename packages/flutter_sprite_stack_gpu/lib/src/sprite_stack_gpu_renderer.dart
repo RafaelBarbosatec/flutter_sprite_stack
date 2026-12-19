@@ -5,6 +5,7 @@ import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'gpu_scene_batch.dart';
 import 'slice_quad_builder.dart';
 
 const String _kShaderBundleAsset =
@@ -80,10 +81,19 @@ class GpuSpriteStackDraw {
 /// asynchronous); after that [render] is synchronous so it can be called from
 /// a frame callback.
 class SpriteStackGpuRenderer {
-  SpriteStackGpuRenderer({required this.atlas});
+  SpriteStackGpuRenderer({required this.atlas})
+      : sceneBatch = GpuSceneBatch(atlas);
 
   /// The atlas every stack is sampled from.
   final SpriteStackAtlas atlas;
+
+  /// Projects a core `SpriteStackScene` for [renderScene]. Holds no GPU state,
+  /// so it can also be used on its own to inspect a frame's stats headless.
+  final GpuSceneBatch sceneBatch;
+
+  /// Counters from the last [renderScene] call: props drawn, culled and the
+  /// slice LOD saving.
+  GpuSceneStats lastSceneStats = const GpuSceneStats();
 
   gpu.ShaderLibrary? _library;
   gpu.Shader? _vertexShader;
@@ -173,11 +183,53 @@ class SpriteStackGpuRenderer {
     required List<GpuSpriteStackDraw> draws,
     ui.Color clearColor = const ui.Color(0x00000000),
   }) {
+    _requireInitialized();
+    final batch = SliceQuadBatch(atlas);
+    _buildBatch(batch, draws);
+    return _submit(batch, width, height, clearColor);
+  }
+
+  /// Renders the objects of a core [SpriteStackScene] into a [width] x
+  /// [height] texture and returns it.
+  ///
+  /// The scene's own camera, zoom, culling thresholds and slice LOD decide
+  /// what is drawn and where; [sceneBatch] turns that into quads and the GPU
+  /// draws them in one call. Every stack the scene draws must be packed in
+  /// [atlas]. Sky, ground, outline, shadow and cutout passes are not drawn yet
+  /// — the props stand on the clear colour.
+  ///
+  /// The stats of the frame land in [lastSceneStats]; the returned image is
+  /// owned by the caller, dispose it when done.
+  ui.Image renderScene({
+    required SpriteStackScene scene,
+    required int width,
+    required int height,
+    ui.Color clearColor = const ui.Color(0x00000000),
+  }) {
+    _requireInitialized();
+    final batch = SliceQuadBatch(atlas);
+    lastSceneStats = sceneBatch.addScene(
+      scene,
+      ui.Size(width.toDouble(), height.toDouble()),
+      batch,
+    );
+    return _submit(batch, width, height, clearColor);
+  }
+
+  void _requireInitialized() {
     if (_pipeline == null) {
       throw StateError(
         'SpriteStackGpuRenderer.initialize() must be awaited before render().',
       );
     }
+  }
+
+  ui.Image _submit(
+    SliceQuadBatch batch,
+    int width,
+    int height,
+    ui.Color clearColor,
+  ) {
     final context = gpu.gpuContext;
 
     final target = context.createTexture(
@@ -234,9 +286,6 @@ class SpriteStackGpuRenderer {
         destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
       ),
     );
-
-    final batch = SliceQuadBatch(atlas);
-    _buildBatch(batch, draws);
 
     if (!batch.isEmpty) {
       final host = context.createHostBuffer();

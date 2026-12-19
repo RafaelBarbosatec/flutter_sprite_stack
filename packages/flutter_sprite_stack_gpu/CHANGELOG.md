@@ -10,4 +10,11 @@
   Flutter 3.47+ `flutter_gpu` API) and uploads the atlas; `render()` stays
   synchronous.
 - `example/`: three rotating robots on a 256×256 target, with pitch / scale /
-  spacing / slice-step sliders.
+  spacing / slice-step sliders, plus a 15-robot `SpriteStackScene` mode.
+- `GpuSceneBatch` + `SpriteStackGpuRenderer.renderScene`: a core
+  `SpriteStackScene` painted on the GPU with the scene's own camera,
+  projection, culling and slice LOD; stats in `lastSceneStats`. Picking stays
+  on `SpriteStackScene.objectAt`.
+- `SliceQuadBatch.addStack` honours `SpriteStackAnchor` (footprint centre).
+- Scene mode does not draw sky, ground, outline, shadow, cutout, roll, cut or
+  motion yet.

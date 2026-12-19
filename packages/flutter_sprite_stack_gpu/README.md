@@ -28,6 +28,10 @@ many-props path.
   granularity — no per-pixel loop in Dart.
 - **Nearest sampling**: the fragment shader discards transparent texels, the
   sampler uses nearest filtering, so slices stay crisp.
+- **Core scenes on the GPU**: `renderScene` takes a `SpriteStackScene` and
+  paints its props with the scene's own camera, projection, culling and slice
+  LOD — same numbers the CPU scene would use, so a scene looks the same in both
+  renderers and picking keeps working through `SpriteStackScene.objectAt`.
 
 ## Usage
 
@@ -70,6 +74,44 @@ final batch = SliceQuadBatch(atlas)
 // batch.vertices: vertexCount * 5 floats (x, y, u, v, depth)
 ```
 
+### Scene
+
+A core `SpriteStackScene` paints on the GPU through the same renderer:
+
+```dart
+final scene = SpriteStackScene(
+  camera: SpriteStackCamera.orbit(yaw: 0.6, pitch: 0.55, distance: 900),
+  zoom: 1.5,
+  objects: [
+    SpriteStackSceneObject(stack: car, position: SpriteStackPoint(0, 0, 0)),
+    SpriteStackSceneObject(stack: tree, position: SpriteStackPoint(90, 40, 0)),
+  ],
+);
+
+final image = renderer.renderScene(
+  scene: scene,
+  width: 640,
+  height: 360,
+  clearColor: const ui.Color(0xFF1B2430),
+);
+print(renderer.lastSceneStats); // drawn, culled, behind, slices, LOD saving
+```
+
+`GpuSceneBatch` is the headless half: it projects `scene.objects` with
+`scene.projectObject` (the core scene's own math), applies the scene's
+thresholds (`minimumProjectedPixels`, `sliceLod`, `sliceLodPixels`,
+`object.sliceStep`), sorts back to front by camera depth and hands each prop a
+depth band. It returns the frame's stats and can be unit tested without a GPU.
+
+Properties are anchored on their footprint centre
+(`SpriteStackAnchor.footprintCentre`), like the CPU scene, and
+`scene.objectAt(screen, size)` picks them because the projection is shared.
+
+Not drawn yet in scene mode: sky and ground, outlines, ground shadows, the
+cutout window, `roll`, `SliceCut` dither and `StackMotion` sway. Props are
+still drawn on the clear colour, and the CPU scene remains the reference for
+those passes.
+
 ## Requirements
 
 - Flutter **3.47+** (`flutter_gpu` as an SDK package, current async API) with Impeller
@@ -81,7 +123,9 @@ final batch = SliceQuadBatch(atlas)
 ## Example
 
 `example/` renders three rotating robots on a 256×256 target with sliders for
-pitch, scale, spacing and slice step. The platform runners are not checked in;
+pitch, scale, spacing and slice step, and switches (view-in-ar button) to a
+15-robot `SpriteStackScene` under an orbiting camera showing culling and slice
+LOD stats. The platform runners are not checked in;
 generate the ones you need once and run on a device:
 
 ```sh
@@ -93,5 +137,6 @@ flutter run -d macos   # or an iOS/Android device
 ## Not in 0.1 yet
 
 Outline, ground shadow, `SliceCut`, `StackMotion`, `SpriteStackGroup` parts and
-multi-frame animation are not drawn yet; the slice LOD (`sliceStep`) is.
-Those passes and a device benchmark are the next milestones.
+multi-frame animation are not drawn; the slice LOD (`sliceStep`) is. In scene
+mode the sky, ground, cutout window and roll are still missing too. Those
+passes and a device benchmark are the next milestones.
