@@ -219,18 +219,17 @@ class GpuSceneBatch {
             footprintAtlas,
           )) {
         shadows.addFootprint(
+          object.stack,
           position: projection.position,
-          maskSize: Size(
-            object.stack.sliceWidth.toDouble(),
-            object.stack.sliceHeight.toDouble(),
-          ),
           uvRect: footprintAtlas.uvRectFor(object.stack, frame: object.frame),
           color: object.shadowColor,
           depth: bandLow + stride * shadowBandFraction * 0.5,
           yaw: projection.yaw,
           pitch: projection.pitch,
           scale: projection.scale,
+          frame: object.frame,
           pixelSnap: object.pixelSnap,
+          anchor: SpriteStackAnchor.footprintCentre,
         );
         shadowed++;
       }

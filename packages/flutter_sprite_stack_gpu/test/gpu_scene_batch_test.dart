@@ -489,9 +489,50 @@ void main() {
       expect(shadows.vertices[br + 7],
           closeTo(mask.bottom / footprints.height, 1e-6));
       final scale = projection.scale;
-      final centreX = (shadows.vertices[4] + shadows.vertices[br]) / 2;
+      final centreX = (shadows.vertices[4] + shadows.vertices[br + 4]) / 2;
       final anchorX = projection.position.dx.roundToDouble();
       expect(centreX, closeTo(anchorX + kGpuShadowOffsetX * scale, 1e-4));
+    });
+
+    test('the shadow uses the same anchor as the prop body', () async {
+      // Art only in the left half of the cell: the footprint anchor moves the
+      // prop, and the shadow has to move with it.
+      final stack = await _leftHalfStack();
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: stack);
+      final scene = _scene([object]);
+      const size = ui.Size(200, 200);
+
+      final shadows = SliceQuadBatch(atlas);
+      GpuSceneBatch(atlas, footprints: footprints).addScene(
+        scene,
+        size,
+        SliceQuadBatch(atlas),
+        shadows: shadows,
+      );
+
+      final projection = scene.projectObject(object, size)!;
+      final reference = SliceQuadBatch(atlas)
+        ..addFootprint(
+          stack,
+          position: projection.position,
+          uvRect: footprints.uvRectFor(stack),
+          color: object.shadowColor,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          anchor: SpriteStackAnchor.footprintCentre,
+        );
+      expect(shadows.vertices.length, reference.vertices.length);
+      for (var i = 0; i < shadows.vertices.length; i++) {
+        expect(shadows.vertices[i], closeTo(reference.vertices[i], 1e-4),
+            reason: 'vertex float $i');
+      }
     });
 
     test('the shadow follows the scene flags, the prop flag and the atlas',

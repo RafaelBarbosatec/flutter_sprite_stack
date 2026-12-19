@@ -515,17 +515,15 @@ class SpriteStackGpuRenderer {
           draw.shadow &&
           footprints.contains(draw.stack)) {
         shadows.addFootprint(
+          draw.stack,
           position: draw.position,
-          maskSize: ui.Size(
-            draw.stack.sliceWidth.toDouble(),
-            draw.stack.sliceHeight.toDouble(),
-          ),
           uvRect: footprints.uvRectFor(draw.stack, frame: draw.frame),
           color: draw.shadowColor,
           depth: bandLow + stride * GpuSceneBatch.shadowBandFraction * 0.5,
           yaw: draw.yaw,
           pitch: draw.pitch,
           scale: draw.scale,
+          frame: draw.frame,
         );
       }
       if (draw.outline) {

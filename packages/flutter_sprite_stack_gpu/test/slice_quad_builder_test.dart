@@ -139,8 +139,8 @@ void main() {
 
       final batch = SliceQuadBatch(atlas)
         ..addFootprint(
+          stack,
           position: const ui.Offset(100, 200),
-          maskSize: const ui.Size(4, 4),
           uvRect: const ui.Rect.fromLTRB(0.25, 0.5, 0.5, 0.75),
           color: const ui.Color(0x55000000),
           depth: 0.03,

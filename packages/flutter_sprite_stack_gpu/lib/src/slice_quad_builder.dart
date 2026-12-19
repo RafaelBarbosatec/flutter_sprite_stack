@@ -202,37 +202,54 @@ class SliceQuadBatch {
     );
   }
 
-  /// Appends the ground shadow of one stack: a flat quad sampling the stack's
-  /// footprint mask ([uvRect] in the mask texture, [maskSize] art pixels),
-  /// drawn like one more cross-section [kGpuShadowOffsetX],
-  /// [kGpuShadowOffsetY] art pixels from the ground slice centre — the place
-  /// and shape the CPU rasteriser paints the footprint.
+  /// Appends the ground shadow of [stack]: a flat quad sampling its footprint
+  /// mask ([uvRect] in the mask texture, the size of a slice), drawn like one
+  /// more cross-section [kGpuShadowOffsetX], [kGpuShadowOffsetY] art pixels
+  /// from the ground slice centre — the place and shape the CPU rasteriser
+  /// paints the footprint.
   ///
   /// The texture's alpha channel is the coverage (the ink shader already reads
   /// `texture(...).a` as coverage), so [color] is the shadow colour and its
   /// alpha is its opacity, `0x55000000` by default in the core.
   ///
-  /// [position] is the bottom-centre of the ground slice, the anchor [addStack]
-  /// takes. [depth] has to sit under the stack's ink and body slots: the
-  /// shadow lies on the floor.
-  void addFootprint({
+  /// [position] and [anchor] mean exactly what they mean in [addStack]: the
+  /// shadow is placed relative to the ground slice centre the same way, so a
+  /// prop anchored on its footprint centre still casts its shadow under it.
+  /// [depth] has to sit under the stack's ink and body slots: the shadow lies
+  /// on the floor.
+  void addFootprint(
+    SpriteStack stack, {
     required Offset position,
-    required Size maskSize,
     required Rect uvRect,
     required Color color,
     double depth = 0,
     double yaw = 0,
     double pitch = SpriteStack.defaultPitch,
     double scale = 1,
+    int frame = 0,
     bool pixelSnap = true,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
   }) {
     final squash = SpriteStack.squashFor(pitch);
     final ca = math.cos(yaw);
     final sa = math.sin(yaw);
-    final halfWidth = maskSize.width / 2;
-    final halfHeight = maskSize.height / 2;
-    final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
-    final rawAnchorY = position.dy - maskSize.height * squash * scale / 2;
+    final width = stack.sliceWidth.toDouble();
+    final height = stack.sliceHeight.toDouble();
+    final halfWidth = width / 2;
+    final halfHeight = height / 2;
+    final drawPosition = anchor == SpriteStackAnchor.bottomCentre
+        ? position
+        : position +
+            stack.anchorOffset(
+              anchor: anchor,
+              yaw: yaw,
+              pitch: pitch,
+              scale: scale,
+              frame: frame,
+            );
+    final anchorX =
+        pixelSnap ? drawPosition.dx.roundToDouble() : drawPosition.dx;
+    final rawAnchorY = drawPosition.dy - height * squash * scale / 2;
     final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
     // The rasteriser draws the footprint at the ground slice centre moved by
     // (+2, +3) art pixels in its buffer, and one buffer pixel maps to `scale`
