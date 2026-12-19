@@ -28,7 +28,6 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
   Duration _lastElapsed = Duration.zero;
   bool _autoRotate = true;
   bool _dragging = false;
-  bool _gpuQuads = false;
   bool _loading = true;
   String? _error;
 
@@ -168,23 +167,6 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Orbit scene'),
-        actions: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('GPU quads', style: TextStyle(fontSize: 12)),
-              Switch(
-                value: _gpuQuads,
-                onChanged: (value) {
-                  setState(() {
-                    _gpuQuads = value;
-                    _scene.gpuQuads = value;
-                  });
-                },
-              ),
-            ],
-          ),
-        ],
       ),
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -239,7 +221,6 @@ class _OrbitSceneScreenState extends State<OrbitSceneScreen>
                       const SizedBox(width: 6),
                       Text(
                         '${_frameMs.toStringAsFixed(1)} ms · '
-                        '${_gpuQuads ? 'gpu quads' : 'software'} · '
                         'q${_governor.level} · '
                         '${_scene.stats.slicesDrawn}/${_scene.stats.slicesTotal} '
                         'slices · ${_scene.stillFrameHits} cached',
