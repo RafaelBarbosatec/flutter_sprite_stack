@@ -88,9 +88,8 @@ class SliceQuadBatch {
     double depthHigh = 1,
   }) {
     final squash = SpriteStack.squashFor(pitch);
-    final frameIndex = stack.frameCount == 1
-        ? 0
-        : frame.clamp(0, stack.frameCount - 1);
+    final frameIndex =
+        stack.frameCount == 1 ? 0 : frame.clamp(0, stack.frameCount - 1);
     final sliceCount = stack.sliceCount;
     final width = stack.sliceWidth.toDouble();
     final height = stack.sliceHeight.toDouble();

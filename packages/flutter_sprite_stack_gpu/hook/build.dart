@@ -6,7 +6,7 @@ void main(List<String> args) async {
     await buildShaderBundleJson(
       buildInput: input,
       buildOutput: output,
-      manifestFileName: 'shaders/sprite_stack_bundle.shaderbundle.json',
+      manifestFileName: 'shaders/sprite_stack.shaderbundle.json',
     );
   });
 }
