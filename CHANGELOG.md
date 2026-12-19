@@ -1,13 +1,9 @@
-## Unreleased
+## 0.10.0 — 2026-12-19
+
+No breaking changes: the additions are additive, and the one behaviour change
+is the default ground shadow tint noted under Changed.
 
 ### Added
-
-- **`clipGroundPolygonToRect` and `clipGroundSegmentToRect` are public.** They
-  were internal helpers of the scene's ground pass: Sutherland–Hodgman and
-  Liang–Barsky clipping of already-projected ground geometry against the
-  viewport, which bounds coordinates that a point just in front of the near
-  plane projects millions of pixels away. A custom renderer (the GPU package)
-  can now clip its own floor the same way instead of reimplementing it.
 
 - **`SpriteStackAtlas.pack(stacks)`: many stacks in one texture.** Every
   cross-section of every frame of every stack is laid out in a single
@@ -46,6 +42,12 @@
   bucket for props that never turn. A platform that cannot rasterise a
   `Picture` now stops baking instead of failing, and `draw` stays on the live
   render path.
+- **`clipGroundPolygonToRect` and `clipGroundSegmentToRect` are public.** They
+  were internal helpers of the scene's ground pass: Sutherland–Hodgman and
+  Liang–Barsky clipping of already-projected ground geometry against the
+  viewport, which bounds coordinates that a point just in front of the near
+  plane projects millions of pixels away. A custom renderer (the GPU package)
+  can now clip its own floor the same way instead of reimplementing it.
 
 ### Changed
 

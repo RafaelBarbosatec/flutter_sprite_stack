@@ -143,8 +143,11 @@ trees, and the camera keeps the character readable from any orbit angle.
 
 ## Explicit non-goals for now
 
-- A per-pixel textured rasterizer or GPU pipeline. The scene calls
-  `SpriteStack.render` per prop; it is not a textured-quad renderer.
+- A GPU renderer in this package. The scene calls `SpriteStack.render` per
+  prop and stays CPU/Canvas so it runs everywhere (web included). The
+  `flutter_gpu` path lives in `packages/flutter_sprite_stack_gpu` (0.x,
+  experimental, mobile/desktop only) and reads its geometry from the core —
+  see [docs/strategy/core-and-gpu.md](docs/strategy/core-and-gpu.md).
 - Dynamic lighting and real-time shadows beyond the baked slice shading and the
   flat ground shadow.
 - Physics beyond walking on the ground plane.
