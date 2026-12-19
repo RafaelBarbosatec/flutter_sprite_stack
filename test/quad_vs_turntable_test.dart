@@ -234,11 +234,41 @@ void main() {
         '${(coldWatch.elapsedMicroseconds / 1000).toStringAsFixed(2)} ms',
       );
 
+      // susuki-style: one low-res picture (one pixel = one art pixel) for the
+      // whole frame, one toImageSync, one blit — instead of one offscreen per
+      // prop. Three cars in a 160x120 art tile, blitted to 200x200.
+      void threeCarsSingleTile(ui.Canvas canvas, int i) {
+        final recorder = ui.PictureRecorder();
+        final tile = ui.Canvas(recorder);
+        for (var k = 0; k < 3; k++) {
+          steerCar(quadsGroup, math.sin(i * 0.11) * 0.6);
+          quadsGroup.renderQuads(
+            tile,
+            position: ui.Offset(30.0 + k * 50, 100),
+            yaw: i * 0.05 + k,
+            scale: 1,
+          );
+        }
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(160, 120);
+        picture.dispose();
+        canvas.drawImageRect(
+          image,
+          const ui.Rect.fromLTWH(0, 0, 160, 120),
+          const ui.Rect.fromLTWH(0, 0, 200, 200),
+          ui.Paint()
+            ..filterQuality = ui.FilterQuality.none
+            ..isAntiAlias = false,
+        );
+        image.dispose();
+      }
+
       // Warm up the JIT.
       _record(playerTurntableFrame, frames: 10);
       _record(playerSoftwareFrame, frames: 10);
       _record(playerQuadsFrame, frames: 10);
       _record(playerQuadsSteppedFrame, frames: 10);
+      _record(threeCarsSingleTile, frames: 10);
       _record(botTurntableFrame, frames: 10);
       _record(botQuadsFrame, frames: 10);
       _record(treeTurntableFrame, frames: 10);
@@ -248,6 +278,7 @@ void main() {
       final playerSoftware = <_Stats>[];
       final playerQuads = <_Stats>[];
       final playerQuadsStepped = <_Stats>[];
+      final threeCarsTile = <_Stats>[];
       final botTurntable = <_Stats>[];
       final botQuads = <_Stats>[];
       final treeTurntableStats = <_Stats>[];
@@ -255,6 +286,7 @@ void main() {
       final playerTurntableRaster = <_Stats>[];
       final playerQuadsRaster = <_Stats>[];
       final playerQuadsSteppedRaster = <_Stats>[];
+      final threeCarsTileRaster = <_Stats>[];
       final rasterBaseline = <_Stats>[];
 
       for (var round = 0; round < 3; round++) {
@@ -264,6 +296,7 @@ void main() {
         playerQuadsStepped.add(
           _record(playerQuadsSteppedFrame, frames: 80),
         );
+        threeCarsTile.add(_record(threeCarsSingleTile, frames: 80));
         botTurntable.add(_record(botTurntableFrame, frames: 80));
         botQuads.add(_record(botQuadsFrame, frames: 80));
         treeTurntableStats.add(_record(treeTurntableFrame, frames: 80));
@@ -274,6 +307,7 @@ void main() {
       _report('record_player_car_software', playerSoftware);
       _report('record_player_car_quads', playerQuads);
       _report('record_player_car_quads_stepped', playerQuadsStepped);
+      _report('record_three_cars_single_tile', threeCarsTile);
       _report('record_bot_car_turntable', botTurntable);
       _report('record_bot_car_quads', botQuads);
       _report('record_tree_turntable', treeTurntableStats);
@@ -294,6 +328,9 @@ void main() {
         playerQuadsSteppedRaster.add(
           await _raster(playerQuadsSteppedFrame, frames: 12),
         );
+        threeCarsTileRaster.add(
+          await _raster(threeCarsSingleTile, frames: 12),
+        );
       }
       final base = _best(rasterBaseline);
       _reportRaster('raster_cpu_baseline_200x200', rasterBaseline);
@@ -310,6 +347,11 @@ void main() {
       _reportRaster(
         'raster_cpu_player_car_quads_stepped',
         playerQuadsSteppedRaster,
+        subtract: base,
+      );
+      _reportRaster(
+        'raster_cpu_three_cars_single_tile',
+        threeCarsTileRaster,
         subtract: base,
       );
 
