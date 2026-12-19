@@ -1,0 +1,10 @@
+{
+    "SliceVertex": {
+        "type": "vertex",
+        "file": "shaders/slice.vert"
+    },
+    "SliceFragment": {
+        "type": "fragment",
+        "file": "shaders/slice.frag"
+    }
+}

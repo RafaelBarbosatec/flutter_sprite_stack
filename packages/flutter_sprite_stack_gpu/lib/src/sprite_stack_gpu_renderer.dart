@@ -1,0 +1,267 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_gpu/gpu.dart' as gpu;
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+import 'slice_quad_builder.dart';
+
+const String _kShaderBundleAsset =
+    'build/shaderbundles/sprite_stack.shaderbundle';
+const String _kVertexShaderName = 'SliceVertex';
+const String _kFragmentShaderName = 'SliceFragment';
+const String _kFrameInfoUniform = 'FrameInfo';
+const String _kTextureUniform = 'tex';
+
+/// One stack to draw in a [SpriteStackGpuRenderer.render] call.
+///
+/// The fields mirror the arguments of [SpriteStack.render] that affect
+/// geometry. Outline, shadow, cut and motion are not drawn yet (0.1): the quad
+/// path starts with the body slices and depth.
+class GpuSpriteStackDraw {
+  const GpuSpriteStackDraw({
+    required this.stack,
+    required this.position,
+    this.yaw = 0,
+    this.pitch = SpriteStack.defaultPitch,
+    this.scale = 1,
+    this.spacing = 1,
+    this.frame = 0,
+    this.sliceStep = 1,
+    this.depth = 0,
+  });
+
+  /// The stack to draw; it must be packed in the renderer's atlas.
+  final SpriteStack stack;
+
+  /// Bottom-centre of the ground slice, in target pixels.
+  final ui.Offset position;
+
+  /// Rotation around the vertical axis, radians.
+  final double yaw;
+
+  /// Camera tilt, `0` (edge-on) to `pi / 2` (top-down).
+  final double pitch;
+
+  /// Uniform scale.
+  final double scale;
+
+  /// Lift between slices, art pixels.
+  final double spacing;
+
+  /// Row of the frame atlas (clamped).
+  final int frame;
+
+  /// Draws every `sliceStep`th cross-section, always keeping the top one.
+  final int sliceStep;
+
+  /// Painter depth: draws with a larger value paint in front. The list passed
+  /// to [SpriteStackGpuRenderer.render] is sorted by this, and each draw gets
+  /// a depth band in that order.
+  final double depth;
+}
+
+/// Draws sprite stacks with `flutter_gpu`.
+///
+/// The renderer owns the atlas texture and the pipeline; each [render] call
+/// writes into a fresh render target (color + depth) and returns it as a
+/// [ui.Image] that Flutter can paint like any other image. One vertex buffer
+/// and one draw call carry every slice of every stack in the frame; occlusion
+/// comes from the depth buffer (slice lift, then the draw order) instead of a
+/// per-pixel loop in Dart.
+///
+/// The shader bundle is loaded from the asset the build hook produces
+/// (`build/shaderbundles/sprite_stack.shaderbundle`), so the package needs
+/// Flutter GPU enabled (Impeller) and a device/desktop target — not web.
+class SpriteStackGpuRenderer {
+  SpriteStackGpuRenderer({required this.atlas});
+
+  /// The atlas every stack is sampled from.
+  final SpriteStackAtlas atlas;
+
+  gpu.ShaderLibrary? _library;
+  gpu.Shader? _vertexShader;
+  gpu.Shader? _fragmentShader;
+  gpu.RenderPipeline? _pipeline;
+  gpu.Texture? _atlasTexture;
+
+  /// The shader library loaded on the first [render] call. Kept alive because
+  /// the library owns the wrapped shaders.
+  gpu.ShaderLibrary? get shaderLibrary => _library;
+
+  /// Renders [draws] into a [width] x [height] texture and returns it.
+  ///
+  /// [clearColor] starts the target; anything not covered by a slice keeps it.
+  /// [draws] are painted in ascending [GpuSpriteStackDraw.depth], and inside a
+  /// stack higher slices are in front of lower ones.
+  ///
+  /// The returned image is owned by the caller: dispose it when done.
+  ui.Image render({
+    required int width,
+    required int height,
+    required List<GpuSpriteStackDraw> draws,
+    ui.Color clearColor = const ui.Color(0x00000000),
+  }) {
+    _ensureResources();
+    final context = gpu.gpuContext;
+
+    final target = context.createTexture(
+      gpu.StorageMode.devicePrivate,
+      width,
+      height,
+      enableRenderTargetUsage: true,
+      enableShaderReadUsage: true,
+      coordinateSystem: gpu.TextureCoordinateSystem.renderToTexture,
+    );
+    final depthTexture = context.createTexture(
+      gpu.StorageMode.deviceTransient,
+      width,
+      height,
+      format: context.defaultDepthStencilFormat,
+      enableRenderTargetUsage: true,
+      coordinateSystem: gpu.TextureCoordinateSystem.renderToTexture,
+    );
+
+    final commands = context.createCommandBuffer();
+    final pass = commands.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(
+          texture: target,
+          loadAction: gpu.LoadAction.clear,
+          storeAction: gpu.StoreAction.store,
+          clearValue: vm.Vector4(
+            clearColor.r,
+            clearColor.g,
+            clearColor.b,
+            clearColor.a,
+          ),
+        ),
+        depthStencilAttachment: gpu.DepthStencilAttachment(
+          texture: depthTexture,
+          depthClearValue: 0,
+          depthStoreAction: gpu.StoreAction.dontCare,
+        ),
+      ),
+    );
+
+    pass.bindPipeline(_pipeline!);
+    pass.setViewport(gpu.Viewport(width: width, height: height));
+    pass.setPrimitiveType(gpu.PrimitiveType.triangle);
+    pass.setCullMode(gpu.CullMode.none);
+    pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
+    pass.setDepthWriteEnable(true);
+    pass.setColorBlendEnable(true);
+    pass.setColorBlendEquation(
+      gpu.ColorBlendEquation(
+        colorBlendOperation: gpu.BlendOperation.add,
+        sourceColorBlendFactor: gpu.BlendFactor.sourceAlpha,
+        destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+        alphaBlendOperation: gpu.BlendOperation.add,
+        sourceAlphaBlendFactor: gpu.BlendFactor.one,
+        destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+      ),
+    );
+
+    final batch = SliceQuadBatch(atlas);
+    _buildBatch(batch, draws);
+
+    if (!batch.isEmpty) {
+      final host = context.createHostBuffer();
+      final stream = batch.vertices;
+      final vertexView = host.emplace(
+        stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
+      );
+      pass.bindVertexBuffer(vertexView, batch.vertexCount);
+
+      final viewportBytes = Float32List.fromList(<double>[
+        width.toDouble(),
+        height.toDouble(),
+      ]).buffer.asByteData();
+      final frameInfo = host.emplace(viewportBytes);
+      pass.bindUniform(
+        _vertexShader!.getUniformSlot(_kFrameInfoUniform),
+        frameInfo,
+      );
+
+      pass.bindTexture(
+        _fragmentShader!.getUniformSlot(_kTextureUniform),
+        _atlasTexture!,
+      );
+      pass.draw();
+    }
+
+    commands.submit();
+    return target.asImage();
+  }
+
+  /// Sorts the draws back to front and gives each one a depth band: band `i`
+  /// is `0.02 + i / n * 0.96 ..`, so the next draw's lowest slice still wins a
+  /// `greaterEqual` test over the previous draw's highest one.
+  void _buildBatch(SliceQuadBatch batch, List<GpuSpriteStackDraw> draws) {
+    final sorted = List<GpuSpriteStackDraw>.of(draws)
+      ..sort((a, b) => a.depth.compareTo(b.depth));
+    final count = sorted.length;
+    for (var i = 0; i < count; i++) {
+      final draw = sorted[i];
+      batch.addStack(
+        draw.stack,
+        position: draw.position,
+        yaw: draw.yaw,
+        pitch: draw.pitch,
+        scale: draw.scale,
+        spacing: draw.spacing,
+        frame: draw.frame,
+        sliceStep: draw.sliceStep,
+        depthLow: 0.02 + (i / count) * 0.96,
+        depthHigh: 0.02 + ((i + 1) / count) * 0.96,
+      );
+    }
+  }
+
+  void _ensureResources() {
+    if (_pipeline != null) return;
+
+    final library = gpu.ShaderLibrary.fromAsset(_kShaderBundleAsset);
+    if (library == null) {
+      throw StateError(
+        'SpriteStackGpuRenderer could not load $_kShaderBundleAsset. '
+        'Did the build hook produce the shader bundle?',
+      );
+    }
+    final vertex = library[_kVertexShaderName];
+    final fragment = library[_kFragmentShaderName];
+    if (vertex == null || fragment == null) {
+      throw StateError(
+        'Shader bundle $_kShaderBundleAsset is missing '
+        '$_kVertexShaderName or $_kFragmentShaderName.',
+      );
+    }
+    _library = library;
+    _vertexShader = vertex;
+    _fragmentShader = fragment;
+    _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
+
+    final texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.hostVisible,
+      atlas.width,
+      atlas.height,
+      format: gpu.PixelFormat.r8g8b8a8UNormInt,
+      enableRenderTargetUsage: false,
+      enableShaderReadUsage: true,
+      coordinateSystem: gpu.TextureCoordinateSystem.uploadFromHost,
+    );
+    texture.overwrite(ByteData.sublistView(atlas.rgbaPixels));
+    _atlasTexture = texture;
+  }
+
+  /// Drops the GPU resources. `flutter_gpu` in Flutter 3.41 has no explicit
+  /// dispose: the dropped textures and pipeline are released when collected.
+  void dispose() {
+    _atlasTexture = null;
+    _pipeline = null;
+    _vertexShader = null;
+    _fragmentShader = null;
+    _library = null;
+  }
+}
