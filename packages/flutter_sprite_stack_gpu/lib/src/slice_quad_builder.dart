@@ -68,7 +68,8 @@ class SliceQuadBatch {
   ///
   /// Parameters mirror [SpriteStack.render]: [yaw], [pitch], [scale],
   /// [spacing], [frame] (clamped), [sliceStep] (the last slice is always
-  /// drawn) and [pixelSnap] (rounds the anchor to whole device pixels).
+  /// drawn), [pixelSnap] (rounds the anchor to whole device pixels) and
+  /// [anchor] (which point of the sprite lands on [position]).
   ///
   /// [depthLow]..[depthHigh] is the depth band this stack gets; slice `z`
   /// lands at `depthLow + (depthHigh - depthLow) * (z + 0.5) / sliceCount`,
@@ -84,6 +85,7 @@ class SliceQuadBatch {
     int frame = 0,
     int sliceStep = 1,
     bool pixelSnap = true,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
     double depthLow = 0,
     double depthHigh = 1,
   }) {
@@ -97,8 +99,21 @@ class SliceQuadBatch {
     final halfHeight = height / 2;
     final ca = math.cos(yaw);
     final sa = math.sin(yaw);
-    final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
-    final rawAnchorY = position.dy - height * squash * scale / 2;
+    // The rasterizer works from the bottom-centre of the ground slice, the
+    // same point [SpriteStack.render] moves to `position` for any other anchor.
+    final drawPosition = anchor == SpriteStackAnchor.bottomCentre
+        ? position
+        : position +
+            stack.anchorOffset(
+              anchor: anchor,
+              yaw: yaw,
+              pitch: pitch,
+              scale: scale,
+              frame: frameIndex,
+            );
+    final anchorX =
+        pixelSnap ? drawPosition.dx.roundToDouble() : drawPosition.dx;
+    final rawAnchorY = drawPosition.dy - height * squash * scale / 2;
     final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
     final step = sliceStep < 1 ? 1 : sliceStep;
     final atlasWidth = atlas.width.toDouble();

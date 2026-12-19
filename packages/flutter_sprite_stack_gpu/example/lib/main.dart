@@ -49,6 +49,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStack? _stack;
   SpriteStackAtlas? _atlas;
   SpriteStackGpuRenderer? _renderer;
+  SpriteStackScene? _scene;
   Ticker? _ticker;
 
   /// The last frame rendered on the GPU, painted by [_FramePainter].
@@ -61,6 +62,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   double _spacing = 1.5;
   int _sliceStep = 1;
   bool _spinning = true;
+  bool _showScene = false;
 
   Duration _lastTick = Duration.zero;
   double _fps = 0;
@@ -100,6 +102,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _stack = stack;
         _atlas = atlas;
         _renderer = renderer;
+        _scene = _buildScene(stack);
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
@@ -109,6 +112,29 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     }
   }
 
+  /// A small diorama: the robot on a 5x3 grid under an orbiting camera. The
+  /// core scene decides the projection, the culling and the slice LOD; the GPU
+  /// only paints the quads.
+  SpriteStackScene _buildScene(SpriteStack stack) {
+    final objects = <SpriteStackSceneObject>[];
+    for (var row = -1; row <= 1; row++) {
+      for (var col = -2; col <= 2; col++) {
+        objects.add(
+          SpriteStackSceneObject(
+            stack: stack,
+            position: SpriteStackPoint(col * 70.0, row * 70.0, 0),
+            scale: 1.2,
+          ),
+        );
+      }
+    }
+    return SpriteStackScene(
+      camera: SpriteStackCamera.orbit(yaw: 0.6, pitch: 0.55, distance: 900),
+      zoom: 1.5,
+      objects: objects,
+    );
+  }
+
   void _onTick(Duration elapsed) {
     final delta = (elapsed - _lastTick).inMicroseconds / 1000000;
     _lastTick = elapsed;
@@ -116,7 +142,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       final instant = 1 / delta;
       _fps = _fps == 0 ? instant : _fps * 0.9 + instant * 0.1;
     }
-    if (_spinning) _yaw += delta * 1.1;
+    if (_spinning) {
+      _yaw += delta * 1.1;
+      _scene?.camera.yaw += delta * 0.35;
+    }
     _renderOnce();
   }
 
@@ -124,16 +153,27 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final renderer = _renderer;
     if (renderer == null || !mounted) return;
 
-    final image = renderer.render(
-      width: _kTargetSide,
-      height: _kTargetSide,
-      clearColor: const Color(0xFF1B2430),
-      draws: [
-        _drawAt(const Offset(64, 216), _yaw, depth: 0),
-        _drawAt(const Offset(196, 216), -_yaw, depth: 0),
-        _drawAt(const Offset(130, 200), _yaw * 1.7, depth: 1),
-      ],
-    );
+    final scene = _scene;
+    final ui.Image image;
+    if (_showScene && scene != null) {
+      image = renderer.renderScene(
+        scene: scene,
+        width: _kTargetSide,
+        height: _kTargetSide,
+        clearColor: const Color(0xFF1B2430),
+      );
+    } else {
+      image = renderer.render(
+        width: _kTargetSide,
+        height: _kTargetSide,
+        clearColor: const Color(0xFF1B2430),
+        draws: [
+          _drawAt(const Offset(64, 216), _yaw, depth: 0),
+          _drawAt(const Offset(196, 216), -_yaw, depth: 0),
+          _drawAt(const Offset(130, 200), _yaw * 1.7, depth: 1),
+        ],
+      );
+    }
     final previous = _frame;
     setState(() => _frame = image);
     if (previous != null) {
@@ -187,6 +227,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         title: const Text('flutter_sprite_stack_gpu'),
         actions: [
           IconButton(
+            tooltip: _showScene ? 'Sprites' : 'Scene',
+            icon: Icon(_showScene ? Icons.grid_view : Icons.view_in_ar),
+            onPressed: () => _update(() => _showScene = !_showScene),
+          ),
+          IconButton(
             tooltip: _spinning ? 'Pause' : 'Play',
             icon: Icon(_spinning ? Icons.pause : Icons.play_arrow),
             onPressed: () => setState(() => _spinning = !_spinning),
@@ -212,45 +257,52 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                       ),
               ),
             ),
-            _slider(
-              label: 'pitch',
-              value: _pitch,
-              min: 0.2,
-              max: math.pi / 2,
-              display: _pitch.toStringAsFixed(2),
-              onChanged: (value) => _update(() => _pitch = value),
-            ),
-            _slider(
-              label: 'scale',
-              value: _scale,
-              min: 1.0,
-              max: 2.6,
-              display: _scale.toStringAsFixed(2),
-              onChanged: (value) => _update(() => _scale = value),
-            ),
-            _slider(
-              label: 'spacing',
-              value: _spacing,
-              min: 1.0,
-              max: 2.5,
-              display: _spacing.toStringAsFixed(2),
-              onChanged: (value) => _update(() => _spacing = value),
-            ),
-            _slider(
-              label: 'sliceStep',
-              value: _sliceStep.toDouble(),
-              min: 1,
-              max: 4,
-              divisions: 3,
-              display: '$_sliceStep',
-              onChanged: (value) => _update(() => _sliceStep = value.round()),
-            ),
+            if (!_showScene) ...[
+              _slider(
+                label: 'pitch',
+                value: _pitch,
+                min: 0.2,
+                max: math.pi / 2,
+                display: _pitch.toStringAsFixed(2),
+                onChanged: (value) => _update(() => _pitch = value),
+              ),
+              _slider(
+                label: 'scale',
+                value: _scale,
+                min: 1.0,
+                max: 2.6,
+                display: _scale.toStringAsFixed(2),
+                onChanged: (value) => _update(() => _scale = value),
+              ),
+              _slider(
+                label: 'spacing',
+                value: _spacing,
+                min: 1.0,
+                max: 2.5,
+                display: _spacing.toStringAsFixed(2),
+                onChanged: (value) => _update(() => _spacing = value),
+              ),
+              _slider(
+                label: 'sliceStep',
+                value: _sliceStep.toDouble(),
+                min: 1,
+                max: 4,
+                divisions: 3,
+                display: '$_sliceStep',
+                onChanged: (value) => _update(() => _sliceStep = value.round()),
+              ),
+            ],
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                '${_kTargetSide}x$_kTargetSide target px · '
-                '${_fps.toStringAsFixed(0)} fps',
+                _showScene
+                    ? '${_kTargetSide}x$_kTargetSide target px · '
+                        '${_renderer?.lastSceneStats ?? ''} · '
+                        '${_fps.toStringAsFixed(0)} fps'
+                    : '${_kTargetSide}x$_kTargetSide target px · '
+                        '${_fps.toStringAsFixed(0)} fps',
                 style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
               ),
             ),
           ],
