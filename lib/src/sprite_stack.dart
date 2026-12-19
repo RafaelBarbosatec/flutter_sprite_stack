@@ -1996,57 +1996,7 @@ class _RasterScratch {
   }
 }
 
-/// Stretches a quad's rectangle (in its stack's art pixels, around the slice
-/// centre) along the local axis that carries the screen-vertical direction so
-/// its projection covers at least [coverage] parent art pixels.
-///
-/// The quad path needs it at a shallow pitch: a slice's opaque rectangle can
-/// project shorter than the lift to the next drawn slice, and quads would
-/// leave a line of background between slices. The 1x rasterizer never did —
-/// it always paints at least one art-pixel row per slice and the lift is whole
-/// rows. [yaw] is the effective screen yaw (the parent's, plus a part's own),
-/// [partScale] the stack's scale relative to the parent, and [coverage] the
-/// lift between drawn slices in parent art pixels.
-(double, double, double, double) _coverVertical({
-  required double u0,
-  required double u1,
-  required double v0,
-  required double v1,
-  required double yaw,
-  required double partScale,
-  required double squash,
-  required double coverage,
-}) {
-  final cu = math.cos(yaw).abs();
-  final su = math.sin(yaw).abs();
-  final uExtent = u1 - u0;
-  final vExtent = v1 - v0;
-  final projected = (uExtent * su + vExtent * cu) * squash * partScale;
-  if (projected <= 0 || projected >= coverage) return (u0, u1, v0, v1);
-
-  final wanted = coverage / math.max(squash * partScale, 1e-6);
-  if (cu >= su) {
-    final factor = (wanted - uExtent * su) / (vExtent * cu);
-    final mid = (v0 + v1) / 2;
-    final half = vExtent * math.max(1.0, factor) / 2;
-    return (u0, u1, mid - half, mid + half);
-  }
-  final factor = (wanted - vExtent * cu) / (uExtent * su);
-  final mid = (u0 + u1) / 2;
-  final half = uExtent * math.max(1.0, factor) / 2;
-  return (mid - half, mid + half, v0, v1);
-}
-
 final _RasterScratch _sharedScratch = _RasterScratch();
-
-/// Identity matrix for the quad path's [ImageShader]: texture coordinates are
-/// already in strip pixels, so no mapping is needed.
-final Float64List _identityMatrix = Float64List.fromList(<double>[
-  1, 0, 0, 0, //
-  0, 1, 0, 0, //
-  0, 0, 1, 0, //
-  0, 0, 0, 1, //
-]);
 
 _RasterScratch _acquireScratch() {
   if (!_sharedScratch.inUse) {
@@ -2054,39 +2004,6 @@ _RasterScratch _acquireScratch() {
     return _sharedScratch;
   }
   return _RasterScratch()..inUse = true;
-}
-
-/// One slice of a composite quad render: which stack, which slice, where.
-class _QuadPiece {
-  const _QuadPiece({
-    required this.stack,
-    required this.slice,
-    required this.frame,
-    required this.offset,
-    required this.partYaw,
-    required this.partScale,
-    required this.z,
-    required this.order,
-  });
-
-  final SpriteStack stack;
-  final int slice;
-  final int frame;
-
-  /// Ground-slice centre of the part, in the parent's art pixels.
-  final Offset offset;
-
-  /// The part's own rotation, added to the parent's yaw.
-  final double partYaw;
-
-  /// The part's scale relative to the parent.
-  final double partScale;
-
-  /// Height above the parent's ground plane, in parent slices.
-  final double z;
-
-  /// Tie-breaker: the parent's slices come before a part at the same height.
-  final int order;
 }
 
 /// One slice of a composite render: which stack, which slice, where.
