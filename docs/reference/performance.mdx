@@ -11,16 +11,13 @@ description: Draw budgets, outline cost, culling and when to bake sprites.
   count, so 16-slice and 43-slice props cost about the same.
 - The `fromImage` fallback keeps the old per-slice `drawImageRect` path (one
   draw per slice, plus four outline passes when enabled).
-- **Experimental: `SpriteStack.renderQuads` (and `SpriteStackScene.gpuQuads`)
-  draws each slice as a textured quad the canvas samples on the GPU.** One
-  `Vertices` batch per prop, nearest filtering, same anchor/roll/cut/LOD/
-  outline/shadow parameters; the Dart per-pixel loop does not run. It is aimed
-  at camera motion: orbiting changes pitch every frame, so a baked turntable
-  cannot help, and the software rasterizer re-renders every prop each frame.
-  Strips wider than `SpriteStack.maxGpuTextureWidth` (4096 px) keep the
-  software path, and `render` remains the reference for bounds, picking and the
-  pixel tests. Off by default while it is being measured; the example's orbit
-  scene toggles both and prints the frame time.
+- **The Canvas GPU quad path was removed in 0.10.0.** `renderQuads` sampled the
+  strip as textured quads and skipped the Dart per-pixel loop, but it lost the
+  art-pixel staircase silhouette unless each prop was rasterised to a 1x tile
+  first, which cost more than the software path. Two ways to draw without the
+  Dart loop remain: bake a turntable (`SpriteStackImageTurntable`) for props
+  that turn around one axis, and the upcoming `flutter_gpu` package for the 3D
+  scene (see `docs/strategy/core-and-gpu.md`).
 - Every `render` call rebuilds the art-pixel buffer, the occupancy mask and
   the per-color point lists, so a whole scene of props is CPU-bound. Bake what
   does not change: `stack.bake(...)` records a `Picture` and replaying it is a

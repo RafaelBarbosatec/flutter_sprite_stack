@@ -81,8 +81,6 @@ void main() {
       // whole scene into one display-list replay.
       final still = buildScene()..cacheStillFrames = false;
       final stillCached = buildScene()..cacheStillFrames = true;
-      // The same scene through the GPU quad path: no per-pixel loop in Dart.
-      final sceneQuads = buildScene()..gpuQuads = true;
 
       // Many tiny props: ink and shadow are what the detail tiers drop.
       SpriteStackScene tinyPropsScene({required bool tiers}) {
@@ -222,8 +220,6 @@ void main() {
 
       // Warm up the JIT and the image cache.
       _measure(scene, size, frames: 12);
-      _measure(sceneQuads, size, frames: 12);
-      _measurePropQuads(car, size, frames: 12);
       _measure(groundOnly, size, frames: 12);
       _measureStill(still, size, frames: 12);
       _measureStill(stillCached, size, frames: 12);
@@ -247,8 +243,6 @@ void main() {
       final composite = <_Stats>[];
       final stillOff = <_Stats>[];
       final stillOn = <_Stats>[];
-      final fullQuads = <_Stats>[];
-      final singleQuads = <_Stats>[];
       final tiersOff = <_Stats>[];
       final tiersOn = <_Stats>[];
       final lodWith = <_Stats>[];
@@ -266,8 +260,6 @@ void main() {
         composite.add(_measureGroup(group, size, frames: 60));
         stillOff.add(_measureStill(still, size, frames: 40));
         stillOn.add(_measureStill(stillCached, size, frames: 40));
-        fullQuads.add(_measure(sceneQuads, size, frames: 40));
-        singleQuads.add(_measurePropQuads(car, size, frames: 80));
         tiersOff.add(_measure(inkOn, size, frames: 40));
         tiersOn.add(_measure(inkOff, size, frames: 40));
         lodWith.add(_measure(lodOn, size, frames: 40));
@@ -281,10 +273,8 @@ void main() {
       }
 
       _report('scene_paint_13_props_400_cells', full);
-      _report('scene_paint_13_props_400_cells_gpu_quads', fullQuads);
       _report('ground_400_cells', ground);
       _report('single_prop_render', single);
-      _report('single_prop_render_gpu_quads', singleQuads);
       _report('composite_group_render', composite);
       _report('still_frame_13_props_no_cache', stillOff);
       _report('still_frame_13_props_cached', stillOn);
@@ -371,32 +361,6 @@ _Stats _measureProp(
     final canvas = ui.Canvas(recorder);
     final watch = Stopwatch()..start();
     stack.render(
-      canvas,
-      position: ui.Offset(size.width / 2, size.height * 0.7),
-      yaw: i * 0.03,
-      pitch: 0.9,
-      scale: 4,
-    );
-    watch.stop();
-    recorder.endRecording().dispose();
-    samples.add(watch.elapsedMicroseconds / 1000);
-  }
-  return _stats(samples);
-}
-
-/// The same prop through [SpriteStack.renderQuads]: geometry only, the canvas
-/// does the sampling.
-_Stats _measurePropQuads(
-  SpriteStack stack,
-  ui.Size size, {
-  required int frames,
-}) {
-  final samples = <double>[];
-  for (var i = 0; i < frames; i++) {
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    final watch = Stopwatch()..start();
-    stack.renderQuads(
       canvas,
       position: ui.Offset(size.width / 2, size.height * 0.7),
       yaw: i * 0.03,
