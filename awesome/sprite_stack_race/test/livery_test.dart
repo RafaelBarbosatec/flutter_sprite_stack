@@ -64,8 +64,8 @@ void main() {
   });
 
   test('the garage hides the paint the car already wears', () {
-    // The F1 is red, the Cometa's trim is green and the Cobra is blue: each
-    // card would otherwise show its own colour twice (Original + a chip).
+    // Every car's own paint hue is left out of the chips: the card would
+    // otherwise show its colour twice (Original + a chip).
     expect(
       liveryOptionsFor(0).map((livery) => livery.name),
       isNot(contains('Vermelho')),

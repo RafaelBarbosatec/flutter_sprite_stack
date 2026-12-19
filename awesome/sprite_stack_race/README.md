@@ -54,9 +54,8 @@ place that knows cars have wheels; `garage/` owns what a car *is*.
 | `lib/race/render/stack_prop.dart` | A stack placed in the world with a footprint |
 
 The sprites are baked once into textures by the package's turntables —
-`SpriteStackImageTurntable` for the scenery and the cars' bodies,
-`SpriteStackGroupImageTurntable` for a chassis whose front wheels are child
-stacks that steer. The game only decides the pose each frame.
+`SpriteStackImageTurntable` for the scenery and the cars. The game only decides
+the pose each frame.
 
 ## Adding a circuit
 
@@ -90,11 +89,21 @@ single car used before the garage existed.
 | Car | Aceleração | Curvas | Velocidade | Slices |
 | --- | :---: | :---: | :---: | :---: |
 | F1 (vermelho/prata) | 10 | 10 | 10 | 15 |
-| Cometa (branco/verde) | 9 | 6 | 9 | 18 |
-| Cobra (azul/branco) | 6 | 9 | 8 | 15 |
+| Ferrari 458 (vermelho) | 9 | 9 | 9 | 19 |
+| Audi R8 GT (verde) | 9 | 9 | 8 | 19 |
+| Corvette Z06 (laranja) | 9 | 8 | 9 | 19 |
+| Mustang Boss 302 (amarelo) | 8 | 7 | 7 | 19 |
+| BMW 1M (azul) | 7 | 8 | 6 | 19 |
 
 Adding a car is one const in `CarSpec.roster` plus a horizontal slice strip
-(one cell per slice) declared in `pubspec.yaml`.
+(one cell per slice) declared in `pubspec.yaml`. The five road cars are 19-slice
+strips (30 px cells) and scale 1; the F1 is the original 15-slice strip at 0.8.
+Every car's 30 px footprint is what keeps them level on the grid.
+
+The road strips arrived from the art pass with duplicated paints, so three of
+them are recoloured by `sprites/car/recolor.py` (Audi green, BMW blue, Mustang
+yellow) — the script documents the rule; the F1, Ferrari and Corvette are the
+original colours.
 
 ### Pintura
 
