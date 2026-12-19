@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.4 — interactive example and stress scene.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.5 — ground shadow.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
@@ -45,6 +45,16 @@ many-props path.
   are emitted by `GpuBackdropBatch` into a `SolidQuadBatch` (flat-coloured
   quads, second pipeline) and painted in the same render pass, under every
   prop.
+- **Ground shadow**: the stack's footprint (the union of every slice's alpha)
+  as one flat, masked quad under the prop, offset (+2, +3) art pixels from the
+  ground slice centre like the core rasteriser. `scene.drawShadows`,
+  `object.shadow`, `object.shadowColor` and `scene.shadowMinimumPixels` work
+  like the core scene's; the masks come from
+  `SpriteStackFootprintAtlas.pack([...])` (one RGBA texture, coverage in the
+  alpha channel, which the ink pipeline already reads).
+- **Outline and shadow in the flat path too**: `GpuSpriteStackDraw.outline` /
+  `outlineColor` and `shadow` / `shadowColor` (both on by default, like
+  `SpriteStack.render`) apply to `render()` as well as to `renderScene`.
 
 ## Usage
 
@@ -53,8 +63,10 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 
 final atlas = await SpriteStackAtlas.pack([car, tree, house]);
-final renderer = SpriteStackGpuRenderer(atlas: atlas);
-// Loads the shader bundle and uploads the atlas; call once.
+// Masks for the ground shadows (optional: omit it and no shadow is drawn).
+final footprints = SpriteStackFootprintAtlas.pack([car, tree, house]);
+final renderer = SpriteStackGpuRenderer(atlas: atlas, footprints: footprints);
+// Loads the shader bundle and uploads the atlases; call once.
 await renderer.initialize();
 
 final image = renderer.render(
@@ -134,8 +146,8 @@ depth slot reserved under the body slices — so ink covers the props behind,
 is covered by its own art, and the counters show up as
 `renderer.lastSceneStats.outlined` / `inkQuads`.
 
-Not drawn yet in scene mode: ground shadows, the cutout window, `roll`,
-`SliceCut` dither, `StackMotion` sway and the perspective ground texture
+Not drawn yet in scene mode: the cutout window, `roll`, `SliceCut` dither,
+`StackMotion` sway and the perspective ground texture
 (`SpriteStackGroundTextureMode.perspective`) — cells still take the texture's
 mosaic colours. The CPU scene remains the reference for those passes.
 
@@ -159,10 +171,13 @@ switches between three modes:
 - **Sprites** — the house, the robot and the tree on a flat background, with
   sliders for pitch, scale, slice spacing and `sliceStep`.
 - **Scene** — a diorama (houses at the back, trees in the middle, robots in
-  front) on a checker floor under a gradient sky, with the outline switch and
-  the frame stats.
+  front) on a checker floor under a gradient sky, with the outline and shadow
+  switches and the frame stats.
+  The masks come from a `SpriteStackFootprintAtlas` built next to the slice
+  atlas, so the shadows are the core's footprint (union of every slice).
 - **Stress** — a crowd of 250–5000 props on an orbit camera, with chips for the
-  outline pass, the slice LOD and culling, and the frame counters: props drawn,
+  outline pass, the shadow, the slice LOD and culling, and the frame counters:
+  props drawn,
   culled, behind the camera and too small, slices drawn/total, ink quads, and
   the Dart time of the `renderScene` call (projection + vertex stream + submit;
   the GPU's own time is not visible from Dart). Turning the LOD and the culling
@@ -180,8 +195,9 @@ flutter run -d macos   # or an iOS/Android device
 
 ## Not aligned with the core yet
 
-Ground shadow, `SliceCut`, `StackMotion`, `SpriteStackGroup` parts and
-multi-frame animation are not drawn; the slice LOD (`sliceStep`) is, in both
-modes. In scene mode the cutout window, roll and the perspective ground
-texture are still missing too. Those passes are the next milestones, together
-with a device benchmark of the stress scene.
+`SliceCut`, `StackMotion`, `SpriteStackGroup` parts and multi-frame animation
+are not drawn; the slice LOD (`sliceStep`) is, in both modes, and so are the
+outline and the ground shadow (the latter needs a `SpriteStackFootprintAtlas`).
+In scene mode the cutout window, roll and the perspective ground texture are
+still missing too. Those passes are the next milestones, together with a device
+benchmark of the stress scene.

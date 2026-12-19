@@ -5,6 +5,7 @@ import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'footprint_atlas.dart';
 import 'gpu_backdrop_batch.dart';
 import 'gpu_scene_batch.dart';
 import 'slice_quad_builder.dart';
@@ -24,8 +25,8 @@ const String _kTextureUniform = 'tex';
 /// One stack to draw in a [SpriteStackGpuRenderer.render] call.
 ///
 /// The fields mirror the arguments of [SpriteStack.render] that affect
-/// geometry. Outline, shadow, cut and motion are not drawn yet (0.1): the quad
-/// path starts with the body slices and depth.
+/// geometry, plus its outline and shadow flags. Cut ([SliceCut]) and motion
+/// ([StackMotion]) are not drawn yet.
 class GpuSpriteStackDraw {
   const GpuSpriteStackDraw({
     required this.stack,
@@ -37,6 +38,10 @@ class GpuSpriteStackDraw {
     this.frame = 0,
     this.sliceStep = 1,
     this.depth = 0,
+    this.outline = true,
+    this.outlineColor = const ui.Color(0xFF181C24),
+    this.shadow = true,
+    this.shadowColor = const ui.Color(0x55000000),
   });
 
   /// The stack to draw; it must be packed in the renderer's atlas.
@@ -67,6 +72,21 @@ class GpuSpriteStackDraw {
   /// to [SpriteStackGpuRenderer.render] is sorted by this, and each draw gets
   /// a depth band in that order.
   final double depth;
+
+  /// Whether to draw the outline ring (the core rasteriser's four-connected
+  /// one-art-pixel ring, in [outlineColor]).
+  final bool outline;
+
+  /// Ink colour of the outline ring.
+  final ui.Color outlineColor;
+
+  /// Whether to draw the ground shadow. Needs the renderer to have a
+  /// [SpriteStackGpuRenderer.footprints] atlas with [stack] in it; without
+  /// one the shadow is skipped.
+  final bool shadow;
+
+  /// Colour of the ground shadow; its alpha is the shadow's opacity.
+  final ui.Color shadowColor;
 }
 
 /// Draws sprite stacks with `flutter_gpu`.
@@ -86,11 +106,15 @@ class GpuSpriteStackDraw {
 /// asynchronous); after that [render] is synchronous so it can be called from
 /// a frame callback.
 class SpriteStackGpuRenderer {
-  SpriteStackGpuRenderer({required this.atlas})
-      : sceneBatch = GpuSceneBatch(atlas);
+  SpriteStackGpuRenderer({required this.atlas, this.footprints})
+      : sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
 
   /// The atlas every stack is sampled from.
   final SpriteStackAtlas atlas;
+
+  /// Footprint masks for the ground shadows. When null, no shadow is drawn in
+  /// either mode — the rest of the frame is unchanged.
+  final SpriteStackFootprintAtlas? footprints;
 
   /// Projects a core `SpriteStackScene` for [renderScene]. Holds no GPU state,
   /// so it can also be used on its own to inspect a frame's stats headless.
@@ -113,6 +137,7 @@ class SpriteStackGpuRenderer {
   gpu.RenderPipeline? _inkPipeline;
   gpu.RenderPipeline? _solidPipeline;
   gpu.Texture? _atlasTexture;
+  gpu.Texture? _footprintTexture;
   Future<void>? _initializing;
 
   /// The shader library loaded by [initialize]. Kept alive because the library
@@ -170,6 +195,20 @@ class SpriteStackGpuRenderer {
     );
     texture.overwrite(ByteData.sublistView(atlas.rgbaPixels));
     _atlasTexture = texture;
+
+    final footprints = this.footprints;
+    if (footprints != null) {
+      final masks = gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        footprints.width,
+        footprints.height,
+        format: gpu.PixelFormat.r8g8b8a8UNormInt,
+        enableRenderTargetUsage: false,
+        enableShaderReadUsage: true,
+      );
+      masks.overwrite(ByteData.sublistView(footprints.rgbaPixels));
+      _footprintTexture = masks;
+    }
   }
 
   /// Loads the shader bundle asset.
@@ -213,8 +252,17 @@ class SpriteStackGpuRenderer {
   }) {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
-    _buildBatch(batch, draws);
-    return _submit(batch, null, null, width, height, clearColor);
+    final ink = SliceQuadBatch(atlas);
+    final shadows = SliceQuadBatch(atlas);
+    _buildBatch(batch, ink, shadows, draws);
+    return _submit(
+      batch: batch,
+      ink: ink,
+      shadows: shadows,
+      width: width,
+      height: height,
+      clearColor: clearColor,
+    );
   }
 
   /// Renders the objects of a core [SpriteStackScene] into a [width] x
@@ -227,10 +275,11 @@ class SpriteStackGpuRenderer {
   ///
   /// The backdrop of the scene — its `sky` gradient (or `background` colour)
   /// and its `ground` grid — is painted first, in the same render pass, by
-  /// [backdropBatch]. The outline of each prop is emitted as ink quads and
-  /// painted before the bodies, so the ring sits under the art it belongs to
-  /// and over the props behind it. Shadow, cutout, roll, cut and motion passes
-  /// are not drawn yet.
+  /// [backdropBatch]. Then each prop's ground shadow (a masked footprint quad,
+  /// when [footprints] holds its stack and the scene / prop flags ask for it)
+  /// and its outline (ink quads), before the bodies — so a shadow lies on the
+  /// floor, the ring sits under the art it belongs to and over the props
+  /// behind it. Cutout, roll, cut and motion passes are not drawn yet.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
   /// owned by the caller, dispose it when done.
@@ -243,17 +292,27 @@ class SpriteStackGpuRenderer {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
     final ink = SliceQuadBatch(atlas);
+    final shadows = SliceQuadBatch(atlas);
     final size = ui.Size(width.toDouble(), height.toDouble());
     final stats = sceneBatch.addScene(
       scene,
       size,
       batch,
       ink: ink,
+      shadows: shadows,
     );
     final backdrop = SolidQuadBatch();
     final backdropStats = backdropBatch.addBackdrop(scene, size, backdrop);
     lastSceneStats = stats.withBackdrop(backdropStats);
-    return _submit(batch, ink, backdrop, width, height, clearColor);
+    return _submit(
+      batch: batch,
+      ink: ink,
+      shadows: shadows,
+      backdrop: backdrop,
+      width: width,
+      height: height,
+      clearColor: clearColor,
+    );
   }
 
   void _requireInitialized() {
@@ -264,17 +323,20 @@ class SpriteStackGpuRenderer {
     }
   }
 
-  ui.Image _submit(
-    SliceQuadBatch batch,
+  ui.Image _submit({
+    required SliceQuadBatch batch,
     SliceQuadBatch? ink,
+    SliceQuadBatch? shadows,
     SolidQuadBatch? backdrop,
-    int width,
-    int height,
-    ui.Color clearColor,
-  ) {
+    required int width,
+    required int height,
+    required ui.Color clearColor,
+  }) {
     final context = gpu.gpuContext;
     final hasBackdrop = backdrop != null && !backdrop.isEmpty;
     final hasInk = ink != null && !ink.isEmpty;
+    final hasShadows =
+        shadows != null && !shadows.isEmpty && _footprintTexture != null;
 
     final target = context.createTexture(
       gpu.StorageMode.devicePrivate,
@@ -330,7 +392,7 @@ class SpriteStackGpuRenderer {
       ),
     );
 
-    if (!batch.isEmpty || hasBackdrop || hasInk) {
+    if (!batch.isEmpty || hasBackdrop || hasInk || hasShadows) {
       final host = context.createHostBuffer();
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
@@ -353,6 +415,32 @@ class SpriteStackGpuRenderer {
           frameInfo,
         );
         pass.draw(backdrop.vertexCount);
+      }
+
+      // The ground shadows are masked quads, so they ride the ink pipeline
+      // with the footprint texture instead of the atlas: the vertex carries
+      // the shadow colour and the mask's alpha is the coverage. They sit at
+      // the bottom of each prop's band, under its outline and its body.
+      if (hasShadows) {
+        final shadowStream = shadows.vertices;
+        final shadowView = host.emplace(
+          shadowStream.buffer.asByteData(
+            shadowStream.offsetInBytes,
+            shadowStream.lengthInBytes,
+          ),
+        );
+        final frameInfo = host.emplace(viewportBytes);
+        pass.bindPipeline(_inkPipeline!);
+        pass.bindVertexBuffer(shadowView);
+        pass.bindUniform(
+          _vertexShader!.getUniformSlot(_kFrameInfoUniform),
+          frameInfo,
+        );
+        pass.bindTexture(
+          _inkFragmentShader!.getUniformSlot(_kTextureUniform),
+          _footprintTexture!,
+        );
+        pass.draw(shadows.vertexCount);
       }
 
       // The outline quads go next, in their own pipeline: the ink colour comes
@@ -405,13 +493,54 @@ class SpriteStackGpuRenderer {
 
   /// Sorts the draws back to front and gives each one a depth band: band `i`
   /// is `0.02 + i / n * 0.96 ..`, so the next draw's lowest slice still wins a
-  /// `greaterEqual` test over the previous draw's highest one.
-  void _buildBatch(SliceQuadBatch batch, List<GpuSpriteStackDraw> draws) {
+  /// `greaterEqual` test over the previous draw's highest one. Inside the band
+  /// the first slots are the shadow (see [GpuSceneBatch.shadowBandFraction])
+  /// and the outline ([GpuSceneBatch.inkBandFraction]); the body slices take
+  /// the rest, exactly like the scene path.
+  void _buildBatch(
+    SliceQuadBatch batch,
+    SliceQuadBatch ink,
+    SliceQuadBatch shadows,
+    List<GpuSpriteStackDraw> draws,
+  ) {
     final sorted = List<GpuSpriteStackDraw>.of(draws)
       ..sort((a, b) => a.depth.compareTo(b.depth));
     final count = sorted.length;
+    final stride = count == 0 ? 0.0 : 0.96 / count;
+    final footprints = this.footprints;
     for (var i = 0; i < count; i++) {
       final draw = sorted[i];
+      final bandLow = kGpuPropDepthLow + i * stride;
+      if (footprints != null &&
+          draw.shadow &&
+          footprints.contains(draw.stack)) {
+        shadows.addFootprint(
+          draw.stack,
+          position: draw.position,
+          uvRect: footprints.uvRectFor(draw.stack, frame: draw.frame),
+          color: draw.shadowColor,
+          depth: bandLow + stride * GpuSceneBatch.shadowBandFraction * 0.5,
+          yaw: draw.yaw,
+          pitch: draw.pitch,
+          scale: draw.scale,
+          frame: draw.frame,
+        );
+      }
+      if (draw.outline) {
+        ink.addInk(
+          draw.stack,
+          position: draw.position,
+          color: draw.outlineColor,
+          depth: bandLow + stride * GpuSceneBatch.inkBandFraction * 0.5,
+          shift: draw.scale,
+          yaw: draw.yaw,
+          pitch: draw.pitch,
+          scale: draw.scale,
+          spacing: draw.spacing,
+          frame: draw.frame,
+          sliceStep: draw.sliceStep,
+        );
+      }
       batch.addStack(
         draw.stack,
         position: draw.position,
@@ -421,8 +550,8 @@ class SpriteStackGpuRenderer {
         spacing: draw.spacing,
         frame: draw.frame,
         sliceStep: draw.sliceStep,
-        depthLow: kGpuPropDepthLow + (i / count) * 0.96,
-        depthHigh: kGpuPropDepthLow + ((i + 1) / count) * 0.96,
+        depthLow: bandLow + stride * GpuSceneBatch.inkBandFraction,
+        depthHigh: bandLow + stride,
       );
     }
   }
@@ -431,6 +560,7 @@ class SpriteStackGpuRenderer {
   /// dropped textures and pipeline are released when collected.
   void dispose() {
     _atlasTexture = null;
+    _footprintTexture = null;
     _pipeline = null;
     _inkPipeline = null;
     _solidPipeline = null;

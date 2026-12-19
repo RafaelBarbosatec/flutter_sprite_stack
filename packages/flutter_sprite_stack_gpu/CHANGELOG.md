@@ -1,3 +1,30 @@
+## 0.5.0
+
+- **Ground shadow**: `renderScene` draws each prop's footprint — the union of
+  every slice's alpha, the mask the CPU rasteriser paints — as one flat quad
+  under the prop, offset (+2, +3) art pixels from the ground slice centre. It
+  rides the ink pipeline with a mask texture bound in place of the atlas. The
+  flags match the core scene: `scene.drawShadows`, `object.shadow`,
+  `object.shadowColor`, `scene.shadowMinimumPixels`.
+- New `SpriteStackFootprintAtlas`: packs one mask per stack per frame into an
+  RGBA texture (coverage in the alpha channel, shelf-packed, `rectFor` /
+  `uvRectFor`). Pass it to `SpriteStackGpuRenderer(footprints: ...)`; without
+  one no shadow is drawn.
+- New `SliceQuadBatch.addFootprint` (the headless half of the shadow quad),
+  `footprintQuadCount`, and `kGpuShadowOffsetX/Y`; `isEmpty` and `clear` count
+  the shadow quads.
+- `render()` now draws the outline and the ground shadow as well:
+  `GpuSpriteStackDraw.outline` / `outlineColor` and `shadow` / `shadowColor`,
+  both on by default like `SpriteStack.render`. Each draw's depth band reserves
+  the shadow (4%) and outline (10%) slots before the body slices — the layout
+  the scene path already used.
+- `GpuSceneBatch` takes an optional `footprints` atlas, `addScene` an optional
+  `shadows` batch, and `GpuSceneStats` gained `shadowed`.
+- `example/`: shadow switch in Scene, shadow chip in Stress; the Sprites mode
+  now draws the outline and the shadow like the core.
+- Still not drawn: cutout, roll, `SliceCut`, `StackMotion` and the perspective
+  ground texture.
+
 ## 0.4.0
 
 - **Fixed the slice UVs**: `SliceQuadBatch` drew the tight opaque box of a

@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'footprint_atlas.dart';
 import 'gpu_backdrop_batch.dart';
 import 'slice_quad_builder.dart';
 
@@ -17,6 +18,7 @@ class GpuSceneStats {
     this.slicesTotal = 0,
     this.outlined = 0,
     this.inkQuads = 0,
+    this.shadowed = 0,
     this.groundCells = 0,
     this.groundLines = 0,
     this.sky = false,
@@ -46,6 +48,9 @@ class GpuSceneStats {
   /// Outline quads written (four per drawn cross-section of an outlined prop).
   final int inkQuads;
 
+  /// Props that got a ground-shadow quad.
+  final int shadowed;
+
   /// Ground cells the backdrop pass wrote.
   final int groundCells;
 
@@ -70,6 +75,7 @@ class GpuSceneStats {
         slicesTotal: slicesTotal,
         outlined: outlined,
         inkQuads: inkQuads,
+        shadowed: shadowed,
         groundCells: backdrop.cells,
         groundLines: backdrop.lines,
         sky: backdrop.sky,
@@ -79,6 +85,7 @@ class GpuSceneStats {
   String toString() => 'drawn $drawn, culled $culled, '
       'behind $behindCamera, too small $tooSmall, '
       'slices $slicesDrawn/$slicesTotal, ink $outlined props/$inkQuads quads, '
+      'shadow $shadowed props, '
       'ground $groundCells cells + $groundLines lines'
       '${sky ? ', sky' : ''}';
 }
@@ -101,13 +108,21 @@ class GpuSceneStats {
 /// as four shifted copies of every slice into the `ink` batch (see
 /// [SliceQuadBatch.addInk]).
 ///
-/// What it does not do yet: shadow, cutout, roll, cut (dither) and motion
-/// (sway). Those props are still drawn, just without those passes.
+/// The ground shadow is the stack's footprint mask — the union of every
+/// slice's alpha — drawn as one flat, masked quad under the prop (see
+/// [SliceQuadBatch.addFootprint]); it needs a [SpriteStackFootprintAtlas] with
+/// the scene's stacks in it.
+///
+/// What it does not do yet: cutout, roll, cut (dither) and motion (sway). Those
+/// props are still drawn, just without those passes.
 class GpuSceneBatch {
-  GpuSceneBatch(this.atlas);
+  GpuSceneBatch(this.atlas, {this.footprints});
 
   /// The atlas every stack in the scene must be packed in.
   final SpriteStackAtlas atlas;
+
+  /// Masks for the ground shadows. With none, no shadow is emitted.
+  final SpriteStackFootprintAtlas? footprints;
 
   /// Share of a prop's depth band reserved for its outline, under the body:
   /// the ink quads sit in the middle of this slot, the body slices above it.
@@ -116,6 +131,10 @@ class GpuSceneBatch {
   /// leaves ink of a nearer prop above the body of a farther one, which is the
   /// painter order the CPU scene gives the ring.
   static const double inkBandFraction = 0.1;
+
+  /// Share of a prop's depth band reserved for its ground shadow, under the
+  /// outline slot: the shadow quad sits in the middle of this slot.
+  static const double shadowBandFraction = 0.04;
 
   /// Projects [scene] for a viewport of [size] and appends one quad set per
   /// visible prop to [batch].
@@ -133,6 +152,7 @@ class GpuSceneBatch {
     Size size,
     SliceQuadBatch batch, {
     SliceQuadBatch? ink,
+    SliceQuadBatch? shadows,
   }) {
     final drawables = <_SceneDraw>[];
     var behindCamera = 0;
@@ -177,6 +197,9 @@ class GpuSceneBatch {
     final stride = count == 0 ? 0.0 : 0.96 / count;
     var outlined = 0;
     var inkQuads = 0;
+    var shadowed = 0;
+    final shadowFloor = scene.shadowMinimumPixels;
+    final footprintAtlas = footprints;
 
     for (var i = 0; i < count; i++) {
       final draw = drawables[i];
@@ -185,6 +208,31 @@ class GpuSceneBatch {
       final bandLow = kGpuPropDepthLow + i * stride;
       final bodyLow = bandLow + stride * inkBandFraction;
       final bodyHigh = bandLow + stride;
+
+      if (shadows != null &&
+          footprintAtlas != null &&
+          _wantsShadow(
+            scene,
+            object,
+            projection,
+            shadowFloor,
+            footprintAtlas,
+          )) {
+        shadows.addFootprint(
+          object.stack,
+          position: projection.position,
+          uvRect: footprintAtlas.uvRectFor(object.stack, frame: object.frame),
+          color: object.shadowColor,
+          depth: bandLow + stride * shadowBandFraction * 0.5,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          frame: object.frame,
+          pixelSnap: object.pixelSnap,
+          anchor: SpriteStackAnchor.footprintCentre,
+        );
+        shadowed++;
+      }
 
       if (ink != null && _wantsOutline(scene, object, projection)) {
         ink.addInk(
@@ -231,7 +279,25 @@ class GpuSceneBatch {
       slicesTotal: slicesTotal,
       outlined: outlined,
       inkQuads: inkQuads,
+      shadowed: shadowed,
     );
+  }
+
+  /// Whether [object] draws its ground shadow, mirroring the core scene's
+  /// check: the scene and prop flags, a footprint in the mask atlas, and the
+  /// `shadowMinimumPixels` size floor.
+  bool _wantsShadow(
+    SpriteStackScene scene,
+    SpriteStackSceneObject object,
+    SpriteStackSceneProjection projection,
+    double floor,
+    SpriteStackFootprintAtlas footprints,
+  ) {
+    if (!scene.drawShadows || !object.shadow) return false;
+    if (!footprints.contains(object.stack)) return false;
+    if (floor <= 0) return true;
+    return !(projection.bounds.width < floor &&
+        projection.bounds.height < floor);
   }
 
   /// Whether [object] draws its outline at this size, mirroring the core

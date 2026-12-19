@@ -129,6 +129,56 @@ void main() {
       expect(vertices[br + 7], closeTo((rect.top + 6) / atlas.height, 1e-6));
     });
 
+    test('addFootprint draws the mask offset by (+2, +3) art px', () async {
+      final stack = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      final batch = SliceQuadBatch(atlas)
+        ..addFootprint(
+          stack,
+          position: const ui.Offset(100, 200),
+          uvRect: const ui.Rect.fromLTRB(0.25, 0.5, 0.5, 0.75),
+          color: const ui.Color(0x55000000),
+          depth: 0.03,
+        );
+
+      expect(batch.footprintQuadCount, 1);
+      expect(batch.sliceCount, 0);
+      expect(batch.inkQuadCount, 0);
+      expect(batch.isEmpty, isFalse);
+      expect(batch.vertexCount, 6);
+
+      // Default pitch squashes by 0.75: the anchor is
+      // round(200 - 4 * 0.75 / 2) = 199, the mask centre (100 + 2, 199 + 3) =
+      // (102, 202), and the quad spans 4 x 3 screen pixels around it.
+      final vertices = batch.vertices;
+      _expectVertex(vertices, 0, 100, 200.5);
+      _expectVertex(vertices, 1, 104, 200.5);
+      _expectVertex(vertices, 2, 104, 203.5);
+      _expectVertex(vertices, 5, 100, 203.5);
+
+      // The shadow colour rides in the vertex, the mask rect in the UVs.
+      for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
+        final at = vertex * kSpriteStackVertexFloats;
+        expect(vertices[at], closeTo(0, 1e-6));
+        expect(vertices[at + 3], closeTo(0x55 / 255, 1e-3));
+        expect(vertices[at + 8], closeTo(0.03, 1e-6));
+      }
+      expect(vertices[6], closeTo(0.25, 1e-6));
+      expect(vertices[7], closeTo(0.5, 1e-6));
+      final br = 2 * kSpriteStackVertexFloats;
+      expect(vertices[br + 6], closeTo(0.5, 1e-6));
+      expect(vertices[br + 7], closeTo(0.75, 1e-6));
+
+      batch.clear();
+      expect(batch.footprintQuadCount, 0);
+      expect(batch.isEmpty, isTrue);
+    });
+
     test('a band thinner than one art pixel grows to a whole row', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);

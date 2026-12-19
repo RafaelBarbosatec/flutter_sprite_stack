@@ -104,6 +104,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
 
   bool _spinning = true;
   bool _outlines = true;
+  bool _shadows = true;
 
   /// Scale (sprites) and zoom (scene/stress) captured when a pinch starts.
   double _pinchScale = 1;
@@ -155,7 +156,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         house,
         tree,
       ]);
-      final renderer = SpriteStackGpuRenderer(atlas: atlas);
+      final footprints = SpriteStackFootprintAtlas.pack(<SpriteStack>[
+        robot,
+        house,
+        tree,
+      ]);
+      final renderer = SpriteStackGpuRenderer(
+        atlas: atlas,
+        footprints: footprints,
+      );
       await renderer.initialize();
       if (!mounted) {
         renderer.dispose();
@@ -338,6 +347,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           ..pitch = _scenePitch;
         scene.zoom = _sceneZoom;
         scene.drawOutlines = _outlines;
+        scene.drawShadows = _shadows;
         image = _renderScene(renderer, scene);
       case _DemoMode.stress:
         final scene = _stress!;
@@ -346,6 +356,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           ..pitch = _stressPitch;
         scene.zoom = _stressZoom;
         scene.drawOutlines = _outlines;
+        scene.drawShadows = _shadows;
         scene.sliceLod = _sliceLod;
         scene.minimumProjectedPixels = _culling ? 0.5 : 0;
         image = _renderScene(renderer, scene);
@@ -613,6 +624,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             _outlines,
             (value) => _update(() => _outlines = value),
           ),
+          _switchRow(
+            'shadow',
+            _shadows,
+            (value) => _update(() => _shadows = value),
+          ),
         ];
       case _DemoMode.stress:
         return <Widget>[
@@ -638,6 +654,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   label: const Text('outline'),
                   selected: _outlines,
                   onSelected: (value) => _update(() => _outlines = value),
+                ),
+                FilterChip(
+                  label: const Text('shadow'),
+                  selected: _shadows,
+                  onSelected: (value) => _update(() => _shadows = value),
                 ),
                 FilterChip(
                   label: const Text('slice LOD'),
