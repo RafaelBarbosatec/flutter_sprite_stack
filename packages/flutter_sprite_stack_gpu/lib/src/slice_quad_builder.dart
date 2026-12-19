@@ -128,6 +128,11 @@ class SliceQuadBatch {
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
     double depthLow = 0,
     double depthHigh = 1,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    double roll = 0,
+    double rollPivot = 0,
   }) {
     _emitSlices(
       stack,
@@ -146,6 +151,11 @@ class SliceQuadBatch {
       shifts: const <Offset>[Offset.zero],
       fixedDepth: false,
       ink: false,
+      motion: motion,
+      time: time,
+      cut: cut,
+      roll: roll,
+      rollPivot: rollPivot,
     );
   }
 
@@ -175,6 +185,11 @@ class SliceQuadBatch {
     int sliceStep = 1,
     bool pixelSnap = true,
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    double roll = 0,
+    double rollPivot = 0,
   }) {
     if (shift <= 0) return;
     _emitSlices(
@@ -199,6 +214,11 @@ class SliceQuadBatch {
       ],
       fixedDepth: true,
       ink: true,
+      motion: motion,
+      time: time,
+      cut: cut,
+      roll: roll,
+      rollPivot: rollPivot,
     );
   }
 
@@ -226,9 +246,12 @@ class SliceQuadBatch {
     double yaw = 0,
     double pitch = SpriteStack.defaultPitch,
     double scale = 1,
+    double spacing = 1,
     int frame = 0,
     bool pixelSnap = true,
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+    double roll = 0,
+    double rollPivot = 0,
   }) {
     final squash = SpriteStack.squashFor(pitch);
     final ca = math.cos(yaw);
@@ -256,6 +279,16 @@ class SliceQuadBatch {
     // screen pixels.
     final cx = anchorX + kGpuShadowOffsetX * scale;
     final cy = anchorY + kGpuShadowOffsetY * scale;
+    final rollTransform = _rollTransform(
+      roll: roll,
+      rollPivot: rollPivot,
+      pivotX: drawPosition.dx,
+      pivotY: drawPosition.dy,
+      stack: stack,
+      pitch: pitch,
+      spacing: spacing,
+      scale: scale,
+    );
 
     _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
     final u0 = -halfWidth;
@@ -263,17 +296,17 @@ class SliceQuadBatch {
     final v0 = -halfHeight;
     final v1 = halfHeight;
     _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero);
+        depth, color, Offset.zero, 1, rollTransform);
     _push(u1, v0, uvRect.right, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero);
+        depth, color, Offset.zero, 1, rollTransform);
     _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero);
+        depth, color, Offset.zero, 1, rollTransform);
     _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero);
+        depth, color, Offset.zero, 1, rollTransform);
     _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero);
+        depth, color, Offset.zero, 1, rollTransform);
     _push(u0, v1, uvRect.left, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero);
+        depth, color, Offset.zero, 1, rollTransform);
     _footprintQuadCount++;
   }
 
@@ -294,6 +327,11 @@ class SliceQuadBatch {
     required List<Offset> shifts,
     required bool fixedDepth,
     required bool ink,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    double roll = 0,
+    double rollPivot = 0,
   }) {
     final squash = SpriteStack.squashFor(pitch);
     final frameIndex =
@@ -325,9 +363,24 @@ class SliceQuadBatch {
     final atlasWidth = atlas.width.toDouble();
     final atlasHeight = atlas.height.toDouble();
     final depthSpan = depthHigh - depthLow;
+    final rollTransform = _rollTransform(
+      roll: roll,
+      rollPivot: rollPivot,
+      pivotX: drawPosition.dx,
+      pivotY: drawPosition.dy,
+      stack: stack,
+      pitch: pitch,
+      spacing: spacing,
+      scale: scale,
+    );
 
     for (var z = 0; z < sliceCount; z++) {
       if (step > 1 && z % step != 0 && z != sliceCount - 1) continue;
+      final visibility = cut?.visibilityAt(z) ?? 1.0;
+      if (visibility <= 0) continue;
+      // The outline ring is computed from whole slices: a slice dissolved by
+      // the cut's dither has no ring of its own to ink.
+      if (ink && visibility < 1) continue;
       final bounds = stack.sliceBoundsFor(z, frame: frameIndex);
       if (bounds == null) continue;
       final source = atlas.sliceRect(stack, slice: z, frame: frameIndex);
@@ -363,6 +416,17 @@ class SliceQuadBatch {
         vy1 = v1 + grow;
       }
 
+      // `StackMotion` slides the whole cross-section: the CPU rasteriser
+      // rounds the per-slice offset to whole art pixels before drawing it, so
+      // round first and scale the whole pixels afterwards.
+      final motionOffset = motion?.offsetAt(z, sliceCount, time);
+      final slide = motionOffset == null
+          ? Offset.zero
+          : Offset(
+              motionOffset.dx.roundToDouble() * scale,
+              motionOffset.dy.roundToDouble() * scale,
+            );
+
       _ensure(
         _length +
             shifts.length *
@@ -373,18 +437,19 @@ class SliceQuadBatch {
       for (final shift in shifts) {
         // Two triangles: TL, TR, BR and TL, BR, BL, each corner shifted by the
         // same offset so the copy is a pure translation of the quad.
+        final offset = shift + slide;
         _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, shift);
+            depth, color, offset, visibility, rollTransform);
         _push(u1, vy0, su1, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, shift);
+            depth, color, offset, visibility, rollTransform);
         _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, shift);
+            depth, color, offset, visibility, rollTransform);
         _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, shift);
+            depth, color, offset, visibility, rollTransform);
         _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, shift);
+            depth, color, offset, visibility, rollTransform);
         _push(u0, vy1, su0, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, shift);
+            depth, color, offset, visibility, rollTransform);
       }
       if (ink) {
         _inkQuadCount += shifts.length;
@@ -409,20 +474,53 @@ class SliceQuadBatch {
     double depth,
     Color color,
     Offset shift,
+    double visibility,
+    _Roll? roll,
   ) {
     final at = _length;
+    var x = anchorX + (u * ca - v * sa) * scale + shift.dx;
+    var y = anchorY + ((u * sa + v * ca) * squash - lift) * scale + shift.dy;
+    if (roll != null) {
+      final dx = x - roll.pivotX;
+      final dy = y - roll.pivotY;
+      x = roll.pivotX + dx * roll.cos - dy * roll.sin;
+      y = roll.pivotY + dx * roll.sin + dy * roll.cos;
+    }
     _vertices[at + _kColorOffset] = color.r;
     _vertices[at + _kColorOffset + 1] = color.g;
     _vertices[at + _kColorOffset + 2] = color.b;
-    _vertices[at + _kColorOffset + 3] = color.a;
-    _vertices[at + _kPositionOffset] =
-        anchorX + (u * ca - v * sa) * scale + shift.dx;
-    _vertices[at + _kPositionOffset + 1] =
-        anchorY + ((u * sa + v * ca) * squash - lift) * scale + shift.dy;
+    // A cut slice carries its visibility in the tint's alpha: the body shader
+    // dissolves it on a 4x4 Bayer matrix instead of fading it.
+    _vertices[at + _kColorOffset + 3] = color.a * visibility;
+    _vertices[at + _kPositionOffset] = x;
+    _vertices[at + _kPositionOffset + 1] = y;
     _vertices[at + _kUvOffset] = su;
     _vertices[at + _kUvOffset + 1] = sv;
     _vertices[at + _kDepthOffset] = depth;
     _length = at + kSpriteStackVertexFloats;
+  }
+
+  /// The screen-space tilt of `roll` about the pivot `rollPivot` of the way up
+  /// the body, or `null` when there is none: a 2D effect like the pitch squash,
+  /// so the slices, the ink and the shadow all turn together.
+  static _Roll? _rollTransform({
+    required double roll,
+    required double rollPivot,
+    required double pivotX,
+    required double pivotY,
+    required SpriteStack stack,
+    required double pitch,
+    required double spacing,
+    required double scale,
+  }) {
+    if (roll == 0) return null;
+    return _Roll(
+      math.cos(roll),
+      math.sin(roll),
+      pivotX,
+      pivotY -
+          stack.heightFor(pitch: pitch, spacing: spacing) * scale * rollPivot,
+    );
   }
 
   void _ensure(int floats) {
@@ -434,4 +532,14 @@ class SliceQuadBatch {
     final next = Float32List(capacity)..setRange(0, _length, _vertices);
     _vertices = next;
   }
+}
+
+/// Rotation of the finished sprite about a screen-space pivot (`roll`).
+class _Roll {
+  const _Roll(this.cos, this.sin, this.pivotX, this.pivotY);
+
+  final double cos;
+  final double sin;
+  final double pivotX;
+  final double pivotY;
 }

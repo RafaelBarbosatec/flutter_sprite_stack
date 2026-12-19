@@ -617,6 +617,77 @@ void main() {
               .shadowed,
           0);
     });
+
+    test('motion, cut and roll reach the quads and the counters', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        motion: const StackMotion(lean: ui.Offset(2, 1)),
+        cut: const SliceCut(top: 1.5),
+        roll: 0.3,
+        rollPivot: 0.5,
+        time: 0.7,
+      );
+      final scene = _scene([object]);
+      const size = ui.Size(200, 200);
+
+      final batch = SliceQuadBatch(atlas);
+      final ink = SliceQuadBatch(atlas);
+      final stats = GpuSceneBatch(atlas).addScene(
+        scene,
+        size,
+        batch,
+        ink: ink,
+      );
+
+      // Both slices still draw (one whole, one dissolved); only the whole one
+      // is inked.
+      expect(stats.slicesDrawn, 2);
+      expect(stats.inkQuads, 4);
+
+      final projection = scene.projectObject(object, size)!;
+      const stride = 0.96;
+      final reference = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: projection.position,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          spacing: object.spacing,
+          frame: object.frame,
+          anchor: SpriteStackAnchor.footprintCentre,
+          depthLow: kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction,
+          depthHigh: kGpuPropDepthLow + stride,
+          motion: object.motion,
+          time: object.time,
+          cut: object.cut,
+          roll: object.roll,
+          rollPivot: object.rollPivot,
+        );
+      expect(batch.vertices.length, reference.vertices.length);
+      for (var i = 0; i < batch.vertices.length; i++) {
+        expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
+            reason: 'vertex float $i');
+      }
+
+      // The counter follows the cut: with the roof down to one slice, the
+      // second one is neither drawn nor counted.
+      object.cut = const SliceCut(top: 1);
+      final cutStats = GpuSceneBatch(atlas).addScene(
+        scene,
+        size,
+        SliceQuadBatch(atlas),
+        ink: SliceQuadBatch(atlas),
+      );
+      expect(cutStats.slicesDrawn, 1);
+      expect(cutStats.inkQuads, 4);
+    });
   });
 }
 

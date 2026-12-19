@@ -182,7 +182,7 @@ class GpuSceneBatch {
       final step = object.sliceStep ?? autoSliceStep(scene, object, projection);
       final count = object.stack.sliceCount;
       slicesTotal += count;
-      slicesDrawn += drawnSliceCount(count, step);
+      slicesDrawn += drawnSliceCount(count, step, cut: object.cut);
       drawables.add(_SceneDraw(index, object, projection, step));
     }
 
@@ -227,9 +227,12 @@ class GpuSceneBatch {
           yaw: projection.yaw,
           pitch: projection.pitch,
           scale: projection.scale,
+          spacing: object.spacing,
           frame: object.frame,
           pixelSnap: object.pixelSnap,
           anchor: SpriteStackAnchor.footprintCentre,
+          roll: object.roll,
+          rollPivot: object.rollPivot,
         );
         shadowed++;
       }
@@ -249,9 +252,16 @@ class GpuSceneBatch {
           sliceStep: draw.step,
           pixelSnap: object.pixelSnap,
           anchor: SpriteStackAnchor.footprintCentre,
+          motion: object.motion,
+          time: object.time,
+          cut: object.cut,
+          roll: object.roll,
+          rollPivot: object.rollPivot,
         );
         outlined++;
-        inkQuads += drawnSliceCount(object.stack.sliceCount, draw.step) * 4;
+        inkQuads += inkedSliceCount(object.stack.sliceCount, draw.step,
+                cut: object.cut) *
+            4;
       }
 
       batch.addStack(
@@ -267,6 +277,11 @@ class GpuSceneBatch {
         anchor: SpriteStackAnchor.footprintCentre,
         depthLow: bodyLow,
         depthHigh: bodyHigh,
+        motion: object.motion,
+        time: object.time,
+        cut: object.cut,
+        roll: object.roll,
+        rollPivot: object.rollPivot,
       );
     }
 
@@ -330,11 +345,33 @@ class GpuSceneBatch {
 
   /// How many slices `sliceStep: step` draws out of [sliceCount]: every
   /// `step`th one, plus the top slice when the stride does not land on it.
-  static int drawnSliceCount(int sliceCount, int step) {
-    if (step <= 1) return sliceCount;
+  /// With a [cut], the slices it hides entirely are not counted.
+  static int drawnSliceCount(int sliceCount, int step, {SliceCut? cut}) =>
+      _sliceCountFor(sliceCount, step, cut, false);
+
+  /// Slices the outline pass inks: the drawn ones the cut does not dissolve
+  /// (a partially visible slice has no ring of its own).
+  static int inkedSliceCount(int sliceCount, int step, {SliceCut? cut}) =>
+      _sliceCountFor(sliceCount, step, cut, true);
+
+  static int _sliceCountFor(
+    int sliceCount,
+    int step,
+    SliceCut? cut,
+    bool fullOnly,
+  ) {
     if (sliceCount <= 0) return 0;
-    final multiples = (sliceCount - 1) ~/ step + 1;
-    return (sliceCount - 1) % step == 0 ? multiples : multiples + 1;
+    if (cut == null && step <= 1) return sliceCount;
+    var count = 0;
+    for (var z = 0; z < sliceCount; z++) {
+      if (step > 1 && z % step != 0 && z != sliceCount - 1) continue;
+      if (cut != null) {
+        final visibility = cut.visibilityAt(z);
+        if (fullOnly ? visibility < 1 : visibility <= 0) continue;
+      }
+      count++;
+    }
+    return count;
   }
 }
 

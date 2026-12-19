@@ -129,6 +129,120 @@ void main() {
       expect(vertices[br + 7], closeTo((rect.top + 6) / atlas.height, 1e-6));
     });
 
+    test('motion slides each slice by its rounded art-pixel offset', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00, 0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      final still = SliceQuadBatch(atlas)
+        ..addStack(stack, position: const ui.Offset(100, 200), pitch: pi / 2);
+      // Lean of 2 art px at the tip, quadratic falloff: slice 1 (half height)
+      // moves 0.5 → 1 art px, slice 2 moves 2.
+      final moved = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          motion: const StackMotion(lean: ui.Offset(2, 0)),
+        );
+      expect(moved.vertexCount, still.vertexCount);
+      for (var vertex = 0; vertex < still.vertexCount; vertex++) {
+        final slice = vertex ~/ kSpriteStackVerticesPerSlice;
+        final expected = slice == 0 ? 0.0 : (slice == 1 ? 1.0 : 2.0);
+        expect(
+          moved.vertices[vertex * kSpriteStackVertexFloats + 4],
+          closeTo(
+              still.vertices[vertex * kSpriteStackVertexFloats + 4] + expected,
+              1e-5),
+          reason: 'x of vertex $vertex',
+        );
+        expect(
+          moved.vertices[vertex * kSpriteStackVertexFloats + 5],
+          closeTo(still.vertices[vertex * kSpriteStackVertexFloats + 5], 1e-5),
+          reason: 'y of vertex $vertex',
+        );
+      }
+    });
+
+    test('a cut hides whole slices and puts visibility in the alpha', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00, 0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      // `top: 2.5` keeps slices 0 and 1 whole and half of slice 2.
+      final batch = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: ui.Offset.zero,
+          pitch: pi / 2,
+          cut: const SliceCut(top: 2.5),
+        );
+      expect(batch.sliceCount, 3);
+      final vertices = batch.vertices;
+      final stride = kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats;
+      expect(vertices[3], closeTo(1, 1e-6));
+      expect(vertices[stride + 3], closeTo(1, 1e-6));
+      expect(vertices[stride * 2 + 3], closeTo(0.5, 1e-6));
+
+      // `top: 2` hides slice 2 outright.
+      final hidden = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: ui.Offset.zero,
+          pitch: pi / 2,
+          cut: const SliceCut(top: 2),
+        );
+      expect(hidden.sliceCount, 2);
+
+      // The dissolved slice gets no ink ring of its own.
+      final ink = SliceQuadBatch(atlas)
+        ..addInk(
+          stack,
+          position: ui.Offset.zero,
+          color: const ui.Color(0xFF000000),
+          depth: 0.05,
+          pitch: pi / 2,
+          cut: const SliceCut(top: 2.5),
+        );
+      expect(ink.inkQuadCount, 8);
+    });
+
+    test('roll turns the finished sprite about the pivot', () async {
+      final stack = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      // A quarter turn about the ground point: TL (98, 196) → (104, 198).
+      final grounded = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          roll: pi / 2,
+        );
+      _expectVertex(grounded.vertices, 0, 104, 198);
+
+      // Halfway up the body (pivot 198): TL (98, 196) → (102, 196).
+      final centred = SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          roll: pi / 2,
+          rollPivot: 0.5,
+        );
+      _expectVertex(centred.vertices, 0, 102, 196);
+    });
+
     test('addFootprint draws the mask offset by (+2, +3) art px', () async {
       final stack = await _stack([0xFFFF0000]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
