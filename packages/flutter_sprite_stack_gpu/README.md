@@ -13,7 +13,7 @@ many-props path.
 
 > **Status: 0.1 — first light.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
-> is unit tested headless; the GPU half compiles and follows the Flutter 3.41
+> is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
 > a device and tell us what the frame time looks like.
 
@@ -37,6 +37,8 @@ import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 
 final atlas = await SpriteStackAtlas.pack([car, tree, house]);
 final renderer = SpriteStackGpuRenderer(atlas: atlas);
+// Loads the shader bundle and uploads the atlas; call once.
+await renderer.initialize();
 
 final image = renderer.render(
   width: 800,
@@ -56,6 +58,10 @@ final image = renderer.render(
 canvas.drawImage(image, ui.Offset.zero, ui.Paint());
 ```
 
+`initialize()` is asynchronous because `ShaderLibrary.fromAsset` is; after it
+resolves, `render()` is synchronous so it can be called straight from a ticker
+or painter. The returned image is owned by the caller — dispose it when done.
+
 The geometry half can be reused without the GPU:
 
 ```dart
@@ -66,11 +72,23 @@ final batch = SliceQuadBatch(atlas)
 
 ## Requirements
 
-- Flutter **3.41+** (stable ships `flutter_gpu` as an SDK package) with Impeller
+- Flutter **3.47+** (`flutter_gpu` as an SDK package, current async API) with Impeller
   enabled — Android, iOS, macOS, Windows or Linux; **not web**.
 - Shaders are compiled by a native-assets build hook
   (`hook/build.dart` + `flutter_gpu_shaders`), producing
   `build/shaderbundles/sprite_stack.shaderbundle`, listed under `flutter.assets`.
+
+## Example
+
+`example/` renders three rotating robots on a 256×256 target with sliders for
+pitch, scale, spacing and slice step. The platform runners are not checked in;
+generate the ones you need once and run on a device:
+
+```sh
+cd example
+flutter create --platforms=macos,ios,android .
+flutter run -d macos   # or an iOS/Android device
+```
 
 ## Not in 0.1 yet
 

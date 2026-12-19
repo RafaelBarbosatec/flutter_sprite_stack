@@ -9,6 +9,7 @@ import 'slice_quad_builder.dart';
 
 const String _kShaderBundleAsset =
     'build/shaderbundles/sprite_stack.shaderbundle';
+const String _kPackageName = 'flutter_sprite_stack_gpu';
 const String _kVertexShaderName = 'SliceVertex';
 const String _kFragmentShaderName = 'SliceFragment';
 const String _kFrameInfoUniform = 'FrameInfo';
@@ -74,6 +75,10 @@ class GpuSpriteStackDraw {
 /// The shader bundle is loaded from the asset the build hook produces
 /// (`build/shaderbundles/sprite_stack.shaderbundle`), so the package needs
 /// Flutter GPU enabled (Impeller) and a device/desktop target — not web.
+///
+/// `await initialize()` once before the first [render] (loading the bundle is
+/// asynchronous); after that [render] is synchronous so it can be called from
+/// a frame callback.
 class SpriteStackGpuRenderer {
   SpriteStackGpuRenderer({required this.atlas});
 
@@ -85,10 +90,75 @@ class SpriteStackGpuRenderer {
   gpu.Shader? _fragmentShader;
   gpu.RenderPipeline? _pipeline;
   gpu.Texture? _atlasTexture;
+  Future<void>? _initializing;
 
-  /// The shader library loaded on the first [render] call. Kept alive because
-  /// the library owns the wrapped shaders.
+  /// The shader library loaded by [initialize]. Kept alive because the library
+  /// owns the wrapped shaders.
   gpu.ShaderLibrary? get shaderLibrary => _library;
+
+  /// Whether [initialize] has finished and [render] can be called.
+  bool get isInitialized => _pipeline != null;
+
+  /// Loads the shader bundle and uploads the atlas texture.
+  ///
+  /// `ShaderLibrary.fromAsset` is asynchronous in current `flutter_gpu`, so
+  /// this must be awaited once before the first [render] call (after which
+  /// [render] stays synchronous, so it can run inside a frame callback).
+  /// Calling it again returns the same future.
+  Future<void> initialize() => _initializing ??= _initialize();
+
+  Future<void> _initialize() async {
+    final library = await _loadShaderLibrary();
+    final vertex = library[_kVertexShaderName];
+    final fragment = library[_kFragmentShaderName];
+    if (vertex == null || fragment == null) {
+      throw StateError(
+        'Shader bundle $_kShaderBundleAsset is missing '
+        '$_kVertexShaderName or $_kFragmentShaderName.',
+      );
+    }
+    _library = library;
+    _vertexShader = vertex;
+    _fragmentShader = fragment;
+    _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
+
+    final texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.hostVisible,
+      atlas.width,
+      atlas.height,
+      format: gpu.PixelFormat.r8g8b8a8UNormInt,
+      enableRenderTargetUsage: false,
+      enableShaderReadUsage: true,
+    );
+    texture.overwrite(ByteData.sublistView(atlas.rgbaPixels));
+    _atlasTexture = texture;
+  }
+
+  /// Loads the shader bundle asset.
+  ///
+  /// A package asset is addressed with its `packages/<name>/` prefix when the
+  /// app bundles it, while `flutter test` inside the package resolves the
+  /// plain key, so both are tried.
+  Future<gpu.ShaderLibrary> _loadShaderLibrary() async {
+    Object? lastError;
+    for (final key in <String>[
+      'packages/$_kPackageName/$_kShaderBundleAsset',
+      _kShaderBundleAsset,
+    ]) {
+      try {
+        final library = await gpu.ShaderLibrary.fromAsset(key);
+        if (library != null) return library;
+        lastError = null;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw StateError(
+      'SpriteStackGpuRenderer could not load $_kShaderBundleAsset'
+      '${lastError == null ? '' : ': $lastError'}. '
+      'Did the build hook produce the shader bundle?',
+    );
+  }
 
   /// Renders [draws] into a [width] x [height] texture and returns it.
   ///
@@ -103,7 +173,11 @@ class SpriteStackGpuRenderer {
     required List<GpuSpriteStackDraw> draws,
     ui.Color clearColor = const ui.Color(0x00000000),
   }) {
-    _ensureResources();
+    if (_pipeline == null) {
+      throw StateError(
+        'SpriteStackGpuRenderer.initialize() must be awaited before render().',
+      );
+    }
     final context = gpu.gpuContext;
 
     final target = context.createTexture(
@@ -112,7 +186,6 @@ class SpriteStackGpuRenderer {
       height,
       enableRenderTargetUsage: true,
       enableShaderReadUsage: true,
-      coordinateSystem: gpu.TextureCoordinateSystem.renderToTexture,
     );
     final depthTexture = context.createTexture(
       gpu.StorageMode.deviceTransient,
@@ -120,7 +193,6 @@ class SpriteStackGpuRenderer {
       height,
       format: context.defaultDepthStencilFormat,
       enableRenderTargetUsage: true,
-      coordinateSystem: gpu.TextureCoordinateSystem.renderToTexture,
     );
 
     final commands = context.createCommandBuffer();
@@ -172,7 +244,7 @@ class SpriteStackGpuRenderer {
       final vertexView = host.emplace(
         stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
       );
-      pass.bindVertexBuffer(vertexView, batch.vertexCount);
+      pass.bindVertexBuffer(vertexView);
 
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
@@ -188,7 +260,7 @@ class SpriteStackGpuRenderer {
         _fragmentShader!.getUniformSlot(_kTextureUniform),
         _atlasTexture!,
       );
-      pass.draw();
+      pass.draw(batch.vertexCount);
     }
 
     commands.submit();
@@ -219,47 +291,12 @@ class SpriteStackGpuRenderer {
     }
   }
 
-  void _ensureResources() {
-    if (_pipeline != null) return;
-
-    final library = gpu.ShaderLibrary.fromAsset(_kShaderBundleAsset);
-    if (library == null) {
-      throw StateError(
-        'SpriteStackGpuRenderer could not load $_kShaderBundleAsset. '
-        'Did the build hook produce the shader bundle?',
-      );
-    }
-    final vertex = library[_kVertexShaderName];
-    final fragment = library[_kFragmentShaderName];
-    if (vertex == null || fragment == null) {
-      throw StateError(
-        'Shader bundle $_kShaderBundleAsset is missing '
-        '$_kVertexShaderName or $_kFragmentShaderName.',
-      );
-    }
-    _library = library;
-    _vertexShader = vertex;
-    _fragmentShader = fragment;
-    _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
-
-    final texture = gpu.gpuContext.createTexture(
-      gpu.StorageMode.hostVisible,
-      atlas.width,
-      atlas.height,
-      format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      enableRenderTargetUsage: false,
-      enableShaderReadUsage: true,
-      coordinateSystem: gpu.TextureCoordinateSystem.uploadFromHost,
-    );
-    texture.overwrite(ByteData.sublistView(atlas.rgbaPixels));
-    _atlasTexture = texture;
-  }
-
-  /// Drops the GPU resources. `flutter_gpu` in Flutter 3.41 has no explicit
-  /// dispose: the dropped textures and pipeline are released when collected.
+  /// Drops the GPU resources. `flutter_gpu` has no explicit dispose: the
+  /// dropped textures and pipeline are released when collected.
   void dispose() {
     _atlasTexture = null;
     _pipeline = null;
+    _initializing = null;
     _vertexShader = null;
     _fragmentShader = null;
     _library = null;

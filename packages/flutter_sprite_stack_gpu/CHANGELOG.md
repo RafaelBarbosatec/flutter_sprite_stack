@@ -6,3 +6,8 @@
   tested geometry half that mirrors the core rasterizer's tile grid.
 - `GpuSpriteStackDraw` mirrors the pose arguments of `SpriteStack.render`.
 - Shader bundle built by a native-assets hook (`hook/build.dart`).
+- `SpriteStackGpuRenderer.initialize()`: loads the shader bundle (async in the
+  Flutter 3.47+ `flutter_gpu` API) and uploads the atlas; `render()` stays
+  synchronous.
+- `example/`: three rotating robots on a 256×256 target, with pitch / scale /
+  spacing / slice-step sliders.
