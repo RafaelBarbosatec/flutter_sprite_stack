@@ -271,9 +271,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     for (var i = 0; i < count; i++) {
       final col = i % side;
       final row = i ~/ side;
+      final stack = stacks[(col * 7 + row * 13) % stacks.length];
       objects.add(
         SpriteStackSceneObject(
-          stack: stacks[(col * 7 + row * 13) % stacks.length],
+          stack: stack,
           position: SpriteStackPoint(
             (col - half) * _kStressSpacing,
             (row - half) * _kStressSpacing,
