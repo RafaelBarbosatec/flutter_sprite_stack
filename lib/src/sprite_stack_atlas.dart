@@ -40,11 +40,10 @@ class SpriteStackAtlas {
     required this.width,
     required this.height,
     required this.padding,
-    required ui.Image image,
+    required this.image,
     required Uint8List pixels,
     required Map<SpriteStack, List<ui.Rect>> rects,
-  })  : _image = image,
-        _pixels = pixels,
+  })  : _pixels = pixels,
         _rects = rects;
 
   /// Width of the atlas image, in pixels.
@@ -56,12 +55,11 @@ class SpriteStackAtlas {
   /// Transparent gap kept between packed slices and around the border.
   final int padding;
 
-  ui.Image _image;
+  /// The packed texture.
+  final ui.Image image;
+
   final Uint8List _pixels;
   final Map<SpriteStack, List<ui.Rect>> _rects;
-
-  /// The packed texture.
-  ui.Image get image => _image;
 
   /// The atlas RGBA buffer (`width * height * 4` bytes), row-major, the same
   /// bytes [image] was decoded from. Treat it as read-only.
@@ -94,7 +92,7 @@ class SpriteStackAtlas {
 
   /// Releases the atlas texture. The rects and pixel buffer stay readable.
   void dispose() {
-    _image.dispose();
+    image.dispose();
   }
 
   @override
