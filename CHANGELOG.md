@@ -2,6 +2,16 @@
 
 ### Added
 
+- **`SpriteStackAtlas.pack(stacks)`: many stacks in one texture.** Every
+  cross-section of every frame of every stack is laid out in a single
+  `ui.Image` (`sliceRect(stack, slice:, frame:)` returns the source rectangle,
+  `rgbaPixels` the buffer for a GPU upload); slices are packed individually, so
+  a strip wider than `maxWidth` still fits — the 70-slice grandstand (8400 px)
+  becomes 70 rectangles. Transparent `padding` separates the slices, a stack
+  listed twice is packed once, and `maxWidth` / `maxHeight` (4096 both) raise a
+  `StateError` when the set does not fit. Data only: no engine, web-safe, useful
+  to any batched renderer (`drawAtlas`, a GPU atlas). Stacks built with
+  `fromImage` have no readable pixels and throw a `StateError`.
 - **Read-only pixel access on `SpriteStack`: `rgbaPixels`, `sliceBoundsFor` and
   `footprintMaskFor`.** `rgbaPixels` is the raw RGBA atlas the software
   rasterizer already keeps (`null` for a `fromImage` stack), `sliceBoundsFor`

@@ -27,6 +27,7 @@ description: SpriteStack, SpriteStackPainter, SpriteStackAnimation and SpriteSta
 | `BakedSpriteStackImage` | A baked texture; `draw(canvas, ground)` + `dispose()` |
 | `SpriteStackTurntable(stack, buckets:, ...)` | Lazily baked `Picture` frames per yaw bucket |
 | `SpriteStackImageTurntable(stack, buckets:, ...)` | Lazily baked textures per yaw bucket |
+| `SpriteStackAtlas.pack(stacks, maxWidth:, maxHeight:, padding:)` | Packs every slice of every frame into one texture; one rect per slice |
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation(stack, frameDuration:, loop:, pingPong:, ...)` | Plays the atlas frames |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads an atlas and plays it |
@@ -283,3 +284,35 @@ slice count. Use `bake` / `SpriteStackTurntable` for a few props and
 | `SpriteStackImageTurntable.draw(canvas, ground, yaw)` | Draws the texture, or a live render until that bucket is ready |
 | `SpriteStackCache.load(path, sliceCount:)` | Loads once, reuses afterwards |
 | `SpriteStackCache.evict(path)` / `clear()` | Drops and disposes cached stacks |
+
+## Atlases
+
+`SpriteStackAtlas.pack` lays every cross-section of every frame of a list of
+stacks out in one `ui.Image`, so a renderer can draw a whole set from one
+texture. Slices are packed individually — a strip wider than the atlas limit
+(70 slices, 8400 px) is 70 rectangles like any other — with `padding`
+transparent pixels between them.
+
+```dart
+final atlas = await SpriteStackAtlas.pack([car, tree, house], maxWidth: 4096);
+final rect = atlas.sliceRect(car, slice: 7, frame: 0);
+canvas.drawImageRect(
+  atlas.image,
+  rect,
+  destination,
+  Paint()
+    ..filterQuality = FilterQuality.none
+    ..isAntiAlias = false,
+);
+```
+
+| Member | Meaning |
+| --- | --- |
+| `SpriteStackAtlas.pack(stacks, maxWidth:, maxHeight:, padding:)` | Packs the set; throws `StateError` when it does not fit, `ArgumentError` for a slice wider than `maxWidth` or an empty list |
+| `SpriteStackAtlas.width` / `height` | Atlas size in pixels |
+| `SpriteStackAtlas.image` | The packed `ui.Image` |
+| `SpriteStackAtlas.rgbaPixels` | The same buffer as RGBA bytes, for a GPU upload |
+| `atlas.sliceRect(stack, slice:, frame:)` | Source rectangle of one cross-section |
+| `atlas.contains(stack)` | Whether the stack was packed |
+| `atlas.dispose()` | Releases the texture |
+
