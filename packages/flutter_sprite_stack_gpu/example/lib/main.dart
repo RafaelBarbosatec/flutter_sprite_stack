@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Side of the GPU render target, in target pixels. One target pixel is one
 /// sprite-stack art pixel, so the result is blown up with nearest filtering
@@ -27,7 +27,6 @@ class GpuExampleApp extends StatelessWidget {
       title: 'flutter_sprite_stack_gpu',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF4FC3F7),
           brightness: Brightness.dark,

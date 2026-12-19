@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: '>=0.0.1 <2.0.0'
   flutter_sprite_stack:
     path: ../../..
   flutter_sprite_stack_gpu:
