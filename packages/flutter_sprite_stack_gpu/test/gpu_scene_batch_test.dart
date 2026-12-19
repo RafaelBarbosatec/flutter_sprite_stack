@@ -523,8 +523,8 @@ void main() {
           position: projection.position,
           uvRect: footprints.uvRectFor(stack),
           color: object.shadowColor,
-          depth: kGpuPropDepthLow +
-              0.96 * GpuSceneBatch.shadowBandFraction * 0.5,
+          depth:
+              kGpuPropDepthLow + 0.96 * GpuSceneBatch.shadowBandFraction * 0.5,
           yaw: projection.yaw,
           pitch: projection.pitch,
           scale: projection.scale,
