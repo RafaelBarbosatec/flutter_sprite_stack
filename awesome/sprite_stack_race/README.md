@@ -89,11 +89,11 @@ single car used before the garage existed.
 | Car | Aceleração | Curvas | Velocidade | Slices |
 | --- | :---: | :---: | :---: | :---: |
 | F1 (vermelho/prata) | 10 | 10 | 10 | 15 |
-| Ferrari 458 (vermelho) | 9.2 | 9.1 | 9.0 | 19 |
-| Audi R8 GT (verde) | 9.0 | 8.8 | 8.8 | 19 |
-| Corvette Z06 (laranja) | 8.8 | 8.3 | 8.9 | 19 |
-| Mustang Boss 302 (amarelo) | 8.3 | 7.4 | 8.0 | 19 |
-| BMW 1M (azul) | 7.7 | 9.2 | 7.4 | 19 |
+| Ferrari 458 (vermelho) | 9 | 9 | 9 | 19 |
+| Audi R8 GT (verde) | 9 | 9 | 8 | 19 |
+| Corvette Z06 (laranja) | 9 | 8 | 9 | 19 |
+| Mustang Boss 302 (amarelo) | 8 | 7 | 7 | 19 |
+| BMW 1M (azul) | 7 | 8 | 6 | 19 |
 
 Adding a car is one const in `CarSpec.roster` plus a horizontal slice strip
 (one cell per slice) declared in `pubspec.yaml`. The five road cars are 19-slice

@@ -37,34 +37,32 @@ void main() {
   test('the ratings make every car a real choice', () {
     final road = CarSpec.roster.skip(1);
 
-    // The F1 is still the reference: a 10 everywhere.
+    // The F1 is still the reference: a 10 everywhere, and no road car matches
+    // it in anything.
     for (final car in road) {
       expect(car.acceleration, lessThan(CarSpec.f1.acceleration));
       expect(car.cornering, lessThan(CarSpec.f1.cornering));
       expect(car.topSpeed, lessThan(CarSpec.f1.topSpeed));
     }
 
-    // Ferrari: the quickest road car on the straights and off the line.
-    expect(
-      CarSpec.ferrari.acceleration,
-      road.map((car) => car.acceleration).reduce(math.max),
-    );
-    expect(
-      CarSpec.ferrari.topSpeed,
-      road.map((car) => car.topSpeed).reduce(math.max),
-    );
+    // No road car beats the Ferrari in any of the three stats: it is the
+    // benchmark the others trade against.
+    for (final car in road) {
+      expect(car.acceleration, lessThanOrEqualTo(CarSpec.ferrari.acceleration));
+      expect(car.cornering, lessThanOrEqualTo(CarSpec.ferrari.cornering));
+      expect(car.topSpeed, lessThanOrEqualTo(CarSpec.ferrari.topSpeed));
+    }
 
-    // BMW: the corner specialist, and the slowest in a straight line.
+    // The trade-offs are where the choice is: the BMW has the least power and
+    // the lowest top speed, the Mustang the least grip.
     expect(
-      CarSpec.bmw.cornering,
-      road.map((car) => car.cornering).reduce(math.max),
+      CarSpec.bmw.acceleration,
+      road.map((car) => car.acceleration).reduce(math.min),
     );
     expect(
       CarSpec.bmw.topSpeed,
       road.map((car) => car.topSpeed).reduce(math.min),
     );
-
-    // Mustang: the least grip of the lot.
     expect(
       CarSpec.mustang.cornering,
       road.map((car) => car.cornering).reduce(math.min),

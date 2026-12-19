@@ -168,8 +168,8 @@ class CarSpec {
     liveryHue: 0, // red
   );
 
-  /// Mid-engine V8: the quickest road car here, on the straights and in the
-  /// corners alike.
+  /// Mid-engine V8: the best all-rounder of the road cars — as much power as
+  /// any of them and the most agile of them.
   ///
   /// The five road cars share 19-slice strips, so their cells are 30 px wide;
   /// at scale 1 each one sits on the same 30 px tread as the F1 (38 x 0.8).
@@ -180,14 +180,14 @@ class CarSpec {
     asset: 'sprites/car/ferrari_458_slices.png',
     slices: 19,
     scale: 1,
-    acceleration: 9.2,
-    cornering: 9.1,
+    acceleration: 9,
+    cornering: 9,
     topSpeed: 9,
     liveryHue: 0, // red
   );
 
-  /// All-wheel drive V10: launches nearly as hard as the Ferrari and stays
-  /// planted on the way out of a corner, giving up a little top speed for it.
+  /// All-wheel drive V10: as quick off the line as the Ferrari and just as
+  /// planted, giving up a little top speed for the traction.
   static const CarSpec audi = CarSpec(
     id: 'audi_r8_gt',
     name: 'Audi R8 GT',
@@ -196,13 +196,13 @@ class CarSpec {
     slices: 19,
     scale: 1,
     acceleration: 9,
-    cornering: 8.8,
-    topSpeed: 8.8,
+    cornering: 9,
+    topSpeed: 8,
     liveryHue: 130, // green
   );
 
-  /// Big front-engine V8: a fast car in a straight line with real torque,
-  /// happier on the long straights than in the twisty bits.
+  /// Front-engine V8 with the longest legs: it matches the Ferrari's top
+  /// speed, with a little less grip through the twisty bits.
   static const CarSpec corvette = CarSpec(
     id: 'corvette_z06',
     name: 'Corvette Z06',
@@ -210,14 +210,15 @@ class CarSpec {
     asset: 'sprites/car/corvette_z06_slices.png',
     slices: 19,
     scale: 1,
-    acceleration: 8.8,
-    cornering: 8.3,
-    topSpeed: 8.9,
+    acceleration: 9,
+    cornering: 8,
+    topSpeed: 9,
     liveryHue: 27, // orange
   );
 
-  /// Old-school muscle: a lot of motor and not much grip, so it wins the drag
-  /// to the next braking zone and loses the corner at the end of it.
+  /// Old-school muscle: plenty of motor and the least grip in the garage, so
+  /// it wins the drag to the next braking zone and loses the corner at the end
+  /// of it.
   static const CarSpec mustang = CarSpec(
     id: 'mustang_boss_302',
     name: 'Mustang Boss 302',
@@ -225,14 +226,14 @@ class CarSpec {
     asset: 'sprites/car/mustang_boss_302_slices.png',
     slices: 19,
     scale: 1,
-    acceleration: 8.3,
-    cornering: 7.4,
-    topSpeed: 8,
+    acceleration: 8,
+    cornering: 7,
+    topSpeed: 7,
     liveryHue: 52, // yellow
   );
 
-  /// Compact and light: the least power and the lowest top speed of the road
-  /// cars, and the most nimble of them through a corner.
+  /// Compact turbo six: the least power and the lowest top speed of the road
+  /// cars, tidy through the corners and nothing more.
   static const CarSpec bmw = CarSpec(
     id: 'bmw_1m',
     name: 'BMW 1M',
@@ -240,9 +241,9 @@ class CarSpec {
     asset: 'sprites/car/bmw_1m_slices.png',
     slices: 19,
     scale: 1,
-    acceleration: 7.7,
-    cornering: 9.2,
-    topSpeed: 7.4,
+    acceleration: 7,
+    cornering: 8,
+    topSpeed: 6,
     liveryHue: 212, // blue
   );
 
