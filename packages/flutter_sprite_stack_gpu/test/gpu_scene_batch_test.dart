@@ -58,26 +58,46 @@ void main() {
     });
 
     test('the footprint anchor centres the prop on its ground point', () async {
-      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      // A stack whose art fills only the left half of every cell: its opaque
+      // footprint centre is half a cell left of the slice centre, so the
+      // footprint anchor has to move the drawing.
+      final stack = await _leftHalfStack();
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
       addTearDown(() {
         atlas.dispose();
         stack.dispose();
       });
 
+      // pixelSnap off so the comparison is the anchor offset itself, without
+      // rounding noise.
       final bottom = SliceQuadBatch(atlas)
-        ..addStack(stack, position: const ui.Offset(100, 100));
+        ..addStack(stack,
+            position: const ui.Offset(100, 100), pixelSnap: false);
       final centred = SliceQuadBatch(atlas)
         ..addStack(
           stack,
           position: const ui.Offset(100, 100),
+          pixelSnap: false,
           anchor: SpriteStackAnchor.footprintCentre,
         );
 
-      // Same yaw/pitch/scale, but the footprint anchor moves the ground slice
-      // so the centre of the opaque footprint lands on `position`.
       expect(bottom.vertexCount, centred.vertexCount);
-      expect(bottom.vertices[0], isNot(closeTo(centred.vertices[0], 1e-6)));
+      expect(
+        centred.vertices[0],
+        closeTo(
+          bottom.vertices[0] +
+              stack.anchorOffset(anchor: SpriteStackAnchor.footprintCentre).dx,
+          1e-4,
+        ),
+      );
+      expect(
+        centred.vertices[1],
+        closeTo(
+          bottom.vertices[1] +
+              stack.anchorOffset(anchor: SpriteStackAnchor.footprintCentre).dy,
+          1e-4,
+        ),
+      );
     });
 
     test('culls behind the camera, off screen and too small', () async {
@@ -99,7 +119,9 @@ void main() {
         ),
         SpriteStackSceneObject(
           stack: stack,
-          position: const SpriteStackPoint(3000, 0, 0),
+          // Perpendicular to the view ray, so it is in front of the camera but
+          // projects far outside the viewport.
+          position: basis.right * 3000,
         ),
         SpriteStackSceneObject(stack: stack, position: far),
       ]);
@@ -250,11 +272,40 @@ Future<SpriteStack> _stack(List<int> colors) async {
       pixels[at + 3] = (color >> 24) & 0xFF;
     }
   }
-  final image = await _decode(pixels, width, size);
+  return _decodeStack(pixels, width, size, sliceCount: colors.length);
+}
+
+/// Two 4x4 cells with art only in the left half of each: the opaque footprint
+/// is half a cell narrower than the slice, so the footprint anchor moves it.
+Future<SpriteStack> _leftHalfStack() async {
+  const sliceWidth = 4;
+  const sliceHeight = 4;
+  const slices = 2;
+  final width = sliceWidth * slices;
+  final pixels = Uint8List(width * sliceHeight * 4);
+  for (var s = 0; s < slices; s++) {
+    for (var y = 0; y < sliceHeight; y++) {
+      for (var x = 0; x < 2; x++) {
+        final at = (y * width + s * sliceWidth + x) * 4;
+        pixels[at] = 0xFF;
+        pixels[at + 3] = 0xFF;
+      }
+    }
+  }
+  return _decodeStack(pixels, width, sliceHeight, sliceCount: slices);
+}
+
+Future<SpriteStack> _decodeStack(
+  Uint8List pixels,
+  int width,
+  int height, {
+  required int sliceCount,
+}) async {
+  final image = await _decode(pixels, width, height);
   final png = await image.toByteData(format: ui.ImageByteFormat.png);
   final stack = await SpriteStack.decode(
     png!.buffer.asUint8List(),
-    sliceCount: colors.length,
+    sliceCount: sliceCount,
   );
   image.dispose();
   return stack;
