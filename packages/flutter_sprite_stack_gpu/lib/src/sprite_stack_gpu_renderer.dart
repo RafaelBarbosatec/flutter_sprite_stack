@@ -39,9 +39,9 @@ class GpuSpriteStackDraw {
     this.sliceStep = 1,
     this.depth = 0,
     this.outline = true,
-    this.outlineColor = const Color(0xFF181C24),
+    this.outlineColor = const ui.Color(0xFF181C24),
     this.shadow = true,
-    this.shadowColor = const Color(0x55000000),
+    this.shadowColor = const ui.Color(0x55000000),
   });
 
   /// The stack to draw; it must be packed in the renderer's atlas.
