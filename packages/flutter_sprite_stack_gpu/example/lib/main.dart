@@ -85,7 +85,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   double _yaw = 0.6;
   double _pitch = SpriteStack.defaultPitch;
   double _scale = 1.7;
-  double _spacing = 1.5;
+  double _spacing = 1;
   int _sliceStep = 1;
 
   // Scene mode: the diorama camera.
@@ -440,7 +440,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _yaw = 0.6;
           _pitch = SpriteStack.defaultPitch;
           _scale = 1.7;
-          _spacing = 1.5;
+          _spacing = 1;
           _sliceStep = 1;
         case _DemoMode.scene:
           _sceneYaw = 0.6;

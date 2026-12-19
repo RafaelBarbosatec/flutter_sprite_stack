@@ -256,10 +256,26 @@ class SliceQuadBatch {
           ? depthLow
           : depthLow + depthSpan * ((z + 0.5) / sliceCount);
 
-      final su0 = source.left / atlasWidth;
-      final sv0 = source.top / atlasHeight;
-      final su1 = source.right / atlasWidth;
-      final sv1 = source.bottom / atlasHeight;
+      final su0 = (source.left + bounds.left) / atlasWidth;
+      final sv0 = (source.top + bounds.top) / atlasHeight;
+      final su1 = (source.left + bounds.right) / atlasWidth;
+      final sv1 = (source.top + bounds.bottom) / atlasHeight;
+
+      // A band thinner than one art pixel (a shallow pitch, or a slice whose
+      // opaque box is a few pixels tall) can fall between pixel centres and
+      // leave a gap to its neighbours. The CPU rasteriser never shows that
+      // because it paints whole art rows, so grow such a band about its centre
+      // until it covers a whole art pixel — and the lift step, when `spacing`
+      // rounds up, so consecutive slices still touch.
+      final minBand = spacing < 1 ? 1.0 : spacing.ceilToDouble();
+      final bandArt = (v1 - v0) * squash;
+      var vy0 = v0;
+      var vy1 = v1;
+      if (bandArt < minBand) {
+        final grow = (minBand - bandArt) / (2 * squash);
+        vy0 = v0 - grow;
+        vy1 = v1 + grow;
+      }
 
       _ensure(
         _length +
@@ -271,17 +287,17 @@ class SliceQuadBatch {
       for (final shift in shifts) {
         // Two triangles: TL, TR, BR and TL, BR, BL, each corner shifted by the
         // same offset so the copy is a pure translation of the quad.
-        _push(u0, v0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+        _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
             depth, color, shift);
-        _push(u1, v0, su1, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+        _push(u1, vy0, su1, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
             depth, color, shift);
-        _push(u1, v1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+        _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
             depth, color, shift);
-        _push(u0, v0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+        _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
             depth, color, shift);
-        _push(u1, v1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+        _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
             depth, color, shift);
-        _push(u0, v1, su0, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+        _push(u0, vy1, su0, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
             depth, color, shift);
       }
       if (ink) {
