@@ -17,6 +17,12 @@ three of the strips are recoloured here:
   because a hue rotation on 5% saturation is invisible. The value is scaled a
   little so the result reads as paint rather than as a neon highlight.
 
+The two silver strips also carried pure-white speculars (the roof panel and the
+shoulder strips). White on silver reads as a highlight; white on green or blue
+reads as a hole, so in `paint` mode those pixels are laid over the lightest
+shade of the new paint at `white_opacity` — the look of a white layer at 35%
+opacity that takes the colour of the body under it.
+
 Run from anywhere: `python3 recolor.py` (needs Pillow). The F1 (`slices.png`),
 the Ferrari and the Corvette are left untouched.
 """
@@ -41,6 +47,7 @@ JOBS = {
         value_scale=0.86,
         neutral_paint=213,
         value_min=0.55,
+        white_opacity=0.35,
     ),
     # Audi green (Sonoma-ish).
     'audi_r8_gt_slices.png': dict(
@@ -50,6 +57,7 @@ JOBS = {
         value_scale=0.86,
         neutral_paint=213,
         value_min=0.55,
+        white_opacity=0.35,
     ),
     # Mustang yellow (Yellow Blaze-ish), from the orange it arrived in.
     'mustang_boss_302_slices.png': dict(
@@ -67,10 +75,12 @@ def hue_delta(a: float, b: float) -> float:
     return (a - b + 180) % 360 - 180
 
 
-def recolor(path: Path, job: dict) -> int:
+def recolor(path: Path, job: dict) -> tuple[int, int]:
     image = Image.open(path).convert('RGBA')
     px = image.load()
     changed = 0
+    whites: list[tuple[int, int]] = []
+    light_v = 0.0
     for y in range(image.height):
         for x in range(image.width):
             r, g, b, a = px[x, y]
@@ -84,17 +94,37 @@ def recolor(path: Path, job: dict) -> int:
                     continue
                 nr, ng, nb = hsv_to_rgb(job['hue'] / 360, s, v)
             else:
+                if s < 0.03 and v > 0.9:
+                    whites.append((x, y))
+                    continue
                 if v < job['value_min'] or s < 0.03:
                     continue
                 if abs(hue_delta(h * 360, job['neutral_paint'])) > 20:
                     continue
+                if v > light_v:
+                    light_v = v
                 nr, ng, nb = hsv_to_rgb(
                     job['hue'] / 360, job['saturation'], v * job['value_scale']
                 )
             px[x, y] = (round(nr * 255), round(ng * 255), round(nb * 255), a)
             changed += 1
+
+    opacity = job.get('white_opacity', 0)
+    if whites and opacity and light_v:
+        lr, lg, lb = hsv_to_rgb(
+            job['hue'] / 360, job['saturation'], light_v * job['value_scale']
+        )
+        laid = (
+            round((lr * (1 - opacity) + opacity) * 255),
+            round((lg * (1 - opacity) + opacity) * 255),
+            round((lb * (1 - opacity) + opacity) * 255),
+        )
+        for x, y in whites:
+            px[x, y] = (*laid, px[x, y][3])
+            changed += 1
+
     image.save(path)
-    return changed
+    return changed, len(whites)
 
 
 def rgb_to_hsv(r: float, g: float, b: float) -> tuple[float, float, float]:
@@ -129,5 +159,5 @@ def hsv_to_rgb(h: float, s: float, v: float) -> tuple[float, float, float]:
 
 if __name__ == '__main__':
     for name, job in JOBS.items():
-        count = recolor(HERE / name, job)
-        print(f'{name}: repainted {count} pixels')
+        count, whites = recolor(HERE / name, job)
+        print(f'{name}: repainted {count} pixels ({whites} speculars tinted)')
