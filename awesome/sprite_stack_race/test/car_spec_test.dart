@@ -152,6 +152,10 @@ void main() {
 Future<double> _dominantHue(CarSpec car) async {
   final stack = await SpriteStack.load(car.asset, sliceCount: car.slices);
   final pixels = stack.rgbaPixels;
+  if (pixels == null) {
+    stack.dispose();
+    fail('${car.id} was not loaded with readable pixels');
+  }
   final bins = List<int>.filled(36, 0);
   for (var i = 0; i + 3 < pixels.length; i += 4) {
     if (pixels[i + 3] == 0) continue;
