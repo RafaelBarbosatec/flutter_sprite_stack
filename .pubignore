@@ -18,3 +18,7 @@ docs/
 docs.json
 example
 awesome/
+
+# The GPU companion package is its own package (publish_to: none, path
+# dependency on this one): it must not ship inside the core's archive.
+packages/
