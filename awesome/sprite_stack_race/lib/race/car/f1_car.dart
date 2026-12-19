@@ -88,20 +88,16 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   /// Called if the car's sprite stack fails to load, instead of rethrowing.
   final void Function(Object error)? onError;
 
-  /// Either the whole car baked per yaw, or (when the front wheels are their
-  /// own stacks) the chassis plus wheels baked per yaw × steering.
+  /// The whole car baked per yaw.
   SpriteStackImageTurntable? _visual;
-  SpriteStackGroupImageTurntable? _group;
 
-  /// Every stack this car owns: the chassis and, when split, the two wheels.
+  /// Every stack this car owns (the strip, and its repainted copy when a
+  /// livery is picked) so they can be disposed with the component.
   final List<SpriteStack> _stacks = [];
 
   double _heading;
   double _speed = 0;
   bool _braking = false;
-
-  /// Steering command of the last frame, -1..1, kept for the wheel pose.
-  double _steer = 0;
 
   /// Rear-wheel positions of the previous frame, for the next skid segment.
   /// Plain numbers on purpose: braking every frame would otherwise allocate
@@ -135,50 +131,16 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   @override
   Future<void> onLoad() async {
     try {
-      final split = spec.wheels;
-      if (split == null) {
-        final stack = await _loadStack(spec.asset, spec.slices);
-        final visual = SpriteStackImageTurntable(
-          stack,
-          scale: spec.scale,
-          buckets: buckets,
-        );
-        // Bake to a texture at load: the player car is drawn every frame, and
-        // a picture would replay its colour-grouped points each time.
-        await visual.warmUp();
-        _visual = visual;
-      } else {
-        // The chassis keeps the rear tyres; the front pair is its own stack
-        // on a socket, so its yaw can follow the steering while the body
-        // keeps its heading. The group merges every slice back into one
-        // buffer, one outline and one shadow.
-        final chassis = await _loadStack(split.chassis, spec.slices);
-        final wheelLeft = await _loadStack(split.left, split.slices);
-        final wheelRight = await _loadStack(split.right, split.slices);
-        final group = SpriteStackGroup(
-          chassis,
-          sockets: {
-            'wheelFL': SpriteStackSocket(offset: split.leftOffset),
-            'wheelFR': SpriteStackSocket(offset: split.rightOffset),
-          },
-          children: [
-            SpriteStackChild(
-                name: 'wheelFL', stack: wheelLeft, socket: 'wheelFL'),
-            SpriteStackChild(
-              name: 'wheelFR',
-              stack: wheelRight,
-              socket: 'wheelFR',
-            ),
-          ],
-        );
-        final visual = SpriteStackGroupImageTurntable(
-          group,
-          scale: spec.scale,
-          buckets: buckets,
-        );
-        await visual.warmUp();
-        _group = visual;
-      }
+      final stack = await _loadStack(spec.asset, spec.slices);
+      final visual = SpriteStackImageTurntable(
+        stack,
+        scale: spec.scale,
+        buckets: buckets,
+      );
+      // Bake to a texture at load: the player car is drawn every frame, and
+      // a picture would replay its colour-grouped points each time.
+      await visual.warmUp();
+      _visual = visual;
     } catch (e) {
       onError?.call(e);
     }
@@ -246,7 +208,6 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   @override
   void onRemove() {
     _visual?.dispose();
-    _group?.dispose();
     for (final stack in _stacks) {
       stack.dispose();
     }
@@ -381,10 +342,6 @@ class F1Car extends Player with WithCollision implements BumpableBody {
 
     // Braking hard enough to leave a mark (the handbrake always does).
     _braking = (throttle < 0 && _speed > 20) || handbrake;
-
-    // Kept for the render: the front wheels turn with the steering input, at
-    // the same lock the car's yaw model uses.
-    _steer = steer;
 
     // Grass and run-off scrub speed; the kerb is still track, so a wheel on
     // the red-and-white does not slow the car like the lawn does.
@@ -608,27 +565,17 @@ class F1Car extends Player with WithCollision implements BumpableBody {
   @override
   void render(Canvas canvas) {
     super.render(canvas);
-    final group = _group;
     final visual = _visual;
-    if (group == null && visual == null) return;
+    if (visual == null) return;
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
-    if (group != null) {
-      // `draw` anchors the ground point, which sits half a footprint below
-      // the centre the canvas was moved to.
-      group.draw(
-        canvas,
-        Offset(0, group.footprint.height / 2),
-        _heading - math.pi / 2,
-        _steer,
-      );
-    } else {
-      visual!.draw(
-        canvas,
-        Offset(0, visual.footprint.height / 2),
-        _heading - math.pi / 2,
-      );
-    }
+    // `draw` anchors the ground point, which sits half a footprint below the
+    // centre the canvas was moved to.
+    visual.draw(
+      canvas,
+      Offset(0, visual.footprint.height / 2),
+      _heading - math.pi / 2,
+    );
     canvas.restore();
   }
 }

@@ -1,44 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
 
 import 'livery.dart';
-
-/// The front wheels of a car, split out of its strip so they can be steered.
-///
-/// A stack is a list of cells: one per height above the ground. Cutting the
-/// tyre out of the lowest cells into its own small stack turns it into a
-/// `SpriteStackChild`, which has its own `yaw` — so the wheel can turn while
-/// the body keeps its heading. The rear tyres never turn and stay painted in
-/// the chassis.
-@immutable
-class WheelSplit {
-  const WheelSplit({
-    required this.chassis,
-    required this.left,
-    required this.right,
-    required this.slices,
-    required this.leftOffset,
-    required this.rightOffset,
-  });
-
-  /// The strip with the front tyres erased.
-  final String chassis;
-
-  /// The two front tyres, each its own stack.
-  final String left;
-  final String right;
-
-  /// Slices in each wheel stack (the height the tyre occupies).
-  final int slices;
-
-  /// Where the centre of each tyre sits on the chassis, in its art pixels,
-  /// measured from the centre of the chassis' ground slice. `dy` is positive
-  /// towards the nose — the same convention as the stack itself.
-  final Offset leftOffset;
-  final Offset rightOffset;
-}
 
 /// One playable car.
 ///
@@ -60,7 +24,6 @@ class CarSpec {
     required this.topSpeed,
     this.liveryHue = 0,
     this.livery,
-    this.wheels,
   });
 
   /// Stable id, used by tests and by the saved selection later on.
@@ -93,11 +56,6 @@ class CarSpec {
   /// Paint picked in the garage, or `null` for the original livery.
   final Livery? livery;
 
-  /// Front wheels cut out of [asset] (`sprites/car/make_wheels.py` does the
-  /// cutting). `null` keeps the whole car in one strip, wheels included: they
-  /// then only turn with the body.
-  final WheelSplit? wheels;
-
   /// Copy of this car wearing [livery] (`null` restores the original paint).
   CarSpec withLivery(Livery? livery) => CarSpec(
         id: id,
@@ -111,7 +69,6 @@ class CarSpec {
         topSpeed: topSpeed,
         liveryHue: liveryHue,
         livery: livery,
-        wheels: wheels,
       );
 
   // Physics, in world pixels and seconds (4 px = 1 m). Every rating feeds a
@@ -193,7 +150,8 @@ class CarSpec {
   /// the bots brake for a car that does not exist.
   static const double speedLockLoss = 0.55;
 
-  /// The car the project shipped with: red and white, 15 slices.
+  /// The car the project shipped with: red, white and a dash of yellow, 15
+  /// slices.
   ///
   /// Its ratings are all 10, so the derived physics is exactly the set of
   /// constants the car used before the garage existed.
@@ -208,66 +166,96 @@ class CarSpec {
     cornering: 10,
     topSpeed: 10,
     liveryHue: 0, // red
-    wheels: WheelSplit(
-      chassis: 'sprites/car/f1_chassis.png',
-      left: 'sprites/car/f1_wheel_left.png',
-      right: 'sprites/car/f1_wheel_right.png',
-      slices: 12,
-      leftOffset: Offset(-12, 18.5),
-      rightOffset: Offset(12, 18.5),
-    ),
   );
 
-  /// White with green trim, quick in a straight line and a handful in the
-  /// twisty bits.
+  /// Mid-engine V8: the quickest road car here, on the straights and in the
+  /// corners alike.
   ///
-  /// 18 slices, so the strip cells are 27 px wide; at this scale the car has
-  /// the same on-track width as the F1 (30 px).
-  static const CarSpec cometa = CarSpec(
-    id: 'cometa',
-    name: 'Cometa',
-    team: 'Branco · Verde',
-    asset: 'sprites/car/cometa_car.png',
-    slices: 18,
-    scale: 1.11,
-    acceleration: 9,
-    cornering: 6,
+  /// The five road cars share 19-slice strips, so their cells are 30 px wide;
+  /// at scale 1 each one sits on the same 30 px tread as the F1 (38 x 0.8).
+  static const CarSpec ferrari = CarSpec(
+    id: 'ferrari_458',
+    name: 'Ferrari 458',
+    team: 'Vermelho',
+    asset: 'sprites/car/ferrari_458_slices.png',
+    slices: 19,
+    scale: 1,
+    acceleration: 9.2,
+    cornering: 9.1,
     topSpeed: 9,
-    liveryHue: 130, // green trim on white
-    wheels: WheelSplit(
-      chassis: 'sprites/car/cometa_chassis.png',
-      left: 'sprites/car/cometa_wheel_left.png',
-      right: 'sprites/car/cometa_wheel_right.png',
-      slices: 2,
-      leftOffset: Offset(-10.5, 12.5),
-      rightOffset: Offset(10.5, 12.5),
-    ),
+    liveryHue: 0, // red
   );
 
-  /// Blue and white, slower on the straights and much happier in a corner.
-  static const CarSpec cobra = CarSpec(
-    id: 'cobra',
-    name: 'Cobra',
-    team: 'Azul · Branco',
-    asset: 'sprites/car/cobra_car.png',
-    slices: 15,
-    scale: 1.25,
-    acceleration: 6,
-    cornering: 9,
+  /// All-wheel drive V10: launches nearly as hard as the Ferrari and stays
+  /// planted on the way out of a corner, giving up a little top speed for it.
+  static const CarSpec audi = CarSpec(
+    id: 'audi_r8_gt',
+    name: 'Audi R8 GT',
+    team: 'Verde',
+    asset: 'sprites/car/audi_r8_gt_slices.png',
+    slices: 19,
+    scale: 1,
+    acceleration: 9,
+    cornering: 8.8,
+    topSpeed: 8.8,
+    liveryHue: 130, // green
+  );
+
+  /// Big front-engine V8: a fast car in a straight line with real torque,
+  /// happier on the long straights than in the twisty bits.
+  static const CarSpec corvette = CarSpec(
+    id: 'corvette_z06',
+    name: 'Corvette Z06',
+    team: 'Laranja',
+    asset: 'sprites/car/corvette_z06_slices.png',
+    slices: 19,
+    scale: 1,
+    acceleration: 8.8,
+    cornering: 8.3,
+    topSpeed: 8.9,
+    liveryHue: 27, // orange
+  );
+
+  /// Old-school muscle: a lot of motor and not much grip, so it wins the drag
+  /// to the next braking zone and loses the corner at the end of it.
+  static const CarSpec mustang = CarSpec(
+    id: 'mustang_boss_302',
+    name: 'Mustang Boss 302',
+    team: 'Amarelo',
+    asset: 'sprites/car/mustang_boss_302_slices.png',
+    slices: 19,
+    scale: 1,
+    acceleration: 8.3,
+    cornering: 7.4,
     topSpeed: 8,
-    liveryHue: 212, // blue body
-    wheels: WheelSplit(
-      chassis: 'sprites/car/cobra_chassis.png',
-      left: 'sprites/car/cobra_wheel_left.png',
-      right: 'sprites/car/cobra_wheel_right.png',
-      slices: 2,
-      leftOffset: Offset(-8.5, 11.5),
-      rightOffset: Offset(8.5, 11.5),
-    ),
+    liveryHue: 52, // yellow
   );
 
-  /// Every car the garage offers. New cars go here plus their slice strip.
-  static const List<CarSpec> roster = [f1, cometa, cobra];
+  /// Compact and light: the least power and the lowest top speed of the road
+  /// cars, and the most nimble of them through a corner.
+  static const CarSpec bmw = CarSpec(
+    id: 'bmw_1m',
+    name: 'BMW 1M',
+    team: 'Azul',
+    asset: 'sprites/car/bmw_1m_slices.png',
+    slices: 19,
+    scale: 1,
+    acceleration: 7.7,
+    cornering: 9.2,
+    topSpeed: 7.4,
+    liveryHue: 212, // blue
+  );
+
+  /// Every car the garage offers, from the quickest car to the most forgiving.
+  /// New cars go here plus their slice strip.
+  static const List<CarSpec> roster = [
+    f1,
+    ferrari,
+    audi,
+    corvette,
+    mustang,
+    bmw,
+  ];
 
   static CarSpec byId(String id) =>
       roster.firstWhere((car) => car.id == id, orElse: () => f1);
