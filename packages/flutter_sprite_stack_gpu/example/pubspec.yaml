@@ -22,3 +22,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/robot_stack.png
+    - assets/house_stack.png
+    - assets/tree_stack.png

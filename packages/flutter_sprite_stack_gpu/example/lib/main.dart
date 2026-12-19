@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,8 +12,28 @@ import 'package:material_ui/material_ui.dart';
 /// and keeps the stepped silhouette.
 const int _kTargetSide = 256;
 
+const Color _kClearColor = Color(0xFF1B2430);
+
+/// The three stacks the demo packs into one atlas, with the number of
+/// cross-sections each strip holds.
 const String _kRobotAsset = 'assets/robot_stack.png';
 const int _kRobotSlices = 24;
+const String _kHouseAsset = 'assets/house_stack.png';
+const int _kHouseSlices = 29;
+const String _kTreeAsset = 'assets/tree_stack.png';
+const int _kTreeSlices = 43;
+
+/// Prop counts the stress scene offers.
+const List<int> _kStressCounts = <int>[250, 500, 1000, 2000, 5000];
+
+/// World distance between two props of the stress grid.
+const double _kStressSpacing = 12;
+
+/// Scale of each stress prop: small enough that a 256 px target holds
+/// hundreds of them at once.
+const double _kStressScale = 0.25;
+
+enum _DemoMode { sprites, scene, stress }
 
 void main() {
   runApp(const GpuExampleApp());
@@ -46,27 +67,57 @@ class GpuDemoPage extends StatefulWidget {
 
 class _GpuDemoPageState extends State<GpuDemoPage>
     with SingleTickerProviderStateMixin {
-  SpriteStack? _stack;
+  SpriteStack? _robot;
+  SpriteStack? _house;
+  SpriteStack? _tree;
   SpriteStackAtlas? _atlas;
   SpriteStackGpuRenderer? _renderer;
-  SpriteStackScene? _scene;
+  SpriteStackScene? _diorama;
+  SpriteStackScene? _stress;
   Ticker? _ticker;
 
   /// The last frame rendered on the GPU, painted by [_FramePainter].
   ui.Image? _frame;
   String? _error;
 
+  _DemoMode _mode = _DemoMode.sprites;
+
+  // Sprites mode: the three stacks on a flat background.
   double _yaw = 0.6;
   double _pitch = SpriteStack.defaultPitch;
   double _scale = 1.7;
   double _spacing = 1.5;
   int _sliceStep = 1;
+
+  // Scene mode: the diorama camera.
+  double _sceneYaw = 0.6;
+  double _scenePitch = 0.55;
+  double _sceneZoom = 1.5;
+
+  // Stress mode: an orbit camera over a crowd of props.
+  double _stressYaw = 0.6;
+  double _stressPitch = 0.62;
+  double _stressZoom = 1.0;
+  int _stressIndex = 2;
+  int _stressCount = _kStressCounts[2];
+  bool _sliceLod = true;
+  bool _culling = true;
+
   bool _spinning = true;
-  bool _showScene = false;
   bool _outlines = true;
+
+  /// Scale (sprites) and zoom (scene/stress) captured when a pinch starts.
+  double _pinchScale = 1;
+  double _pinchZoom = 1;
 
   Duration _lastTick = Duration.zero;
   double _fps = 0;
+
+  /// Smoothed Dart time of the `renderScene` call, in milliseconds.
+  ///
+  /// It covers the projection, the vertex stream and the submit — not the
+  /// GPU's own execution, which happens after the call returns.
+  double _cpuMs = 0;
 
   @override
   void initState() {
@@ -80,30 +131,49 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _frame?.dispose();
     _renderer?.dispose();
     _atlas?.dispose();
-    _stack?.dispose();
+    _robot?.dispose();
+    _house?.dispose();
+    _tree?.dispose();
     super.dispose();
   }
 
   Future<void> _bootstrap() async {
     try {
-      final stack = await SpriteStack.load(
+      final robot = await SpriteStack.load(
         _kRobotAsset,
         sliceCount: _kRobotSlices,
       );
-      final atlas = await SpriteStackAtlas.pack([stack]);
+      final house = await SpriteStack.load(
+        _kHouseAsset,
+        sliceCount: _kHouseSlices,
+      );
+      final tree = await SpriteStack.load(
+        _kTreeAsset,
+        sliceCount: _kTreeSlices,
+      );
+      final atlas = await SpriteStackAtlas.pack(<SpriteStack>[
+        robot,
+        house,
+        tree,
+      ]);
       final renderer = SpriteStackGpuRenderer(atlas: atlas);
       await renderer.initialize();
       if (!mounted) {
         renderer.dispose();
         atlas.dispose();
-        stack.dispose();
+        robot.dispose();
+        house.dispose();
+        tree.dispose();
         return;
       }
       setState(() {
-        _stack = stack;
+        _robot = robot;
+        _house = house;
+        _tree = tree;
         _atlas = atlas;
         _renderer = renderer;
-        _scene = _buildScene(stack);
+        _diorama = _buildDiorama();
+        _stress = _buildStressScene(_stressCount);
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
@@ -113,26 +183,43 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     }
   }
 
-  /// A small diorama: the robot on a 5x3 grid under an orbiting camera, on a
-  /// checker floor below a gradient sky. The core scene decides the
+  /// A diorama: houses at the back, trees in the middle, robots in front, on
+  /// a checker floor below a gradient sky. The core scene decides the
   /// projection, the culling, the slice LOD and the colours of the sky and
   /// ground; the GPU only paints the quads.
-  SpriteStackScene _buildScene(SpriteStack stack) {
+  SpriteStackScene _buildDiorama() {
     final objects = <SpriteStackSceneObject>[];
     for (var row = -1; row <= 1; row++) {
       for (var col = -2; col <= 2; col++) {
+        final SpriteStack stack;
+        final double scale;
+        if (row == -1) {
+          stack = _house!;
+          scale = 1.05;
+        } else if (row == 0) {
+          stack = _tree!;
+          scale = 0.95;
+        } else {
+          stack = _robot!;
+          scale = 1.2;
+        }
         objects.add(
           SpriteStackSceneObject(
             stack: stack,
-            position: SpriteStackPoint(col * 70.0, row * 70.0, 0),
-            scale: 1.2,
+            position: SpriteStackPoint(col * 78.0, row * 78.0, 0),
+            scale: scale,
+            yaw: col * 0.12,
           ),
         );
       }
     }
     return SpriteStackScene(
-      camera: SpriteStackCamera.orbit(yaw: 0.6, pitch: 0.55, distance: 900),
-      zoom: 1.5,
+      camera: SpriteStackCamera.orbit(
+        yaw: _sceneYaw,
+        pitch: _scenePitch,
+        distance: 900,
+      ),
+      zoom: _sceneZoom,
       sky: const SpriteStackSky(
         top: Color(0xFF08111C),
         horizon: Color(0xFF25405A),
@@ -152,6 +239,57 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     );
   }
 
+  /// A crowd: [count] props on a square grid, dense enough that a 256 px
+  /// target shows several hundred of them at once. The grid is wider than the
+  /// view, so a share of the props falls to the culling checks — that is the
+  /// point of the mode: the counters and the frame time mean something here.
+  SpriteStackScene _buildStressScene(int count) {
+    final side = math.sqrt(count).ceil();
+    final half = (side - 1) / 2;
+    final stacks = <SpriteStack>[_robot!, _tree!, _house!];
+    final objects = <SpriteStackSceneObject>[];
+    for (var i = 0; i < count; i++) {
+      final col = i % side;
+      final row = i ~/ side;
+      objects.add(
+        SpriteStackSceneObject(
+          stack: stacks[(col * 7 + row * 13) % stacks.length],
+          position: SpriteStackPoint(
+            (col - half) * _kStressSpacing,
+            (row - half) * _kStressSpacing,
+            0,
+          ),
+          scale: _kStressScale,
+        ),
+      );
+    }
+    return SpriteStackScene(
+      camera: SpriteStackCamera.orbit(
+        yaw: _stressYaw,
+        pitch: _stressPitch,
+        distance: 900,
+      ),
+      zoom: _stressZoom,
+      sky: const SpriteStackSky(
+        top: Color(0xFF08111C),
+        horizon: Color(0xFF25405A),
+        bottom: Color(0xFF0E1822),
+      ),
+      ground: const SpriteStackGround(
+        extent: 900,
+        step: 100,
+        cellSize: 100,
+        checker: <Color>[Color(0xFF1A2836), Color(0xFF1F3040)],
+        color: Color(0x1AFFFFFF),
+        axisColor: Color(0x33FFFFFF),
+        fadeColor: Color(0xFF0E1822),
+        fadeDistance: 1500,
+        followCamera: true,
+      ),
+      objects: objects,
+    );
+  }
+
   void _onTick(Duration elapsed) {
     final delta = (elapsed - _lastTick).inMicroseconds / 1000000;
     _lastTick = elapsed;
@@ -160,8 +298,14 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       _fps = _fps == 0 ? instant : _fps * 0.9 + instant * 0.1;
     }
     if (_spinning) {
-      _yaw += delta * 1.1;
-      _scene?.camera.yaw += delta * 0.35;
+      switch (_mode) {
+        case _DemoMode.sprites:
+          _yaw += delta * 1.1;
+        case _DemoMode.scene:
+          _sceneYaw += delta * 0.35;
+        case _DemoMode.stress:
+          _stressYaw += delta * 0.35;
+      }
     }
     _renderOnce();
   }
@@ -170,29 +314,42 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final renderer = _renderer;
     if (renderer == null || !mounted) return;
 
-    final scene = _scene;
     final ui.Image image;
-    if (_showScene && scene != null) {
-      // The ink pass is the scene's own flag: turning it off shows the props
-      // without their ring, with no rebuild of the quads' source data.
-      scene.drawOutlines = _outlines;
-      image = renderer.renderScene(
-        scene: scene,
-        width: _kTargetSide,
-        height: _kTargetSide,
-        clearColor: const Color(0xFF1B2430),
-      );
-    } else {
-      image = renderer.render(
-        width: _kTargetSide,
-        height: _kTargetSide,
-        clearColor: const Color(0xFF1B2430),
-        draws: [
-          _drawAt(const Offset(64, 216), _yaw, depth: 0),
-          _drawAt(const Offset(196, 216), -_yaw, depth: 0),
-          _drawAt(const Offset(130, 200), _yaw * 1.7, depth: 1),
-        ],
-      );
+    switch (_mode) {
+      case _DemoMode.sprites:
+        image = renderer.render(
+          width: _kTargetSide,
+          height: _kTargetSide,
+          clearColor: _kClearColor,
+          draws: <GpuSpriteStackDraw>[
+            _spriteDraw(_house!, const Offset(62, 214), yaw: _yaw, depth: 0),
+            _spriteDraw(_tree!, const Offset(194, 210), yaw: -_yaw, depth: 0),
+            _spriteDraw(
+              _robot!,
+              const Offset(128, 224),
+              yaw: _yaw * 1.7,
+              depth: 1,
+            ),
+          ],
+        );
+      case _DemoMode.scene:
+        final scene = _diorama!;
+        scene.camera
+          ..yaw = _sceneYaw
+          ..pitch = _scenePitch;
+        scene.zoom = _sceneZoom;
+        scene.drawOutlines = _outlines;
+        image = _renderScene(renderer, scene);
+      case _DemoMode.stress:
+        final scene = _stress!;
+        scene.camera
+          ..yaw = _stressYaw
+          ..pitch = _stressPitch;
+        scene.zoom = _stressZoom;
+        scene.drawOutlines = _outlines;
+        scene.sliceLod = _sliceLod;
+        scene.minimumProjectedPixels = _culling ? 0.5 : 0;
+        image = _renderScene(renderer, scene);
     }
     final previous = _frame;
     setState(() => _frame = image);
@@ -202,13 +359,31 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     }
   }
 
-  GpuSpriteStackDraw _drawAt(
-    Offset position,
-    double yaw, {
+  ui.Image _renderScene(
+    SpriteStackGpuRenderer renderer,
+    SpriteStackScene scene,
+  ) {
+    final stopwatch = Stopwatch()..start();
+    final image = renderer.renderScene(
+      scene: scene,
+      width: _kTargetSide,
+      height: _kTargetSide,
+      clearColor: _kClearColor,
+    );
+    stopwatch.stop();
+    final ms = stopwatch.elapsedMicroseconds / 1000;
+    _cpuMs = _cpuMs == 0 ? ms : _cpuMs * 0.8 + ms * 0.2;
+    return image;
+  }
+
+  GpuSpriteStackDraw _spriteDraw(
+    SpriteStack stack,
+    Offset position, {
+    required double yaw,
     required double depth,
   }) {
     return GpuSpriteStackDraw(
-      stack: _stack!,
+      stack: stack,
       position: position,
       yaw: yaw,
       pitch: _pitch,
@@ -217,6 +392,67 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       sliceStep: _sliceStep,
       depth: depth,
     );
+  }
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _pinchScale = _scale;
+    _pinchZoom = _mode == _DemoMode.stress ? _stressZoom : _sceneZoom;
+    if (_spinning) setState(() => _spinning = false);
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    final dx = details.focalPointDelta.dx;
+    final dy = details.focalPointDelta.dy;
+    setState(() {
+      switch (_mode) {
+        case _DemoMode.sprites:
+          _yaw += dx * 0.012;
+          _pitch =
+              (_pitch + dy * 0.004).clamp(0.15, math.pi / 2 - 0.01).toDouble();
+          _scale = (_pinchScale * details.scale).clamp(0.6, 4.0).toDouble();
+        case _DemoMode.scene:
+          _sceneYaw += dx * 0.01;
+          _scenePitch = (_scenePitch + dy * 0.004)
+              .clamp(0.08, SpriteStackCamera.maxPitch)
+              .toDouble();
+          _sceneZoom = (_pinchZoom * details.scale).clamp(0.4, 4.0).toDouble();
+        case _DemoMode.stress:
+          _stressYaw += dx * 0.01;
+          _stressPitch = (_stressPitch + dy * 0.004)
+              .clamp(0.08, SpriteStackCamera.maxPitch)
+              .toDouble();
+          _stressZoom =
+              (_pinchZoom * details.scale).clamp(0.15, 2.0).toDouble();
+      }
+    });
+    _renderOnce();
+  }
+
+  void _setMode(_DemoMode mode) {
+    if (mode == _mode) return;
+    setState(() => _mode = mode);
+    _renderOnce();
+  }
+
+  void _resetView() {
+    _update(() {
+      switch (_mode) {
+        case _DemoMode.sprites:
+          _yaw = 0.6;
+          _pitch = SpriteStack.defaultPitch;
+          _scale = 1.7;
+          _spacing = 1.5;
+          _sliceStep = 1;
+        case _DemoMode.scene:
+          _sceneYaw = 0.6;
+          _scenePitch = 0.55;
+          _sceneZoom = 1.5;
+        case _DemoMode.stress:
+          _stressYaw = 0.6;
+          _stressPitch = 0.62;
+          _stressZoom = 1.0;
+      }
+    });
   }
 
   void _update(VoidCallback change) {
@@ -242,14 +478,16 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       );
     }
 
+    final stats = _renderer?.lastSceneStats;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('flutter_sprite_stack_gpu'),
         actions: [
           IconButton(
-            tooltip: _showScene ? 'Sprites' : 'Scene',
-            icon: Icon(_showScene ? Icons.grid_view : Icons.view_in_ar),
-            onPressed: () => _update(() => _showScene = !_showScene),
+            tooltip: 'Reset view',
+            icon: const Icon(Icons.refresh),
+            onPressed: _resetView,
           ),
           IconButton(
             tooltip: _spinning ? 'Pause' : 'Play',
@@ -269,83 +507,191 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                         padding: const EdgeInsets.all(12),
                         child: AspectRatio(
                           aspectRatio: 1,
-                          child: CustomPaint(
-                            painter: _FramePainter(_frame),
-                            size: Size.infinite,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.grab,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onScaleStart: _onScaleStart,
+                              onScaleUpdate: _onScaleUpdate,
+                              child: CustomPaint(
+                                painter: _FramePainter(_frame),
+                                size: Size.infinite,
+                              ),
+                            ),
                           ),
                         ),
                       ),
               ),
             ),
-            if (_showScene)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    const Text('outline'),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Switch(
-                          value: _outlines,
-                          onChanged: (value) =>
-                              _update(() => _outlines = value),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (!_showScene) ...[
-              _slider(
-                label: 'pitch',
-                value: _pitch,
-                min: 0.2,
-                max: math.pi / 2,
-                display: _pitch.toStringAsFixed(2),
-                onChanged: (value) => _update(() => _pitch = value),
-              ),
-              _slider(
-                label: 'scale',
-                value: _scale,
-                min: 1.0,
-                max: 2.6,
-                display: _scale.toStringAsFixed(2),
-                onChanged: (value) => _update(() => _scale = value),
-              ),
-              _slider(
-                label: 'spacing',
-                value: _spacing,
-                min: 1.0,
-                max: 2.5,
-                display: _spacing.toStringAsFixed(2),
-                onChanged: (value) => _update(() => _spacing = value),
-              ),
-              _slider(
-                label: 'sliceStep',
-                value: _sliceStep.toDouble(),
-                min: 1,
-                max: 4,
-                divisions: 3,
-                display: '$_sliceStep',
-                onChanged: (value) => _update(() => _sliceStep = value.round()),
-              ),
-            ],
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Text(
-                _showScene
-                    ? '${_kTargetSide}x$_kTargetSide target px · '
-                        '${_renderer?.lastSceneStats ?? ''} · '
-                        '${_fps.toStringAsFixed(0)} fps'
-                    : '${_kTargetSide}x$_kTargetSide target px · '
-                        '${_fps.toStringAsFixed(0)} fps',
+                _mode == _DemoMode.sprites
+                    ? 'drag: turn · pinch: scale'
+                    : 'drag: orbit · pinch: zoom',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SegmentedButton<_DemoMode>(
+                showSelectedIcon: false,
+                segments: const <ButtonSegment<_DemoMode>>[
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.sprites,
+                    label: Text('Sprites'),
+                  ),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.scene,
+                    label: Text('Scene'),
+                  ),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.stress,
+                    label: Text('Stress'),
+                  ),
+                ],
+                selected: <_DemoMode>{_mode},
+                onSelectionChanged: (selection) => _setMode(selection.first),
+              ),
+            ),
+            ..._controls(),
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 12),
+              child: Text(
+                _footer(stats),
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  List<Widget> _controls() {
+    switch (_mode) {
+      case _DemoMode.sprites:
+        return <Widget>[
+          _slider(
+            label: 'pitch',
+            value: _pitch,
+            min: 0.2,
+            max: math.pi / 2,
+            display: _pitch.toStringAsFixed(2),
+            onChanged: (value) => _update(() => _pitch = value),
+          ),
+          _slider(
+            label: 'scale',
+            value: _scale,
+            min: 1.0,
+            max: 2.6,
+            display: _scale.toStringAsFixed(2),
+            onChanged: (value) => _update(() => _scale = value),
+          ),
+          _slider(
+            label: 'spacing',
+            value: _spacing,
+            min: 1.0,
+            max: 2.5,
+            display: _spacing.toStringAsFixed(2),
+            onChanged: (value) => _update(() => _spacing = value),
+          ),
+          _slider(
+            label: 'sliceStep',
+            value: _sliceStep.toDouble(),
+            min: 1,
+            max: 4,
+            divisions: 3,
+            display: '$_sliceStep',
+            onChanged: (value) => _update(() => _sliceStep = value.round()),
+          ),
+        ];
+      case _DemoMode.scene:
+        return <Widget>[
+          _switchRow(
+            'outline',
+            _outlines,
+            (value) => _update(() => _outlines = value),
+          ),
+        ];
+      case _DemoMode.stress:
+        return <Widget>[
+          _slider(
+            label: 'props',
+            value: _stressIndex.toDouble(),
+            min: 0,
+            max: (_kStressCounts.length - 1).toDouble(),
+            divisions: _kStressCounts.length - 1,
+            display: '$_stressCount',
+            onChanged: (value) => _update(() {
+              _stressIndex = value.round();
+              _stressCount = _kStressCounts[_stressIndex];
+              _stress = _buildStressScene(_stressCount);
+            }),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('outline'),
+                  selected: _outlines,
+                  onSelected: (value) => _update(() => _outlines = value),
+                ),
+                FilterChip(
+                  label: const Text('slice LOD'),
+                  selected: _sliceLod,
+                  onSelected: (value) => _update(() => _sliceLod = value),
+                ),
+                FilterChip(
+                  label: const Text('culling'),
+                  selected: _culling,
+                  onSelected: (value) => _update(() => _culling = value),
+                ),
+              ],
+            ),
+          ),
+        ];
+    }
+  }
+
+  String _footer(GpuSceneStats? stats) {
+    final fps = _fps.toStringAsFixed(0);
+    switch (_mode) {
+      case _DemoMode.sprites:
+        return '${_kTargetSide}x$_kTargetSide target px · $fps fps';
+      case _DemoMode.scene:
+        return '${_kTargetSide}x$_kTargetSide target px · '
+            '${stats ?? ''} · ${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
+      case _DemoMode.stress:
+        if (stats == null) return '$fps fps';
+        return 'drawn ${stats.drawn} · culled ${stats.culled} · '
+            'behind ${stats.behindCamera} · tiny ${stats.tooSmall}\n'
+            'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
+            'ink ${stats.inkQuads} quads\n'
+            'cpu ${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
+    }
+  }
+
+  Widget _switchRow(
+    String label,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          Text(label),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Switch(value: value, onChanged: onChanged),
+            ),
+          ),
+        ],
       ),
     );
   }
