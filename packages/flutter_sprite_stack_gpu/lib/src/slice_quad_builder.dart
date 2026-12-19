@@ -7,14 +7,33 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 /// Floats per vertex of the sprite-stack vertex stream:
 ///
 /// ```
-/// x, y    screen position in pixels, origin top-left
-/// u, v    atlas coordinate, 0..1
-/// depth   0..1, larger paints in front
+/// r, g, b, a   tint, straight alpha (white for a body slice, ink colour for
+///              an outline quad)
+/// x, y         screen position in pixels, origin top-left
+/// u, v         atlas coordinate, 0..1
+/// depth        0..1, larger paints in front
 /// ```
-const int kSpriteStackVertexFloats = 5;
+///
+/// The colour comes first so the `vec4` sits at offset 0 and the vertex is the
+/// same 36 bytes whether the shader layout packs attributes sequentially or
+/// aligns them (the `in` declarations of `shaders/slice.vert` follow this
+/// order).
+const int kSpriteStackVertexFloats = 9;
 
 /// Vertices emitted per drawn cross-section: two triangles, no index buffer.
 const int kSpriteStackVerticesPerSlice = 6;
+
+/// Offset of the tint inside a vertex, in floats.
+const int _kColorOffset = 0;
+
+/// Offset of the screen position inside a vertex, in floats.
+const int _kPositionOffset = 4;
+
+/// Offset of the atlas coordinate inside a vertex, in floats.
+const int _kUvOffset = 6;
+
+/// Offset of the depth inside a vertex, in floats.
+const int _kDepthOffset = 8;
 
 /// Builds the vertex stream one frame of sprite stacks is drawn from.
 ///
@@ -26,6 +45,11 @@ const int kSpriteStackVerticesPerSlice = 6;
 /// by `sin(pitch)` — the same forward mapping `SpriteStack.render` uses when it
 /// inverts its tile grid.
 ///
+/// [addInk] emits the outline the same way: four copies of every slice shifted
+/// by one art pixel along the screen axes. Drawing them under the body is
+/// exactly the four-connected ring the software rasterizer inks, in ink colour
+/// instead of the texel colour.
+///
 /// Because the stream is plain floats, this half is engine-gated only by
 /// `dart:ui` types: it is unit tested headless, and the GPU renderer job is
 /// reduced to uploading the bytes and drawing them.
@@ -33,7 +57,7 @@ const int kSpriteStackVerticesPerSlice = 6;
 /// ```dart
 /// final batch = SliceQuadBatch(atlas);
 /// batch.addStack(car, position: const Offset(120, 200), yaw: 0.6);
-/// final vertices = batch.vertices; // vertexCount * 5 floats
+/// final vertices = batch.vertices; // vertexCount * 9 floats
 /// ```
 class SliceQuadBatch {
   SliceQuadBatch(this.atlas);
@@ -44,15 +68,19 @@ class SliceQuadBatch {
   Float32List _vertices = Float32List(0);
   int _length = 0;
   int _sliceCount = 0;
+  int _inkQuadCount = 0;
 
   /// Number of vertices written so far.
   int get vertexCount => _length ~/ kSpriteStackVertexFloats;
 
-  /// Number of cross-sections written so far.
+  /// Number of cross-sections written by [addStack] so far.
   int get sliceCount => _sliceCount;
 
+  /// Number of outline quads written by [addInk] so far (four per slice).
+  int get inkQuadCount => _inkQuadCount;
+
   /// Whether nothing has been written yet.
-  bool get isEmpty => _sliceCount == 0;
+  bool get isEmpty => _sliceCount == 0 && _inkQuadCount == 0;
 
   /// The vertex stream written so far: [vertexCount] vertices of
   /// [kSpriteStackVertexFloats] floats each. A view, not a copy.
@@ -62,6 +90,7 @@ class SliceQuadBatch {
   void clear() {
     _length = 0;
     _sliceCount = 0;
+    _inkQuadCount = 0;
   }
 
   /// Appends the quads for [stack] at [position].
@@ -88,6 +117,97 @@ class SliceQuadBatch {
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
     double depthLow = 0,
     double depthHigh = 1,
+  }) {
+    _emitSlices(
+      stack,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      frame: frame,
+      sliceStep: sliceStep,
+      pixelSnap: pixelSnap,
+      anchor: anchor,
+      color: const Color(0xFFFFFFFF),
+      depthLow: depthLow,
+      depthHigh: depthHigh,
+      shifts: const <Offset>[Offset.zero],
+      fixedDepth: false,
+      ink: false,
+    );
+  }
+
+  /// Appends the outline of [stack]: every drawn slice four times, shifted by
+  /// [shift] pixels along the screen axes, in one [color] at [depth].
+  ///
+  /// The four copies are the four-connected dilation of the silhouette: drawn
+  /// in a pass before the body (with [depth] under the body's band), the body
+  /// covers the interior and a one-art-pixel ring of ink is left around it —
+  /// the same ring `SpriteStack.render(outline: true)` computes on the CPU.
+  /// [shift] is the width of that ring in target pixels, i.e. the stack scale
+  /// (the CPU rasteriser inks one art pixel and scales the buffer).
+  ///
+  /// All quads share the single [depth], so ink never occludes its own body;
+  /// the outline of a nearer prop (higher [depth]) still covers a farther one.
+  void addInk(
+    SpriteStack stack, {
+    required Offset position,
+    required Color color,
+    required double depth,
+    double shift = 1,
+    double yaw = 0,
+    double pitch = SpriteStack.defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    int sliceStep = 1,
+    bool pixelSnap = true,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+  }) {
+    if (shift <= 0) return;
+    _emitSlices(
+      stack,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      frame: frame,
+      sliceStep: sliceStep,
+      pixelSnap: pixelSnap,
+      anchor: anchor,
+      color: color,
+      depthLow: depth,
+      depthHigh: depth,
+      shifts: <Offset>[
+        Offset(shift, 0),
+        Offset(-shift, 0),
+        Offset(0, shift),
+        Offset(0, -shift),
+      ],
+      fixedDepth: true,
+      ink: true,
+    );
+  }
+
+  void _emitSlices(
+    SpriteStack stack, {
+    required Offset position,
+    required double yaw,
+    required double pitch,
+    required double scale,
+    required double spacing,
+    required int frame,
+    required int sliceStep,
+    required bool pixelSnap,
+    required SpriteStackAnchor anchor,
+    required Color color,
+    required double depthLow,
+    required double depthHigh,
+    required List<Offset> shifts,
+    required bool fixedDepth,
+    required bool ink,
   }) {
     final squash = SpriteStack.squashFor(pitch);
     final frameIndex =
@@ -132,7 +252,9 @@ class SliceQuadBatch {
       final v1 = bounds.bottom - halfHeight;
 
       final lift = (z * spacing).roundToDouble();
-      final depth = depthLow + depthSpan * ((z + 0.5) / sliceCount);
+      final depth = fixedDepth
+          ? depthLow
+          : depthLow + depthSpan * ((z + 0.5) / sliceCount);
 
       final su0 = source.left / atlasWidth;
       final sv0 = source.top / atlasHeight;
@@ -140,95 +262,33 @@ class SliceQuadBatch {
       final sv1 = source.bottom / atlasHeight;
 
       _ensure(
-        _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats,
+        _length +
+            shifts.length *
+                kSpriteStackVerticesPerSlice *
+                kSpriteStackVertexFloats,
       );
 
-      // Two triangles: TL, TR, BR and TL, BR, BL.
-      _push(
-        u0,
-        v0,
-        su0,
-        sv0,
-        anchorX,
-        anchorY,
-        ca,
-        sa,
-        squash,
-        scale,
-        lift,
-        depth,
-      );
-      _push(
-        u1,
-        v0,
-        su1,
-        sv0,
-        anchorX,
-        anchorY,
-        ca,
-        sa,
-        squash,
-        scale,
-        lift,
-        depth,
-      );
-      _push(
-        u1,
-        v1,
-        su1,
-        sv1,
-        anchorX,
-        anchorY,
-        ca,
-        sa,
-        squash,
-        scale,
-        lift,
-        depth,
-      );
-      _push(
-        u0,
-        v0,
-        su0,
-        sv0,
-        anchorX,
-        anchorY,
-        ca,
-        sa,
-        squash,
-        scale,
-        lift,
-        depth,
-      );
-      _push(
-        u1,
-        v1,
-        su1,
-        sv1,
-        anchorX,
-        anchorY,
-        ca,
-        sa,
-        squash,
-        scale,
-        lift,
-        depth,
-      );
-      _push(
-        u0,
-        v1,
-        su0,
-        sv1,
-        anchorX,
-        anchorY,
-        ca,
-        sa,
-        squash,
-        scale,
-        lift,
-        depth,
-      );
-      _sliceCount++;
+      for (final shift in shifts) {
+        // Two triangles: TL, TR, BR and TL, BR, BL, each corner shifted by the
+        // same offset so the copy is a pure translation of the quad.
+        _push(u0, v0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+            depth, color, shift);
+        _push(u1, v0, su1, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+            depth, color, shift);
+        _push(u1, v1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+            depth, color, shift);
+        _push(u0, v0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+            depth, color, shift);
+        _push(u1, v1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+            depth, color, shift);
+        _push(u0, v1, su0, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+            depth, color, shift);
+      }
+      if (ink) {
+        _inkQuadCount += shifts.length;
+      } else {
+        _sliceCount++;
+      }
     }
   }
 
@@ -245,13 +305,21 @@ class SliceQuadBatch {
     double scale,
     double lift,
     double depth,
+    Color color,
+    Offset shift,
   ) {
     final at = _length;
-    _vertices[at] = anchorX + (u * ca - v * sa) * scale;
-    _vertices[at + 1] = anchorY + ((u * sa + v * ca) * squash - lift) * scale;
-    _vertices[at + 2] = su;
-    _vertices[at + 3] = sv;
-    _vertices[at + 4] = depth;
+    _vertices[at + _kColorOffset] = color.r;
+    _vertices[at + _kColorOffset + 1] = color.g;
+    _vertices[at + _kColorOffset + 2] = color.b;
+    _vertices[at + _kColorOffset + 3] = color.a;
+    _vertices[at + _kPositionOffset] =
+        anchorX + (u * ca - v * sa) * scale + shift.dx;
+    _vertices[at + _kPositionOffset + 1] =
+        anchorY + ((u * sa + v * ca) * squash - lift) * scale + shift.dy;
+    _vertices[at + _kUvOffset] = su;
+    _vertices[at + _kUvOffset + 1] = sv;
+    _vertices[at + _kDepthOffset] = depth;
     _length = at + kSpriteStackVertexFloats;
   }
 

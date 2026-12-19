@@ -15,6 +15,8 @@ class GpuSceneStats {
     this.tooSmall = 0,
     this.slicesDrawn = 0,
     this.slicesTotal = 0,
+    this.outlined = 0,
+    this.inkQuads = 0,
     this.groundCells = 0,
     this.groundLines = 0,
     this.sky = false,
@@ -38,6 +40,12 @@ class GpuSceneStats {
   /// Cross-sections the drawn props have before the LOD.
   final int slicesTotal;
 
+  /// Props that got an outline pass.
+  final int outlined;
+
+  /// Outline quads written (four per drawn cross-section of an outlined prop).
+  final int inkQuads;
+
   /// Ground cells the backdrop pass wrote.
   final int groundCells;
 
@@ -60,6 +68,8 @@ class GpuSceneStats {
         tooSmall: tooSmall,
         slicesDrawn: slicesDrawn,
         slicesTotal: slicesTotal,
+        outlined: outlined,
+        inkQuads: inkQuads,
         groundCells: backdrop.cells,
         groundLines: backdrop.lines,
         sky: backdrop.sky,
@@ -68,7 +78,7 @@ class GpuSceneStats {
   @override
   String toString() => 'drawn $drawn, culled $culled, '
       'behind $behindCamera, too small $tooSmall, '
-      'slices $slicesDrawn/$slicesTotal, '
+      'slices $slicesDrawn/$slicesTotal, ink $outlined props/$inkQuads quads, '
       'ground $groundCells cells + $groundLines lines'
       '${sky ? ', sky' : ''}';
 }
@@ -87,13 +97,25 @@ class GpuSceneStats {
 /// The sky, the background and the ground grid are painted by
 /// [GpuBackdropBatch] before the props, in the same render pass.
 ///
-/// What it does not do yet: outline, shadow, cutout, roll, cut (dither) and
-/// motion (sway). Those props are still drawn, just without those passes.
+/// The outline of a prop is the core rasteriser's four-connected ring, emitted
+/// as four shifted copies of every slice into the `ink` batch (see
+/// [SliceQuadBatch.addInk]).
+///
+/// What it does not do yet: shadow, cutout, roll, cut (dither) and motion
+/// (sway). Those props are still drawn, just without those passes.
 class GpuSceneBatch {
   GpuSceneBatch(this.atlas);
 
   /// The atlas every stack in the scene must be packed in.
   final SpriteStackAtlas atlas;
+
+  /// Share of a prop's depth band reserved for its outline, under the body:
+  /// the ink quads sit in the middle of this slot, the body slices above it.
+  ///
+  /// Reserving it on every prop keeps the bands stable frame to frame and
+  /// leaves ink of a nearer prop above the body of a farther one, which is the
+  /// painter order the CPU scene gives the ring.
+  static const double inkBandFraction = 0.1;
 
   /// Projects [scene] for a viewport of [size] and appends one quad set per
   /// visible prop to [batch].
@@ -101,11 +123,17 @@ class GpuSceneBatch {
   /// Draws are sorted back to front by camera depth and each one gets a depth
   /// band from that order, so the depth buffer resolves overlapping props the
   /// same way the core scene's painter order does.
+  ///
+  /// Pass [ink] to also get the outline quads of the props that draw one
+  /// (`scene.drawOutlines`, `object.outline` and `scene.outlineMinimumPixels`,
+  /// exactly as the core scene decides it). [ink] is a second batch drawn in a
+  /// pass before [batch], with its own pipeline.
   GpuSceneStats addScene(
     SpriteStackScene scene,
     Size size,
-    SliceQuadBatch batch,
-  ) {
+    SliceQuadBatch batch, {
+    SliceQuadBatch? ink,
+  }) {
     final drawables = <_SceneDraw>[];
     var behindCamera = 0;
     var culled = 0;
@@ -146,10 +174,39 @@ class GpuSceneBatch {
     });
 
     final count = drawables.length;
+    final stride = count == 0 ? 0.0 : 0.96 / count;
+    final outlineFloor = scene.outlineMinimumPixels;
+    var outlined = 0;
+    var inkQuads = 0;
+
     for (var i = 0; i < count; i++) {
       final draw = drawables[i];
       final object = draw.object;
       final projection = draw.projection;
+      final bandLow = kGpuPropDepthLow + i * stride;
+      final bodyLow = bandLow + stride * inkBandFraction;
+      final bodyHigh = bandLow + stride;
+
+      if (ink != null && _wantsOutline(scene, object, projection)) {
+        ink.addInk(
+          object.stack,
+          position: projection.position,
+          color: object.outlineColor,
+          depth: bandLow + stride * inkBandFraction * 0.5,
+          shift: projection.scale,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          spacing: object.spacing,
+          frame: object.frame,
+          sliceStep: draw.step,
+          pixelSnap: object.pixelSnap,
+          anchor: SpriteStackAnchor.footprintCentre,
+        );
+        outlined++;
+        inkQuads += drawnSliceCount(object.stack.sliceCount, draw.step) * 4;
+      }
+
       batch.addStack(
         object.stack,
         position: projection.position,
@@ -161,8 +218,8 @@ class GpuSceneBatch {
         sliceStep: draw.step,
         pixelSnap: object.pixelSnap,
         anchor: SpriteStackAnchor.footprintCentre,
-        depthLow: kGpuPropDepthLow + (i / count) * 0.96,
-        depthHigh: kGpuPropDepthLow + ((i + 1) / count) * 0.96,
+        depthLow: bodyLow,
+        depthHigh: bodyHigh,
       );
     }
 
@@ -173,7 +230,23 @@ class GpuSceneBatch {
       tooSmall: tooSmall,
       slicesDrawn: slicesDrawn,
       slicesTotal: slicesTotal,
+      outlined: outlined,
+      inkQuads: inkQuads,
     );
+  }
+
+  /// Whether [object] draws its outline at this size, mirroring the core
+  /// scene's tier check.
+  bool _wantsOutline(
+    SpriteStackScene scene,
+    SpriteStackSceneObject object,
+    SpriteStackSceneProjection projection,
+  ) {
+    if (!scene.drawOutlines || !object.outline) return false;
+    final floor = scene.outlineMinimumPixels;
+    if (floor <= 0) return true;
+    return !(projection.bounds.width < floor &&
+        projection.bounds.height < floor);
   }
 
   /// Slice decimation for [object] at [projection], mirroring the core scene:
