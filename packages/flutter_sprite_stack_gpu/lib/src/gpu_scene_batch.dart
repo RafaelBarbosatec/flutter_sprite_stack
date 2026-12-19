@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'gpu_backdrop_batch.dart';
 import 'slice_quad_builder.dart';
 
 /// Counters for one [GpuSceneBatch.addScene] call, the same shape as the core
@@ -14,6 +15,9 @@ class GpuSceneStats {
     this.tooSmall = 0,
     this.slicesDrawn = 0,
     this.slicesTotal = 0,
+    this.groundCells = 0,
+    this.groundLines = 0,
+    this.sky = false,
   });
 
   /// Props written into the vertex stream.
@@ -34,14 +38,39 @@ class GpuSceneStats {
   /// Cross-sections the drawn props have before the LOD.
   final int slicesTotal;
 
+  /// Ground cells the backdrop pass wrote.
+  final int groundCells;
+
+  /// Ground grid-line segments the backdrop pass wrote.
+  final int groundLines;
+
+  /// Whether the backdrop pass painted a sky gradient (or flat background).
+  final bool sky;
+
   /// Share of the slices the LOD dropped, `0..1`.
   double get sliceLodSaving =>
       slicesTotal == 0 ? 0 : 1 - slicesDrawn / slicesTotal;
 
+  /// The same frame stats with the backdrop counters filled in from
+  /// [backdrop].
+  GpuSceneStats withBackdrop(GpuBackdropStats backdrop) => GpuSceneStats(
+        drawn: drawn,
+        culled: culled,
+        behindCamera: behindCamera,
+        tooSmall: tooSmall,
+        slicesDrawn: slicesDrawn,
+        slicesTotal: slicesTotal,
+        groundCells: backdrop.cells,
+        groundLines: backdrop.lines,
+        sky: backdrop.sky,
+      );
+
   @override
   String toString() => 'drawn $drawn, culled $culled, '
       'behind $behindCamera, too small $tooSmall, '
-      'slices $slicesDrawn/$slicesTotal';
+      'slices $slicesDrawn/$slicesTotal, '
+      'ground $groundCells cells + $groundLines lines'
+      '${sky ? ', sky' : ''}';
 }
 
 /// Projects a core [SpriteStackScene] into a [SliceQuadBatch] for the GPU.
@@ -55,9 +84,11 @@ class GpuSceneStats {
 /// keeps working through [SpriteStackScene.objectAt], and a GPU frame is only
 /// a different way to paint what the core scene already decided.
 ///
-/// What the GPU half does not do yet: sky, ground, outline, shadow, cutout,
-/// roll, cut (dither) and motion (sway). Those props are still drawn, just
-/// without those passes.
+/// The sky, the background and the ground grid are painted by
+/// [GpuBackdropBatch] before the props, in the same render pass.
+///
+/// What it does not do yet: outline, shadow, cutout, roll, cut (dither) and
+/// motion (sway). Those props are still drawn, just without those passes.
 class GpuSceneBatch {
   GpuSceneBatch(this.atlas);
 
@@ -130,8 +161,8 @@ class GpuSceneBatch {
         sliceStep: draw.step,
         pixelSnap: object.pixelSnap,
         anchor: SpriteStackAnchor.footprintCentre,
-        depthLow: 0.02 + (i / count) * 0.96,
-        depthHigh: 0.02 + ((i + 1) / count) * 0.96,
+        depthLow: kGpuPropDepthLow + (i / count) * 0.96,
+        depthHigh: kGpuPropDepthLow + ((i + 1) / count) * 0.96,
       );
     }
 

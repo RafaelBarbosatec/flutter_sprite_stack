@@ -5,14 +5,18 @@ import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'gpu_backdrop_batch.dart';
 import 'gpu_scene_batch.dart';
 import 'slice_quad_builder.dart';
+import 'solid_quad_batch.dart';
 
 const String _kShaderBundleAsset =
     'build/shaderbundles/sprite_stack.shaderbundle';
 const String _kPackageName = 'flutter_sprite_stack_gpu';
 const String _kVertexShaderName = 'SliceVertex';
 const String _kFragmentShaderName = 'SliceFragment';
+const String _kSolidVertexShaderName = 'SolidVertex';
+const String _kSolidFragmentShaderName = 'SolidFragment';
 const String _kFrameInfoUniform = 'FrameInfo';
 const String _kTextureUniform = 'tex';
 
@@ -91,6 +95,10 @@ class SpriteStackGpuRenderer {
   /// so it can also be used on its own to inspect a frame's stats headless.
   final GpuSceneBatch sceneBatch;
 
+  /// Emits the sky / background / ground of a core `SpriteStackScene` for
+  /// [renderScene]. Holds no GPU state either.
+  final GpuBackdropBatch backdropBatch = const GpuBackdropBatch();
+
   /// Counters from the last [renderScene] call: props drawn, culled and the
   /// slice LOD saving.
   GpuSceneStats lastSceneStats = const GpuSceneStats();
@@ -98,7 +106,9 @@ class SpriteStackGpuRenderer {
   gpu.ShaderLibrary? _library;
   gpu.Shader? _vertexShader;
   gpu.Shader? _fragmentShader;
+  gpu.Shader? _solidVertexShader;
   gpu.RenderPipeline? _pipeline;
+  gpu.RenderPipeline? _solidPipeline;
   gpu.Texture? _atlasTexture;
   Future<void>? _initializing;
 
@@ -107,7 +117,7 @@ class SpriteStackGpuRenderer {
   gpu.ShaderLibrary? get shaderLibrary => _library;
 
   /// Whether [initialize] has finished and [render] can be called.
-  bool get isInitialized => _pipeline != null;
+  bool get isInitialized => _pipeline != null && _solidPipeline != null;
 
   /// Loads the shader bundle and uploads the atlas texture.
   ///
@@ -121,16 +131,25 @@ class SpriteStackGpuRenderer {
     final library = await _loadShaderLibrary();
     final vertex = library[_kVertexShaderName];
     final fragment = library[_kFragmentShaderName];
-    if (vertex == null || fragment == null) {
+    final solidVertex = library[_kSolidVertexShaderName];
+    final solidFragment = library[_kSolidFragmentShaderName];
+    if (vertex == null ||
+        fragment == null ||
+        solidVertex == null ||
+        solidFragment == null) {
       throw StateError(
         'Shader bundle $_kShaderBundleAsset is missing '
-        '$_kVertexShaderName or $_kFragmentShaderName.',
+        '$_kVertexShaderName, $_kFragmentShaderName, '
+        '$_kSolidVertexShaderName or $_kSolidFragmentShaderName.',
       );
     }
     _library = library;
     _vertexShader = vertex;
     _fragmentShader = fragment;
+    _solidVertexShader = solidVertex;
     _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
+    _solidPipeline =
+        gpu.gpuContext.createRenderPipeline(solidVertex, solidFragment);
 
     final texture = gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
@@ -186,7 +205,7 @@ class SpriteStackGpuRenderer {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
     _buildBatch(batch, draws);
-    return _submit(batch, width, height, clearColor);
+    return _submit(batch, null, width, height, clearColor);
   }
 
   /// Renders the objects of a core [SpriteStackScene] into a [width] x
@@ -195,8 +214,12 @@ class SpriteStackGpuRenderer {
   /// The scene's own camera, zoom, culling thresholds and slice LOD decide
   /// what is drawn and where; [sceneBatch] turns that into quads and the GPU
   /// draws them in one call. Every stack the scene draws must be packed in
-  /// [atlas]. Sky, ground, outline, shadow and cutout passes are not drawn yet
-  /// — the props stand on the clear colour.
+  /// [atlas].
+  ///
+  /// The backdrop of the scene — its `sky` gradient (or `background` colour)
+  /// and its `ground` grid — is painted first, in the same render pass, by
+  /// [backdropBatch]. Outline, shadow, cutout, roll, cut and motion passes are
+  /// not drawn yet.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
   /// owned by the caller, dispose it when done.
@@ -208,12 +231,16 @@ class SpriteStackGpuRenderer {
   }) {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
-    lastSceneStats = sceneBatch.addScene(
+    final size = ui.Size(width.toDouble(), height.toDouble());
+    final stats = sceneBatch.addScene(
       scene,
-      ui.Size(width.toDouble(), height.toDouble()),
+      size,
       batch,
     );
-    return _submit(batch, width, height, clearColor);
+    final backdrop = SolidQuadBatch();
+    final backdropStats = backdropBatch.addBackdrop(scene, size, backdrop);
+    lastSceneStats = stats.withBackdrop(backdropStats);
+    return _submit(batch, backdrop, width, height, clearColor);
   }
 
   void _requireInitialized() {
@@ -226,11 +253,13 @@ class SpriteStackGpuRenderer {
 
   ui.Image _submit(
     SliceQuadBatch batch,
+    SolidQuadBatch? backdrop,
     int width,
     int height,
     ui.Color clearColor,
   ) {
     final context = gpu.gpuContext;
+    final hasBackdrop = backdrop != null && !backdrop.isEmpty;
 
     final target = context.createTexture(
       gpu.StorageMode.devicePrivate,
@@ -269,7 +298,6 @@ class SpriteStackGpuRenderer {
       ),
     );
 
-    pass.bindPipeline(_pipeline!);
     pass.setViewport(gpu.Viewport(width: width, height: height));
     pass.setPrimitiveType(gpu.PrimitiveType.triangle);
     pass.setCullMode(gpu.CullMode.none);
@@ -287,29 +315,49 @@ class SpriteStackGpuRenderer {
       ),
     );
 
-    if (!batch.isEmpty) {
+    if (!batch.isEmpty || hasBackdrop) {
       final host = context.createHostBuffer();
-      final stream = batch.vertices;
-      final vertexView = host.emplace(
-        stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
-      );
-      pass.bindVertexBuffer(vertexView);
-
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
         height.toDouble(),
       ]).buffer.asByteData();
-      final frameInfo = host.emplace(viewportBytes);
-      pass.bindUniform(
-        _vertexShader!.getUniformSlot(_kFrameInfoUniform),
-        frameInfo,
-      );
 
-      pass.bindTexture(
-        _fragmentShader!.getUniformSlot(_kTextureUniform),
-        _atlasTexture!,
-      );
-      pass.draw(batch.vertexCount);
+      // The backdrop first: sky at depth 0 and the ground at 0.004..0.006, so
+      // every prop (0.02 and up) paints over it.
+      if (hasBackdrop) {
+        final solidStream = backdrop.vertices;
+        final solidView = host.emplace(
+          solidStream.buffer
+              .asByteData(solidStream.offsetInBytes, solidStream.lengthInBytes),
+        );
+        final frameInfo = host.emplace(viewportBytes);
+        pass.bindPipeline(_solidPipeline!);
+        pass.bindVertexBuffer(solidView);
+        pass.bindUniform(
+          _solidVertexShader!.getUniformSlot(_kFrameInfoUniform),
+          frameInfo,
+        );
+        pass.draw(backdrop.vertexCount);
+      }
+
+      if (!batch.isEmpty) {
+        final stream = batch.vertices;
+        final vertexView = host.emplace(
+          stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
+        );
+        final frameInfo = host.emplace(viewportBytes);
+        pass.bindPipeline(_pipeline!);
+        pass.bindVertexBuffer(vertexView);
+        pass.bindUniform(
+          _vertexShader!.getUniformSlot(_kFrameInfoUniform),
+          frameInfo,
+        );
+        pass.bindTexture(
+          _fragmentShader!.getUniformSlot(_kTextureUniform),
+          _atlasTexture!,
+        );
+        pass.draw(batch.vertexCount);
+      }
     }
 
     commands.submit();
@@ -334,8 +382,8 @@ class SpriteStackGpuRenderer {
         spacing: draw.spacing,
         frame: draw.frame,
         sliceStep: draw.sliceStep,
-        depthLow: 0.02 + (i / count) * 0.96,
-        depthHigh: 0.02 + ((i + 1) / count) * 0.96,
+        depthLow: kGpuPropDepthLow + (i / count) * 0.96,
+        depthHigh: kGpuPropDepthLow + ((i + 1) / count) * 0.96,
       );
     }
   }
@@ -345,9 +393,11 @@ class SpriteStackGpuRenderer {
   void dispose() {
     _atlasTexture = null;
     _pipeline = null;
+    _solidPipeline = null;
     _initializing = null;
     _vertexShader = null;
     _fragmentShader = null;
+    _solidVertexShader = null;
     _library = null;
   }
 }

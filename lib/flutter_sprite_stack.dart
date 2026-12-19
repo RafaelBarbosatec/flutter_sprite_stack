@@ -13,6 +13,7 @@ export 'src/sprite_stack_cutout.dart';
 export 'src/sprite_stack_follow_camera.dart';
 export 'src/sprite_stack_group.dart';
 export 'src/sprite_stack_group_image_turntable.dart';
+export 'src/sprite_stack_ground_clip.dart';
 export 'src/sprite_stack_ground_texture.dart';
 export 'src/sprite_stack_homography.dart';
 export 'src/sprite_stack_mesher.dart';

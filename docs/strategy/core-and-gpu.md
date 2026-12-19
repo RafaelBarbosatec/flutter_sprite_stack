@@ -71,6 +71,16 @@ is free. The benchmark numbers stay recorded below.
    drop 3D scenes from the core entirely (that is a product call; the package
    GPU's `flutter_gpu` dependency means it does not build for web).
 
+### Status (dec/2026)
+
+1. done — `SpriteStackAtlas` (#86), pixels/masks accessors (#85), clip helpers
+   exported (0.2.0 of the GPU package).
+2. done — package skeleton, `flutter_gpu` API of 3.47+, example on a 256 px
+   target.
+3. in progress — camera/projection, culling, slice LOD and picking are shared
+   with the core scene; sky and ground landed in 0.2. Outline, shadow, cutout,
+   roll, cut and motion still missing.
+
 ## Constraints and risks
 
 - `flutter_gpu` is early preview: API unstable, requires Impeller, native-assets
