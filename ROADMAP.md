@@ -8,6 +8,11 @@ Guiding constraint: **the sprite stack stays the renderer.** The scene projects,
 sorts and positions props; the volume/mesh is geometry for later collision, not a
 second renderer.
 
+**Direction (dec/2026):** this package keeps the simple CPU renderer (software
+raster, groups, turntables — what the race game uses); the 3D scene and the
+mass-props path move to a separate `flutter_gpu` package. See
+[docs/strategy/core-and-gpu.md](docs/strategy/core-and-gpu.md).
+
 ## Ordem de trabalho (dez/2026)
 
 Prioridade acordada, do que mais destrava jogo para o que é polimento caro. Os
