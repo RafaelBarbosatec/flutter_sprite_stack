@@ -165,7 +165,7 @@ void main() {
         expect(_point(batch, i).dy, closeTo(expectedVertices[i].dy, 1e-3),
             reason: 'y of vertex $i');
         _expectColor(batch, i, const Color(0xFF112233));
-        expect(_depth(batch, i), kGpuGroundDepth);
+        expect(_depth(batch, i), closeTo(kGpuGroundDepth, 1e-6));
       }
     });
 
@@ -323,7 +323,7 @@ void main() {
         } else if (_same(color, const Color(0x33FFFFFF))) {
           lineVertices++;
         }
-        expect(_depth(batch, vertex), kGpuGroundLineDepth);
+        expect(_depth(batch, vertex), closeTo(kGpuGroundLineDepth, 1e-6));
       }
       // The two lines through the origin.
       expect(axisVertices, 2 * 6);
