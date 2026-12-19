@@ -424,6 +424,156 @@ void main() {
       expect(inkDepths[1], greaterThan(bodyDepths[0]));
       expect(inkDepths[1], lessThan(bodyDepths[1]));
     });
+
+    test('the ground shadow is a footprint quad under ink and body', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: stack);
+      final scene = _scene([object]);
+      const size = ui.Size(200, 200);
+
+      final batch = SliceQuadBatch(atlas);
+      final ink = SliceQuadBatch(atlas);
+      final shadows = SliceQuadBatch(atlas);
+      final stats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+        scene,
+        size,
+        batch,
+        ink: ink,
+        shadows: shadows,
+      );
+
+      expect(stats.shadowed, 1);
+      expect(shadows.footprintQuadCount, 1);
+      expect(shadows.sliceCount, 0);
+      expect(shadows.inkQuadCount, 0);
+      expect(shadows.vertexCount, 6);
+
+      const stride = 0.96;
+      final shadowDepth =
+          kGpuPropDepthLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
+      final inkDepth =
+          kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction * 0.5;
+      for (var vertex = 0; vertex < shadows.vertexCount; vertex++) {
+        final at = vertex * kSpriteStackVertexFloats;
+        expect(shadows.vertices[at], closeTo(object.shadowColor.r, 1e-3));
+        expect(shadows.vertices[at + 1], closeTo(object.shadowColor.g, 1e-3));
+        expect(shadows.vertices[at + 2], closeTo(object.shadowColor.b, 1e-3));
+        expect(shadows.vertices[at + 3], closeTo(object.shadowColor.a, 1e-3));
+        expect(shadows.vertices[at + 8], closeTo(shadowDepth, 1e-6));
+      }
+      // shadow < ink < body, all inside the same prop band.
+      expect(shadowDepth, lessThan(inkDepth));
+      expect(ink.inkQuadCount, 8);
+      for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
+        expect(
+          batch.vertices[vertex * kSpriteStackVertexFloats + 8],
+          greaterThan(inkDepth),
+        );
+      }
+
+      // The mask quad shares the body's anchor: its centre is the slice centre
+      // moved by (+2, +3) art pixels at the projected scale.
+      final projection = scene.projectObject(object, size)!;
+      final mask = footprints.rectFor(stack);
+      expect(shadows.vertices[6], closeTo(mask.left / footprints.width, 1e-6));
+      expect(shadows.vertices[7], closeTo(mask.top / footprints.height, 1e-6));
+      final br = 2 * kSpriteStackVertexFloats;
+      expect(shadows.vertices[br + 6],
+          closeTo(mask.right / footprints.width, 1e-6));
+      expect(shadows.vertices[br + 7],
+          closeTo(mask.bottom / footprints.height, 1e-6));
+      final scale = projection.scale;
+      final centreX = (shadows.vertices[4] + shadows.vertices[br]) / 2;
+      final anchorX = projection.position.dx.roundToDouble();
+      expect(centreX, closeTo(anchorX + kGpuShadowOffsetX * scale, 1e-4));
+    });
+
+    test('the shadow follows the scene flags, the prop flag and the atlas',
+        () async {
+      final stack = await _stack([0xFFFF0000]);
+      final other = await _stack([0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      final otherFootprints = SpriteStackFootprintAtlas.pack(
+        [other],
+        padding: 0,
+      );
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+        other.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: stack);
+      const size = ui.Size(200, 200);
+
+      final batch = GpuSceneBatch(atlas, footprints: footprints);
+
+      // No shadow batch: nothing is emitted and the stats say so.
+      final plain =
+          batch.addScene(_scene([object]), size, SliceQuadBatch(atlas));
+      expect(plain.shadowed, 0);
+
+      final scene = _scene([object]);
+      final shadows = SliceQuadBatch(atlas);
+      expect(
+          batch
+              .addScene(scene, size, SliceQuadBatch(atlas), shadows: shadows)
+              .shadowed,
+          1);
+
+      // The scene-wide flag.
+      scene.drawShadows = false;
+      expect(
+          batch
+              .addScene(scene, size, SliceQuadBatch(atlas),
+                  shadows: SliceQuadBatch(atlas))
+              .shadowed,
+          0);
+      scene.drawShadows = true;
+
+      // The per-prop flag.
+      object.shadow = false;
+      expect(
+          batch
+              .addScene(scene, size, SliceQuadBatch(atlas),
+                  shadows: SliceQuadBatch(atlas))
+              .shadowed,
+          0);
+      object.shadow = true;
+
+      // The size floor of the detail tier.
+      scene.shadowMinimumPixels = 10000;
+      expect(
+          batch
+              .addScene(scene, size, SliceQuadBatch(atlas),
+                  shadows: SliceQuadBatch(atlas))
+              .shadowed,
+          0);
+      scene.shadowMinimumPixels = 0;
+
+      // A mask atlas that does not hold the stack.
+      final without = GpuSceneBatch(atlas, footprints: otherFootprints);
+      expect(
+          without
+              .addScene(scene, size, SliceQuadBatch(atlas),
+                  shadows: SliceQuadBatch(atlas))
+              .shadowed,
+          0);
+
+      // No mask atlas at all.
+      expect(
+          GpuSceneBatch(atlas)
+              .addScene(scene, size, SliceQuadBatch(atlas),
+                  shadows: SliceQuadBatch(atlas))
+              .shadowed,
+          0);
+    });
   });
 }
 

@@ -35,6 +35,11 @@ const int _kUvOffset = 6;
 /// Offset of the depth inside a vertex, in floats.
 const int _kDepthOffset = 8;
 
+/// Art-pixel offset of a ground shadow from the ground slice centre: the same
+/// (+2, +3) the CPU rasteriser uses for the footprint it paints under a prop.
+const double kGpuShadowOffsetX = 2;
+const double kGpuShadowOffsetY = 3;
+
 /// Builds the vertex stream one frame of sprite stacks is drawn from.
 ///
 /// Every drawn cross-section becomes one textured quad in **screen space**,
@@ -69,6 +74,7 @@ class SliceQuadBatch {
   int _length = 0;
   int _sliceCount = 0;
   int _inkQuadCount = 0;
+  int _footprintQuadCount = 0;
 
   /// Number of vertices written so far.
   int get vertexCount => _length ~/ kSpriteStackVertexFloats;
@@ -79,8 +85,12 @@ class SliceQuadBatch {
   /// Number of outline quads written by [addInk] so far (four per slice).
   int get inkQuadCount => _inkQuadCount;
 
+  /// Number of ground-shadow quads written by [addFootprint] so far.
+  int get footprintQuadCount => _footprintQuadCount;
+
   /// Whether nothing has been written yet.
-  bool get isEmpty => _sliceCount == 0 && _inkQuadCount == 0;
+  bool get isEmpty =>
+      _sliceCount == 0 && _inkQuadCount == 0 && _footprintQuadCount == 0;
 
   /// The vertex stream written so far: [vertexCount] vertices of
   /// [kSpriteStackVertexFloats] floats each. A view, not a copy.
@@ -91,6 +101,7 @@ class SliceQuadBatch {
     _length = 0;
     _sliceCount = 0;
     _inkQuadCount = 0;
+    _footprintQuadCount = 0;
   }
 
   /// Appends the quads for [stack] at [position].
@@ -189,6 +200,64 @@ class SliceQuadBatch {
       fixedDepth: true,
       ink: true,
     );
+  }
+
+  /// Appends the ground shadow of one stack: a flat quad sampling the stack's
+  /// footprint mask ([uvRect] in the mask texture, [maskSize] art pixels),
+  /// drawn like one more cross-section [kGpuShadowOffsetX],
+  /// [kGpuShadowOffsetY] art pixels from the ground slice centre — the place
+  /// and shape the CPU rasteriser paints the footprint.
+  ///
+  /// The texture's alpha channel is the coverage (the ink shader already reads
+  /// `texture(...).a` as coverage), so [color] is the shadow colour and its
+  /// alpha is its opacity, `0x55000000` by default in the core.
+  ///
+  /// [position] is the bottom-centre of the ground slice, the anchor [addStack]
+  /// takes. [depth] has to sit under the stack's ink and body slots: the
+  /// shadow lies on the floor.
+  void addFootprint({
+    required Offset position,
+    required Size maskSize,
+    required Rect uvRect,
+    required Color color,
+    double depth = 0,
+    double yaw = 0,
+    double pitch = SpriteStack.defaultPitch,
+    double scale = 1,
+    bool pixelSnap = true,
+  }) {
+    final squash = SpriteStack.squashFor(pitch);
+    final ca = math.cos(yaw);
+    final sa = math.sin(yaw);
+    final halfWidth = maskSize.width / 2;
+    final halfHeight = maskSize.height / 2;
+    final anchorX = pixelSnap ? position.dx.roundToDouble() : position.dx;
+    final rawAnchorY = position.dy - maskSize.height * squash * scale / 2;
+    final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+    // The rasteriser draws the footprint at the ground slice centre moved by
+    // (+2, +3) art pixels in its buffer, and one buffer pixel maps to `scale`
+    // screen pixels.
+    final cx = anchorX + kGpuShadowOffsetX * scale;
+    final cy = anchorY + kGpuShadowOffsetY * scale;
+
+    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    final u0 = -halfWidth;
+    final u1 = halfWidth;
+    final v0 = -halfHeight;
+    final v1 = halfHeight;
+    _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
+        depth, color, Offset.zero);
+    _push(u1, v0, uvRect.right, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
+        depth, color, Offset.zero);
+    _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
+        depth, color, Offset.zero);
+    _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
+        depth, color, Offset.zero);
+    _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
+        depth, color, Offset.zero);
+    _push(u0, v1, uvRect.left, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
+        depth, color, Offset.zero);
+    _footprintQuadCount++;
   }
 
   void _emitSlices(
