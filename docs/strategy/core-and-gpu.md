@@ -7,7 +7,7 @@ Agreed direction after the Canvas quad-path experiment (PR #81 / #82 / #83).
 | package | renderer | platforms | what it owns |
 | --- | --- | --- | --- |
 | `flutter_sprite_stack` (this repo) | Dart / `Canvas` | everywhere, incl. web | the **simple CPU approach** used by the race game: `SpriteStack` software rasterizer, `SpriteStackGroup`, turntables (single and group), `StackMotion`, `SliceCut`, `sliceStep`, footprint masks, bounds geometry |
-| `flutter_sprite_stack_gpu` (new repo) | `flutter_gpu` + Impeller | mobile / desktop, **no web** | the 3D scene and the mass-props path: instancing, depth by lift, per-art-pixel shader, 2D atlas, low-res `GpuImageSurface` + nearest blit, `SpriteStackScene` (camera, ground, sky, picking, cutout, LOD) |
+| `flutter_sprite_stack_gpu` (`packages/` here) | `flutter_gpu` + Impeller | mobile / desktop, **no web** | the 3D scene and the mass-props path: instancing, depth by lift, per-art-pixel shader, 2D atlas, low-res `GpuImageSurface` + nearest blit, `SpriteStackScene` (camera, ground, sky, picking, cutout, LOD) |
 
 Rationale: the CPU scene layer does not scale to a crowd of props — it costs
 O(props × pixels × slices) in Dart per frame, and the pieces that fix that
@@ -75,7 +75,11 @@ is free. The benchmark numbers stay recorded below.
 
 - `flutter_gpu` is early preview: API unstable, requires Impeller, native-assets
   shader build, docs suggest the master channel. The GPU package starts 0.x and
-  the core never imports it.
+  the core never imports it. Flutter 3.41.2 stable already ships it as an SDK
+  package, without `GpuImageSurface` — a render target is presented with
+  `Texture.asImage()`.
+- The GPU package lives in `packages/flutter_sprite_stack_gpu/` in this repo
+  (same monorepo, path dependency on the core).
 - The pixel-a-pixel tests live in the core against the software rasterizer; GPU
   parity tests will need a device/Impeller integration test, not plain
   `flutter test`.
