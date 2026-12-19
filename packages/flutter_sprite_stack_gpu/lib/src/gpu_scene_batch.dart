@@ -175,7 +175,6 @@ class GpuSceneBatch {
 
     final count = drawables.length;
     final stride = count == 0 ? 0.0 : 0.96 / count;
-    final outlineFloor = scene.outlineMinimumPixels;
     var outlined = 0;
     var inkQuads = 0;
 
