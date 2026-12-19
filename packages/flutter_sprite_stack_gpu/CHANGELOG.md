@@ -1,3 +1,26 @@
+## 0.2.0
+
+- **Scene backdrop on the GPU**: `renderScene` now paints the scene's `sky`
+  gradient (or its flat `background`), then its `ground` grid — painted cells
+  (`colorAt`, mosaic `texture`, `checker`, `fill`, `fadeColor` by depth,
+  `followCamera`) and the `step` lines — before the props, in the same render
+  pass.
+- `GpuBackdropBatch` is the headless half: it emits those quads into a
+  `SolidQuadBatch` (`x, y, depth, r, g, b, a`), using the scene's own
+  `projectPoint` and the core's near-plane and viewport clipping, so the floor
+  lands where the CPU scene paints it.
+- New `SolidVertex` / `SolidFragment` shaders and a second pipeline; the
+  backdrop sits at depth 0 (sky), 0.004 (cells) and 0.006 (lines), under every
+  prop band (0.02 and up).
+- `GpuSceneStats` gained `groundCells`, `groundLines` and `sky`.
+- Core: `clipGroundPolygonToRect` and `clipGroundSegmentToRect` are exported
+  (they were internal), so a custom renderer can clip ground geometry the same
+  way.
+- `example/`: the 15-robot scene now sits on a checker floor under a gradient
+  sky.
+- Still not drawn in scene mode: outline, shadow, cutout, roll, cut, motion and
+  the perspective ground texture.
+
 ## 0.1.0
 
 - Initial package: `SpriteStackGpuRenderer` (atlas texture upload, one vertex

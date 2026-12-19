@@ -112,9 +112,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     }
   }
 
-  /// A small diorama: the robot on a 5x3 grid under an orbiting camera. The
-  /// core scene decides the projection, the culling and the slice LOD; the GPU
-  /// only paints the quads.
+  /// A small diorama: the robot on a 5x3 grid under an orbiting camera, on a
+  /// checker floor below a gradient sky. The core scene decides the
+  /// projection, the culling, the slice LOD and the colours of the sky and
+  /// ground; the GPU only paints the quads.
   SpriteStackScene _buildScene(SpriteStack stack) {
     final objects = <SpriteStackSceneObject>[];
     for (var row = -1; row <= 1; row++) {
@@ -131,6 +132,21 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     return SpriteStackScene(
       camera: SpriteStackCamera.orbit(yaw: 0.6, pitch: 0.55, distance: 900),
       zoom: 1.5,
+      sky: const SpriteStackSky(
+        top: Color(0xFF08111C),
+        horizon: Color(0xFF25405A),
+        bottom: Color(0xFF0E1822),
+      ),
+      ground: const SpriteStackGround(
+        extent: 900,
+        step: 100,
+        cellSize: 100,
+        checker: <Color>[Color(0xFF1A2836), Color(0xFF1F3040)],
+        color: Color(0x1AFFFFFF),
+        axisColor: Color(0x33FFFFFF),
+        fadeColor: Color(0xFF0E1822),
+        fadeDistance: 1500,
+      ),
       objects: objects,
     );
   }

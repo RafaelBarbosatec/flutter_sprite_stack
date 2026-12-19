@@ -1,6 +1,6 @@
 import 'dart:ui' show Offset, Rect;
 
-import 'package:flutter_sprite_stack/src/sprite_stack_ground_clip.dart';
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

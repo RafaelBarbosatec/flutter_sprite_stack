@@ -2,6 +2,13 @@
 
 ### Added
 
+- **`clipGroundPolygonToRect` and `clipGroundSegmentToRect` are public.** They
+  were internal helpers of the scene's ground pass: Sutherland–Hodgman and
+  Liang–Barsky clipping of already-projected ground geometry against the
+  viewport, which bounds coordinates that a point just in front of the near
+  plane projects millions of pixels away. A custom renderer (the GPU package)
+  can now clip its own floor the same way instead of reimplementing it.
+
 - **`SpriteStackAtlas.pack(stacks)`: many stacks in one texture.** Every
   cross-section of every frame of every stack is laid out in a single
   `ui.Image` (`sliceRect(stack, slice:, frame:)` returns the source rectangle,

@@ -20,8 +20,10 @@ many-props path.
 ## What it does
 
 - **One atlas texture** for the whole set (`SpriteStackAtlas.pack` from the core).
-- **One vertex buffer, one draw call** per frame: every drawn cross-section of
-  every stack becomes a screen-space quad (`x, y, u, v, depth`).
+- **One vertex buffer, one draw call for the props** per frame: every drawn
+  cross-section of every stack becomes a screen-space quad (`x, y, u, v,
+  depth`). The scene backdrop (sky + ground) is one more buffer and one more
+  draw (`x, y, depth, r, g, b, a`) in the same pass.
 - **Depth instead of sorting**: each slice's depth comes from its lift, and
   each stack gets a depth band from the painter order, so a chassis and its
   steering wheels or two neighbouring props occlude each other at slice
@@ -32,6 +34,12 @@ many-props path.
   paints its props with the scene's own camera, projection, culling and slice
   LOD — same numbers the CPU scene would use, so a scene looks the same in both
   renderers and picking keeps working through `SpriteStackScene.objectAt`.
+- **Scene backdrop**: the scene's `sky` gradient (or flat `background`) and its
+  `ground` grid — painted cells from `colorAt` / mosaic `texture` / `checker`
+  / `fill`, the depth `fadeColor`, `followCamera`, and the grid `step` lines —
+  are emitted by `GpuBackdropBatch` into a `SolidQuadBatch` (flat-coloured
+  quads, second pipeline) and painted in the same render pass, under every
+  prop.
 
 ## Usage
 
@@ -107,10 +115,18 @@ Properties are anchored on their footprint centre
 (`SpriteStackAnchor.footprintCentre`), like the CPU scene, and
 `scene.objectAt(screen, size)` picks them because the projection is shared.
 
-Not drawn yet in scene mode: sky and ground, outlines, ground shadows, the
-cutout window, `roll`, `SliceCut` dither and `StackMotion` sway. Props are
-still drawn on the clear colour, and the CPU scene remains the reference for
-those passes.
+The backdrop rides the same pass: `sky` (a two-stop gradient anchored to the
+horizon, plus the colour below it), `background` when there is no sky, and
+`ground` (cells and grid lines, clipped at the near plane and to the
+viewport exactly like the core scene, using
+`SpriteStackScene.projectPoint`). The counters land in
+`renderer.lastSceneStats.groundCells` / `groundLines` / `sky`.
+
+Not drawn yet in scene mode: outlines, ground shadows, the cutout window,
+`roll`, `SliceCut` dither, `StackMotion` sway and the perspective ground
+texture (`SpriteStackGroundTextureMode.perspective`) — cells still take the
+texture's mosaic colours. The CPU scene remains the reference for those
+passes.
 
 ## Requirements
 
@@ -124,8 +140,9 @@ those passes.
 
 `example/` renders three rotating robots on a 256×256 target with sliders for
 pitch, scale, spacing and slice step, and switches (view-in-ar button) to a
-15-robot `SpriteStackScene` under an orbiting camera showing culling and slice
-LOD stats. The platform runners are not checked in;
+15-robot `SpriteStackScene` under an orbiting camera, on a checker floor below a
+gradient sky, showing culling, slice LOD and ground stats. The platform runners
+are not checked in;
 generate the ones you need once and run on a device:
 
 ```sh
@@ -138,5 +155,5 @@ flutter run -d macos   # or an iOS/Android device
 
 Outline, ground shadow, `SliceCut`, `StackMotion`, `SpriteStackGroup` parts and
 multi-frame animation are not drawn; the slice LOD (`sliceStep`) is. In scene
-mode the sky, ground, cutout window and roll are still missing too. Those
-passes and a device benchmark are the next milestones.
+mode the cutout window, roll and the perspective ground texture are still
+missing too. Those passes and a device benchmark are the next milestones.

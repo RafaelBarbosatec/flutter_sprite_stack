@@ -6,5 +6,13 @@
     "SliceFragment": {
         "type": "fragment",
         "file": "shaders/slice.frag"
+    },
+    "SolidVertex": {
+        "type": "vertex",
+        "file": "shaders/solid.vert"
+    },
+    "SolidFragment": {
+        "type": "fragment",
+        "file": "shaders/solid.frag"
     }
 }
