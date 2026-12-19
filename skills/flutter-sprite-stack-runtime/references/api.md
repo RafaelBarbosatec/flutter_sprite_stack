@@ -270,6 +270,36 @@ SpriteStackImageTurntable(stack, {
 | `draw(canvas, position, yaw)` | Texture, or a live render until that bucket exists |
 | `dispose()` | Releases every texture |
 
+## SpriteStackAtlas
+
+Packs every cross-section of every frame of a set of stacks into one `ui.Image`,
+for a renderer that batches a whole scene from one texture. Slices are packed
+individually (a strip wider than `maxWidth` still fits) with transparent
+`padding` between them.
+
+```dart
+final atlas = await SpriteStackAtlas.pack(
+  [car, tree, house], {
+  int maxWidth = 4096, int maxHeight = 4096, int padding = 1,
+});
+
+final rect = atlas.sliceRect(car, slice: 7, frame: 0);
+```
+
+| Member | Meaning |
+| --- | --- |
+| `width`, `height` | Atlas size in pixels |
+| `image` | The packed `ui.Image` |
+| `rgbaPixels` | Same buffer as RGBA bytes, for a GPU upload |
+| `sliceRect(stack, {required slice, frame = 0})` | Source rect of one cross-section (frame is clamped, slice out of range throws `RangeError`) |
+| `contains(stack)` | Whether the stack is packed |
+| `dispose()` | Releases the texture |
+
+`pack` throws `ArgumentError` for an empty list, a non-positive bound, negative
+padding or a single slice wider than `maxWidth`, and `StateError` when the set
+does not fit `maxWidth`/`maxHeight` or a stack was built with `fromImage` (its
+pixels cannot be read synchronously). A stack listed twice is packed once.
+
 ## SpriteStackCache
 
 | Member | Meaning |

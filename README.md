@@ -1080,6 +1080,7 @@ produces.
 | `withHueShift(fromHue:, toHue:)` | New stack with a hue window rotated |
 | `SpriteStackTurntable(stack, buckets:, ...)` | Lazily baked yaw frames |
 | `SpriteStackImageTurntable(stack, buckets:, ...)` | Lazily baked yaw textures |
+| `SpriteStackAtlas.pack(stacks, maxWidth:, maxHeight:, padding:)` | Packs every slice of the set into one texture (`sliceRect(stack, slice:, frame:)`) |
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads and plays a frame atlas |
 | `SpriteStackAnimation` | Timing, loop, ping-pong, `play`/`stop`/`reset` |
