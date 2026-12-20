@@ -147,7 +147,9 @@ If the scene is over budget: raise `minimumProjectedPixels` (drop specks), keep
   give vertex counts to assert on).
 - `scene_budget.py` on the planned scene: no errors, slices/quads in budget.
 - `validate_stack.py --strict` on every asset (no gaps, no pivot drift, hard
-  alpha, slice 0 not empty).
+  alpha, slice 0 not empty). A clip that bounces or jumps keeps headroom: its
+  low frames leave top slices empty, which `--strict` flags — validate those
+  without it and note the reason.
 - If the game is interactive: the picking/placement rules have headless tests
   (which cell a pointer maps to, blocked drops), and the drag was tried on a
   device — `objectAt` is bounds-based, so check that the tap target feels right

@@ -91,7 +91,9 @@ Check the sheet before you carve; a bad sheet cannot be saved by the carver.
 ## Rendering checklist (before calling an asset done)
 
 - [ ] `validate_stack.py --strict` clean (dimensions, gaps, pivot drift,
-      alpha).
+      alpha). The one exception: a clip that moves the body vertically (bounce,
+      jump) legitimately leaves the top slices empty on its low frames — keep
+      that headroom, validate without `--strict`, and note it.
 - [ ] Seen rendered at the real pitch/spacing — the carver's `--preview` or the
       upstream `viewer.html`, ideally the actual game at device scale.
 - [ ] A full turn shows no part appearing/disappearing (thin part, gap, hollow).
