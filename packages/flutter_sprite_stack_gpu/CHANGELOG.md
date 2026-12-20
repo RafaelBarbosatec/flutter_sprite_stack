@@ -19,6 +19,14 @@
   trees in the corners, a chase camera (`SpriteStackFollowCamera`), a cutout
   that follows the car and a bump against the houses and trees.
 - Still not drawn: the perspective ground texture.
+- **Fixed on GLES devices**: `slice.frag` kept the 4x4 Bayer dither table as a
+  `const int[16]`, which GLSL ES 1.00 — the dialect Impeller's GLES backend
+  recompiles the bundle to at runtime — rejects ("array constructors
+  forbidden"), so the fragment shader failed to compile, the pipeline never
+  linked and the first draw threw `Failed to append draw`. The matrix is now
+  computed with float arithmetic (`bayer2` / `bayerThreshold`), the same 16
+  values. `test/shader_source_test.dart` fails if an array constructor or a
+  bitwise operator creeps back into `shaders/`.
 
 ## 0.6.0
 
