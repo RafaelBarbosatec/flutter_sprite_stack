@@ -7,6 +7,8 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'drive_car.dart';
+
 /// Side of the GPU render target, in target pixels. One target pixel is one
 /// sprite-stack art pixel, so the result is blown up with nearest filtering
 /// and keeps the stepped silhouette.
@@ -80,7 +82,7 @@ class GpuDemoPage extends StatefulWidget {
 }
 
 class _GpuDemoPageState extends State<GpuDemoPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   SpriteStack? _robot;
   SpriteStack? _house;
   SpriteStack? _tree;
@@ -136,11 +138,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     lookAhead: 40,
     height: 26,
   );
-  Offset _carPos = Offset.zero;
-  double _carYaw = 0;
-  double _carSpeed = 0;
-  final List<Rect> _solidRects = <Rect>[];
-  final FocusNode _focusNode = FocusNode();
+  final DriveCar _driveCar = DriveCar();
   bool _driveUp = false;
   bool _driveDown = false;
   bool _driveLeft = false;
@@ -165,11 +163,25 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   @override
   void initState() {
     super.initState();
+    // Keys are read straight from the hardware keyboard instead of a focused
+    // `KeyboardListener`: the FocusManager's default shortcut for the arrow
+    // keys moves focus to the nearest control, so the key-up would be
+    // delivered elsewhere and the throttle would stay held.
+    HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addObserver(this);
     _bootstrap();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Switching apps swallows the key-up: drop every held input.
+    if (state != AppLifecycleState.resumed) _clearDriveInput();
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.dispose();
     _frame?.dispose();
     _renderer?.dispose();
@@ -178,7 +190,6 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _house?.dispose();
     _tree?.dispose();
     _car?.dispose();
-    _focusNode.dispose();
     super.dispose();
   }
 
@@ -354,10 +365,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
 
   /// A residential block: streets on a grid painted into the ground cells, one
   /// house per block, trees in the corners. Everything solid goes into
-  /// [_solidRects] so the car can bump into it.
+  /// [_driveCar]'s solids so the car can bump into it.
   SpriteStackScene _buildWorld() {
     final objects = <SpriteStackSceneObject>[];
     final random = math.Random(11);
+    _driveCar.solids.clear();
     for (var i = -3; i < 3; i++) {
       for (var j = -3; j < 3; j++) {
         final cx = (i + 0.5) * _kBlockPitch;
@@ -371,7 +383,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             yaw: random.nextInt(4) * math.pi / 2,
           ),
         );
-        _solidRects.add(
+        _driveCar.solids.add(
           Rect.fromCenter(
             center: Offset(cx, cy),
             width: 48 * houseScale * 0.8,
@@ -395,7 +407,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
               ),
             ),
           );
-          _solidRects.add(
+          _driveCar.solids.add(
             Rect.fromCenter(
               center: Offset(tx, ty),
               width: 10 * treeScale,
@@ -407,18 +419,23 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     }
     final car = SpriteStackSceneObject(
       stack: _car!,
-      position: SpriteStackPoint(_carPos.dx, _carPos.dy, 0),
-      yaw: _carYaw,
+      position:
+          SpriteStackPoint(_driveCar.position.dx, _driveCar.position.dy, 0),
+      yaw: _driveCar.yaw,
       scale: 1,
     );
     _worldCar = car;
     objects.add(car);
     return SpriteStackScene(
       camera: SpriteStackCamera.orbit(
-        yaw: _carYaw,
+        yaw: _driveCar.yaw,
         pitch: 0.6,
         distance: 800,
-        target: SpriteStackPoint(_carPos.dx, _carPos.dy, 26),
+        target: SpriteStackPoint(
+          _driveCar.position.dx,
+          _driveCar.position.dy,
+          26,
+        ),
       ),
       zoom: 1.0,
       sky: const SpriteStackSky(
@@ -459,88 +476,39 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   }
 
   /// Arcade car physics: throttle / brake, steering that needs speed, and a
-  /// bump against the houses and trees.
+  /// bump against the houses and trees. The handling itself lives in
+  /// [DriveCar] so it can be tested headlessly.
   void _drive(double dt, {required double throttle, required double steer}) {
-    const maxSpeed = 240.0;
-    const reverseMax = 80.0;
-    const accel = 260.0;
-    const brake = 420.0;
-    const drag = 140.0;
-    if (throttle > 0) {
-      _carSpeed += accel * dt;
-    } else if (throttle < 0) {
-      _carSpeed -= brake * dt;
-    } else {
-      final decel = drag * dt;
-      _carSpeed =
-          _carSpeed.abs() <= decel ? 0 : _carSpeed - _carSpeed.sign * decel;
-    }
-    _carSpeed = _carSpeed.clamp(-reverseMax, maxSpeed).toDouble();
-    final grip = (_carSpeed.abs() / maxSpeed).clamp(0.0, 1.0);
-    if (steer != 0 && grip > 0) {
-      _carYaw -= steer * dt * 2.2 * grip * (_carSpeed < 0 ? -1 : 1);
-    }
-    final forward = SpriteStackFollowCamera.forwardOf(_carYaw);
-    _carPos += Offset(forward.x, forward.y) * (_carSpeed * dt);
-    _resolveCollisions();
+    _driveCar.step(dt, throttle: throttle, steer: steer);
   }
 
-  void _resolveCollisions() {
-    const radius = 13.0;
-    final forward = SpriteStackFollowCamera.forwardOf(_carYaw);
-    for (final rect in _solidRects) {
-      for (final along in const <double>[-22, 0, 22]) {
-        final probe = _carPos + Offset(forward.x, forward.y) * along;
-        final nearest = Offset(
-          probe.dx.clamp(rect.left, rect.right).toDouble(),
-          probe.dy.clamp(rect.top, rect.bottom).toDouble(),
-        );
-        final delta = probe - nearest;
-        final distance = delta.distance;
-        if (distance >= radius) continue;
-        if (distance < 1e-4) {
-          // The probe is inside: leave through the closest edge.
-          final left = probe.dx - rect.left;
-          final right = rect.right - probe.dx;
-          final top = probe.dy - rect.top;
-          final bottom = rect.bottom - probe.dy;
-          final smallest = math.min(
-            math.min(left, right),
-            math.min(top, bottom),
-          );
-          if (smallest == left) {
-            _carPos += Offset(-(smallest + radius), 0);
-          } else if (smallest == right) {
-            _carPos += Offset(smallest + radius, 0);
-          } else if (smallest == top) {
-            _carPos += Offset(0, -(smallest + radius));
-          } else {
-            _carPos += Offset(0, smallest + radius);
-          }
-        } else {
-          _carPos += delta / distance * (radius - distance);
-        }
-        _carSpeed *= 0.4;
-        break;
-      }
-    }
-  }
-
-  /// Moves the car object and the chase camera to [_carPos] / [_carYaw].
+  /// Moves the car object and the chase camera to the car's pose.
   void _syncCar(double dt) {
     final car = _worldCar;
     if (car != null) {
-      car.position = SpriteStackPoint(_carPos.dx, _carPos.dy, 0);
-      car.yaw = _carYaw;
+      car.position = SpriteStackPoint(
+        _driveCar.position.dx,
+        _driveCar.position.dy,
+        0,
+      );
+      car.yaw = _driveCar.yaw;
     }
     final world = _world;
     if (world != null) {
-      final forward = SpriteStackFollowCamera.forwardOf(_carYaw);
+      final forward = _driveCar.forward;
       _follow.update(
         world.camera,
-        subject: SpriteStackPoint(_carPos.dx, _carPos.dy, 0),
-        yaw: _carYaw,
-        velocity: forward * _carSpeed,
+        subject: SpriteStackPoint(
+          _driveCar.position.dx,
+          _driveCar.position.dy,
+          0,
+        ),
+        yaw: _driveCar.yaw,
+        velocity: SpriteStackPoint(
+          forward.dx * _driveCar.speed,
+          forward.dy * _driveCar.speed,
+          0,
+        ),
         dt: dt,
       );
       world.update(dt);
@@ -552,12 +520,35 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final world = _world;
     if (world == null) return;
     world.camera
-      ..yaw = _carYaw
-      ..target = SpriteStackPoint(_carPos.dx, _carPos.dy, 26);
+      ..yaw = _driveCar.yaw
+      ..target = SpriteStackPoint(
+        _driveCar.position.dx,
+        _driveCar.position.dy,
+        26,
+      );
   }
 
-  void _onKey(KeyEvent event) {
+  /// Drops every held drive input.
+  void _clearDriveInput() {
+    _driveUp = false;
+    _driveDown = false;
+    _driveLeft = false;
+    _driveRight = false;
+  }
+
+  /// The global keyboard handler.
+  ///
+  /// It reads the hardware keyboard instead of a focused `KeyboardListener`
+  /// on purpose: Flutter's default shortcut for the arrow keys is
+  /// `DirectionalFocusIntent`, which moves focus to the nearest control — the
+  /// listener then never saw the key-up and the throttle stayed held (the car
+  /// would not stop, and pressing down cancelled out against the stuck up).
+  /// Returning `true` (handled) in the Drive mode keeps the arrows for the
+  /// car; the other modes leave them to the framework.
+  bool _onKey(KeyEvent event) {
     final down = event is KeyDownEvent || event is KeyRepeatEvent;
+    final up = event is KeyUpEvent;
+    if (!down && !up) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
       _driveUp = down;
@@ -570,7 +561,13 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     } else if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.keyD) {
       _driveRight = down;
+    } else {
+      return false;
     }
+    // Consume the key — the key-up included — only while driving, so the
+    // framework does not steal the arrows for focus traversal; the other modes
+    // leave them to the UI.
+    return _mode == _DemoMode.drive;
   }
 
   void _onTick(Duration elapsed) {
@@ -750,6 +747,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
 
   void _setMode(_DemoMode mode) {
     if (mode == _mode) return;
+    _clearDriveInput();
     setState(() => _mode = mode);
     if (mode == _DemoMode.drive) {
       _syncCar(0);
@@ -778,9 +776,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _stressPitch = 0.62;
           _stressZoom = 1.0;
         case _DemoMode.drive:
-          _carPos = Offset.zero;
-          _carYaw = 0;
-          _carSpeed = 0;
+          _driveCar.reset();
+          _clearDriveInput();
           _syncCar(0);
           _snapCamera();
       }
@@ -824,100 +821,97 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           IconButton(
             tooltip: _spinning ? 'Pause' : 'Play',
             icon: Icon(_spinning ? Icons.pause : Icons.play_arrow),
-            onPressed: () => setState(() => _spinning = !_spinning),
+            onPressed: () {
+              if (_spinning) _clearDriveInput();
+              setState(() => _spinning = !_spinning);
+            },
           ),
         ],
       ),
-      body: KeyboardListener(
-        focusNode: _focusNode,
-        autofocus: true,
-        onKeyEvent: _onKey,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: Center(
-                  child: _frame == null
-                      ? const CircularProgressIndicator()
-                      : Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: AspectRatio(
-                            aspectRatio: 1,
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.grab,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onScaleStart: _mode == _DemoMode.drive
-                                    ? null
-                                    : _onScaleStart,
-                                onScaleUpdate: _mode == _DemoMode.drive
-                                    ? null
-                                    : _onScaleUpdate,
-                                child: CustomPaint(
-                                  painter: _FramePainter(_frame),
-                                  size: Size.infinite,
-                                ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: _frame == null
+                    ? const CircularProgressIndicator()
+                    : Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: AspectRatio(
+                          aspectRatio: 1,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.grab,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onScaleStart: _mode == _DemoMode.drive
+                                  ? null
+                                  : _onScaleStart,
+                              onScaleUpdate: _mode == _DemoMode.drive
+                                  ? null
+                                  : _onScaleUpdate,
+                              child: CustomPaint(
+                                painter: _FramePainter(_frame),
+                                size: Size.infinite,
                               ),
                             ),
                           ),
                         ),
-                ),
+                      ),
               ),
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Text(
-                  _mode == _DemoMode.sprites
-                      ? 'drag: turn · pinch: scale'
-                      : _mode == _DemoMode.drive
-                          ? 'arrows / WASD, or hold the buttons'
-                          : 'drag: orbit · pinch: zoom',
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(
+                _mode == _DemoMode.sprites
+                    ? 'drag: turn · pinch: scale'
+                    : _mode == _DemoMode.drive
+                        ? 'arrows / WASD, or hold the buttons'
+                        : 'drag: orbit · pinch: zoom',
+                style: Theme.of(context).textTheme.labelSmall,
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: SegmentedButton<_DemoMode>(
-                  showSelectedIcon: false,
-                  segments: const <ButtonSegment<_DemoMode>>[
-                    ButtonSegment<_DemoMode>(
-                      value: _DemoMode.sprites,
-                      label: Text('Sprites'),
-                    ),
-                    ButtonSegment<_DemoMode>(
-                      value: _DemoMode.scene,
-                      label: Text('Scene'),
-                    ),
-                    ButtonSegment<_DemoMode>(
-                      value: _DemoMode.stress,
-                      label: Text('Stress'),
-                    ),
-                    ButtonSegment<_DemoMode>(
-                      value: _DemoMode.drive,
-                      label: Text('Drive'),
-                    ),
-                  ],
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    padding: WidgetStatePropertyAll<EdgeInsets>(
-                      EdgeInsets.symmetric(horizontal: 8),
-                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SegmentedButton<_DemoMode>(
+                showSelectedIcon: false,
+                segments: const <ButtonSegment<_DemoMode>>[
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.sprites,
+                    label: Text('Sprites'),
                   ),
-                  selected: <_DemoMode>{_mode},
-                  onSelectionChanged: (selection) => _setMode(selection.first),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.scene,
+                    label: Text('Scene'),
+                  ),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.stress,
+                    label: Text('Stress'),
+                  ),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.drive,
+                    label: Text('Drive'),
+                  ),
+                ],
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  padding: WidgetStatePropertyAll<EdgeInsets>(
+                    EdgeInsets.symmetric(horizontal: 8),
+                  ),
                 ),
+                selected: <_DemoMode>{_mode},
+                onSelectionChanged: (selection) => _setMode(selection.first),
               ),
-              ..._controls(),
-              Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 12),
-                child: Text(
-                  _footer(stats),
-                  style: Theme.of(context).textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
+            ),
+            ..._controls(),
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 12),
+              child: Text(
+                _footer(stats),
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1113,7 +1107,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             'ink ${stats.inkQuads} quads\n'
             'cpu ${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
       case _DemoMode.drive:
-        return '${(_carSpeed.abs() * 0.3).round()} km/h · '
+        return '${(_driveCar.speed.abs() * 0.3).round()} km/h · '
             '${_cpuMs.toStringAsFixed(1)} ms · $fps fps\n${stats ?? ''}';
     }
   }
@@ -1203,6 +1197,11 @@ class _FramePainter extends CustomPainter {
 
 /// A press-and-hold button for the Drive mode: it reports `true` on pointer
 /// down and `false` on up or cancel, so the ticker can read it as an input.
+///
+/// A raw [Listener] rather than a `GestureDetector` tap: the pointer events
+/// arrive without waiting for the gesture arena (no 100 ms press deadline, no
+/// scroll/scale recognizer stealing the release), so the throttle is released
+/// the instant the finger lifts.
 class _HoldButton extends StatelessWidget {
   const _HoldButton({
     required this.icon,
@@ -1220,19 +1219,22 @@ class _HoldButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => onChanged(true),
-        onTapUp: (_) => onChanged(false),
-        onTapCancel: () => onChanged(false),
-        child: Container(
-          width: 56,
-          height: 46,
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (_) => onChanged(true),
+          onPointerUp: (_) => onChanged(false),
+          onPointerCancel: (_) => onChanged(false),
+          child: Container(
+            width: 56,
+            height: 46,
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 26),
           ),
-          child: Icon(icon, size: 26),
         ),
       ),
     );

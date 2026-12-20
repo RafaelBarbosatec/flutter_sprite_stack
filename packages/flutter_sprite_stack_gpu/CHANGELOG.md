@@ -18,6 +18,18 @@
   residential block: streets painted into the ground cells, a house per block,
   trees in the corners, a chase camera (`SpriteStackFollowCamera`), a cutout
   that follows the car and a bump against the houses and trees.
+- **Fixed in the Drive example**: the throttle no longer sticks. The keys were
+  read through a focused `KeyboardListener`, and Flutter's default arrow-key
+  shortcut (`DirectionalFocusIntent`) moved focus to the nearest control on the
+  first key-down, so the key-up was delivered elsewhere — the car would not
+  stop and pressing down cancelled out against the stuck up (no reverse). The
+  example now reads `HardwareKeyboard` globally (consuming the arrows only
+  while driving), drops held inputs on a mode switch, on pause and when the app
+  leaves the foreground, and the hold buttons use a raw `Listener` instead of a
+  tap gesture. Coasting is stronger (`DriveCar.coast`, 300 u/s²: 0.8 s from top
+  speed instead of 1.7 s), the handling moved to `example/lib/drive_car.dart`
+  and `example/test/drive_car_test.dart` pins stop / brake / reverse /
+  steering / collision in CI (`gpu` job).
 - Still not drawn: the perspective ground texture.
 - **Fixed on GLES devices**: `slice.frag` kept the 4x4 Bayer dither table as a
   `const int[16]`, which GLSL ES 1.00 — the dialect Impeller's GLES backend

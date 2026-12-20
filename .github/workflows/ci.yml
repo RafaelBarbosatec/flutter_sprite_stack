@@ -127,3 +127,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze
+
+      - name: Test example handling
+        working-directory: packages/flutter_sprite_stack_gpu/example
+        run: flutter test
