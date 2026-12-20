@@ -172,6 +172,11 @@ mosaic colours. The CPU scene remains the reference for that pass.
 - Shaders are compiled by a native-assets build hook
   (`hook/build.dart` + `flutter_gpu_shaders`), producing
   `build/shaderbundles/sprite_stack.shaderbundle`, listed under `flutter.assets`.
+- Shader sources must stay **GLSL ES 1.00-friendly**: on a GLES device
+  Impeller recompiles the bundle to GLSL ES 1.00 at runtime, which has no array
+  constructors and no bitwise operators (`const int[16] = int[16](…)` compiles
+  fine for the host and for Metal, but kills the pipeline on GLES with
+  `Failed to append draw`). `test/shader_source_test.dart` guards this.
 
 ## Example
 
