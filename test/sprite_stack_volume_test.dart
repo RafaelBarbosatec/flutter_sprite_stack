@@ -275,6 +275,34 @@ void main() {
 
       stack.dispose();
     });
+
+    test('a scene object drops its cached collision volume when stack changes',
+        () async {
+      // Two 2-wide slices (2 x 4 each): the tall one adds a second slice.
+      final flat = await _stackFromSlices([
+        [255, 255, 255, 255, 255, 255, 255, 255],
+      ], sliceWidth: 2);
+      final tall = await _stackFromSlices([
+        [255, 255, 255, 255, 255, 255, 255, 255],
+        [255, 255, 255, 255, 255, 255, 255, 255],
+      ], sliceWidth: 2);
+      addTearDown(() {
+        flat.dispose();
+        tall.dispose();
+      });
+
+      final object = SpriteStackSceneObject(stack: flat);
+      final first = object.collisionVolume(128);
+      expect(first.height, 1);
+      expect(object.collisionVolume(128), same(first));
+
+      object.stack = tall;
+      expect(object.stack, same(tall));
+      final second = object.collisionVolume(128);
+      expect(second, isNot(same(first)));
+      expect(second.height, 2);
+      expect(object.collisionVolume(128), same(second));
+    });
   });
 
   group('SpriteStackMesher', () {

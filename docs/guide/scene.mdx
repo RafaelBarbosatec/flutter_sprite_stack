@@ -788,8 +788,9 @@ ticker just to keep things moving:
 
 - accumulates `scene.time`;
 - adds `dt` to every prop's `time`, which drives `StackMotion` sway;
-- steps each prop's `animation` (`SpriteStackAnimation`) and copies its current
-  frame into `object.frame`.
+- steps each prop's `animation` (`SpriteStackAnimation` or a
+  `SpriteStackAnimator` with several clips) and copies its current frame into
+  `object.frame` — and, when the player's stack changed, into `object.stack`.
 
 ```dart
 void tick(Duration elapsed) {

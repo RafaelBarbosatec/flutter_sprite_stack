@@ -75,6 +75,35 @@ void main() {
       expect(object.frame, 2);
     });
 
+    test('an animator swaps the prop stack when the clip changes', () async {
+      final idle = await _stack(width: 4, height: 4);
+      final run = await _stack(width: 4, height: 8, frameCount: 2);
+      addTearDown(() {
+        idle.dispose();
+        run.dispose();
+      });
+      final animator = SpriteStackAnimator({
+        'idle': SpriteStackClip(idle, frameDuration: 0.1),
+        'run': SpriteStackClip(run, frameDuration: 0.05),
+      });
+      final object = SpriteStackSceneObject(stack: idle, animation: animator);
+      final scene = SpriteStackScene()..objects.add(object);
+
+      scene.update(0.1);
+      expect(object.stack, same(idle));
+      expect(object.frame, 0);
+
+      animator.play('run');
+      scene.update(0.05);
+      expect(object.stack, same(run));
+      expect(object.frame, 1);
+
+      animator.play('idle');
+      scene.update(0.01);
+      expect(object.stack, same(idle));
+      expect(object.frame, 0);
+    });
+
     test('an empty scene still advances the clock', () {
       final scene = SpriteStackScene();
 

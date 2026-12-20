@@ -2,6 +2,28 @@
 
 ### Added
 
+- **Characters with several animations: `SpriteStackAnimator` + `SpriteStackClip`.**
+  A `SpriteStackAnimation` plays one stack's frames; a character needs several —
+  idle, run, attack. A `SpriteStackClip` is one clip: a stack (its own strip,
+  or a frame range of a shared sheet with `firstFrame:` / `frameCount:`) plus
+  `frameDuration`, `loop` and `pingPong`. A `SpriteStackAnimator` holds named
+  clips and the playback state of whichever is active: `play(name)` switches
+  (the new clip starts from its first frame; calling `play` with the running
+  clip only resumes it, `restart: true` rewinds, a finished non-looping clip
+  restarts), `update(dt)` advances it, `stack` and `frame` are always the pair
+  to draw, `onComplete(clip)` fires once for a non-looping clip (hand over to
+  `idle` there), `onFrame` reports the absolute frame and `stacks` lists the
+  distinct strips for `SpriteStackAtlas.pack`.
+- **`SpriteStackFramePlayer`**: the interface `SpriteStackAnimation` and
+  `SpriteStackAnimator` both implement, and what `SpriteStackSceneObject.animation`
+  now takes, so a scene prop can be driven by either.
+- **`SpriteStackSceneObject.stack` is mutable** (getter/setter; setting it
+  drops the cached collision volume, rebuilt from the new stack on demand) and
+  `scene.update(dt)` points a prop at its player's stack when the active clip
+  changed stacks. One prop can now play different animation strips in a scene:
+  `object.animation = animator` is enough; the collider, picking and projection
+  follow the current stack. A plain `SpriteStackAnimation` still works and
+  never changes the stack.
 - **Capsule sweep in `scene.move` / `scene.blocks`: `capsuleAxis:`.** A long
   body no longer collides with a circle that only matches its middle: pass the
   vector between the two cap centres (`forward * (length - 2 * radius)`) and the

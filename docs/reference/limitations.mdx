@@ -17,10 +17,12 @@ description: What flutter_sprite_stack does not do.
   exactly.
 - A very large `scale` plus many slices costs fill rate; cache or pre-bake if it
   shows up in a profile.
-- **Animation is frame based.** `SpriteStackAnimation` swaps whole atlas rows.
-  `StackMotion` adds per-slice sway and lean, but there is no cloth simulation,
-  no per-slice twist and no crossfade between clips. Blending two animations
-  means drawing both with an opacity.
+- **Animation is frame based.** `SpriteStackAnimation` swaps whole atlas rows;
+  `SpriteStackAnimator` switches between named `SpriteStackClip`s (each its own
+  stack or a frame range of one sheet). `StackMotion` adds per-slice sway and
+  lean, but there is no cloth simulation, no per-slice twist and no crossfade
+  between clips: switching is a hard cut, and blending two animations means
+  drawing both with an opacity.
 - **Motion quantises to art pixels in the software rasterizer**, because the
   buffer is 1x. That matches the pixel grid; if you need sub-pixel motion at a
   high display scale, move the component instead of the slices.
