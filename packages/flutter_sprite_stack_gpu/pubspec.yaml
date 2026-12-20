@@ -8,10 +8,10 @@ homepage: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 repository: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 topics:
   - sprite-stack
-  - 3d
   - gpu
   - impeller
   - rendering
+  - pixel-art
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
