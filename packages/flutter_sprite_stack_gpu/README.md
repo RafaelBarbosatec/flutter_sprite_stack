@@ -80,6 +80,36 @@ dependencies:
 The core (`flutter_sprite_stack`) comes in transitively — import it as well for
 `SpriteStack`, `SpriteStackScene`, the atlases and the scene object types.
 
+## Agent skills (AI coding agents)
+
+The package ships three **agent skills** in its `skills/` folder — instructions,
+patterns and helper scripts that an AI coding agent (Claude Code, Cursor,
+Codex, Copilot, Gemini CLI …) loads when you use this package. They follow the
+open Agent Skills specification and are installed with the `package:skills` CLI:
+
+```sh
+# this package's skills (also works with `-s <skill>` for a single one)
+dart run skills@ get -p flutter_sprite_stack_gpu
+
+# or every skill from every dependency in your pubspec.yaml, non-interactive
+dart run skills@ get --all
+```
+
+Running `dart run skills@ get` with no flags scans your dependencies and lets
+you pick interactively. Skills are copied into `.agents/skills/`, where your
+agent reads them; run the same command to update them later (it warns before
+overwriting local edits). If you commit `.agents/skills/`, commit
+`.config/dart_skills/` too — or add both to `.gitignore`.
+
+| skill | use it for |
+| --- | --- |
+| `flutter-sprite-stack-gpu-runtime` | the renderer API: atlas + footprint masks, `render` / `renderScene`, `SpriteStackGpuFrame`, groups, animation, cutout, stats, and the device troubleshooting table |
+| `flutter-sprite-stack-gpu-world` | building complex games and scenarios: data-driven worlds, ground patches, cameras, frame budgets, and `scripts/scene_budget.py` to plan/validate a scene before coding it |
+| `flutter-sprite-stack-gpu-sprites` | authoring the art: 4-view sheet → carved slice strip, density tiers, frame atlases, groups/sockets, with `scripts/validate_stack.py` and `scripts/make_frame_atlas.py` |
+
+The helper scripts are plain Python 3 standard library — no `pip install`
+needed.
+
 ## Quick start
 
 ```dart

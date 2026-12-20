@@ -229,3 +229,23 @@ The rest of the core's feature set (outline, shadow, `StackMotion`, `SliceCut`,
 `roll`, the cutout window, slice LOD) works on both paths. The package's
 [README](https://pub.dev/packages/flutter_sprite_stack_gpu) tracks the current
 state and the troubleshooting table.
+
+## Agent skills
+
+The package ships three agent skills in `skills/` (open Agent Skills spec),
+installed with the `package:skills` CLI:
+
+```bash
+dart run skills@ get -p flutter_sprite_stack_gpu
+```
+
+They are copied to `.agents/skills/` for your coding agent:
+
+| skill | what it teaches |
+| --- | --- |
+| `flutter-sprite-stack-gpu-runtime` | the renderer API and the device-only failures (Impeller, GLES shaders) |
+| `flutter-sprite-stack-gpu-world` | building complex games/scenarios: data-driven worlds, ground patches, cameras, budgets, `scripts/scene_budget.py` |
+| `flutter-sprite-stack-gpu-sprites` | creating the art: 4-view → carved strip, frame atlases, groups/sockets, `scripts/validate_stack.py` |
+
+Run `dart run skills@ get --all` to install every skill your dependencies
+ship, or `dart run skills@ get` to pick interactively.
