@@ -261,10 +261,15 @@ reset-view and play/pause, and a segmented button switches between four modes:
   core example plus its two front tyres as children on sockets) and adds a
   `steer` slider for the wheels' own `yaw`.
 - **Scene** — a diorama (houses at the back, trees in the middle, robots in
-  front) on a checker floor under a gradient sky, with the outline and shadow
-  switches, a `cutout` switch that follows the middle robot with a
-  `SpriteStackSceneCutout`, a `roof` slider that drives a `SliceCut` over the
-  houses, trees swaying with a `StackMotion`, and the frame stats.
+  front) with a helicopter hovering over it, on a checker floor under a
+  gradient sky, with the outline and shadow switches, a `cutout` switch that
+  follows the middle robot with a `SpriteStackSceneCutout`, a `roof` slider
+  that drives a `SliceCut` over the houses, trees swaying with a `StackMotion`,
+  and the frame stats. The helicopter is the core's `SpriteStackAnimator`: its
+  sheet (`assets/helicopter_stack.png`, eight frames of one rotor quarter-turn)
+  is played through two clips on the same strip, `idle` and `full`, and the
+  `rotor` chip switches between them — `scene.update(dt)` steps the clip and
+  the GPU draws `object.frame`.
   The masks come from a `SpriteStackFootprintAtlas` built next to the slice
   atlas, so the shadows are the core's footprint (union of every slice).
 - **Drive** — a residential block you drive around: streets, sidewalks and
