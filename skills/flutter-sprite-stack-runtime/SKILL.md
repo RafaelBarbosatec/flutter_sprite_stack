@@ -4,7 +4,7 @@ description: Use the flutter_sprite_stack package in Flutter and any canvas-base
 license: MIT
 metadata:
   package: flutter_sprite_stack
-  version: "0.10.0"
+  version: "0.11.0"
 ---
 
 # Sprite-stack runtime
