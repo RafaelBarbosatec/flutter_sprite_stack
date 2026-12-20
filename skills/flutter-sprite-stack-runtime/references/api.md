@@ -145,6 +145,44 @@ SpriteStackAnimation(stack, {
 A single `update` with a long `dt` reports only the frame it lands on; skipped
 frames do not fire `onFrame`.
 
+## SpriteStackAnimator / SpriteStackClip
+
+A character with several animations (`idle`, `run`, `attack`): named clips with
+one active clock.
+
+```dart
+final hero = SpriteStackAnimator({
+  'idle': SpriteStackClip(idleStack, frameDuration: 0.14),
+  'run': SpriteStackClip(runStack, frameDuration: 0.07),
+  'attack': SpriteStackClip(attackStack, frameDuration: 0.05, loop: false),
+});
+hero.onComplete = (clip) {
+  if (clip == 'attack') hero.play('idle');
+};
+hero.update(dt);
+hero.play(moving ? 'run' : 'idle'); // same clip keeps its clock
+hero.stack.render(canvas, position: ground, frame: hero.frame);
+```
+
+A clip can also be a frame range of one sheet:
+`SpriteStackClip(sheet, firstFrame: 4, frameCount: 8, frameDuration: 0.07)`.
+
+| Member | Meaning |
+| --- | --- |
+| `SpriteStackAnimator(clips, {clip, autoPlay = true})` | Named `SpriteStackClip` map; `clip` picks the initial one (default: first key) |
+| `play(name, {restart = false})` | Switch clip (starts at its first frame); same running clip resumes; a finished one-shot restarts |
+| `stack`, `frame` | Active clip's stack and absolute frame — the pair to draw (`SpriteStackFramePlayer`) |
+| `clip`, `current`, `frameCount` | Active clip name, descriptor, frames |
+| `stop()`, `reset()`, `isPlaying`, `isFinished`, `elapsed` | Playback state |
+| `onComplete(clip)`, `onFrame(frame)` | Finish of a non-looping clip; visible frame changes |
+| `stacks` | Distinct stacks the clips use, in clip order — `SpriteStackAtlas.pack(hero.stacks)` |
+
+In a scene: `object.animation = hero`; `scene.update(dt)` steps it, copies
+`frame` and — when the clip changed stacks — points the prop at `hero.stack`
+(`SpriteStackSceneObject.stack` is mutable and drops the cached collision
+volume). On the GPU flat path pass the pair:
+`GpuSpriteStackDraw(stack: hero.stack, frame: hero.frame, position: ...)`.
+
 ## StackMotion
 
 ```dart
