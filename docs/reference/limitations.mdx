@@ -77,3 +77,7 @@ description: What flutter_sprite_stack does not do.
   follow the projected ground lines exactly — expect several degrees of residual
   twist near the corners. Closing that gap would need the ground slice
   rasterised with a per-row perspective scale.
+- **The GPU path is a separate, device-only package.** `flutter_sprite_stack_gpu`
+  needs Flutter 3.47+ with Impeller and does not run on the web; its scene path
+  has no groups, the perspective ground texture is not drawn yet, and it cannot
+  be pixel-tested headless — see [GPU Renderer](/guide/gpu).

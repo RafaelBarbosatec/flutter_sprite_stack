@@ -1,4 +1,6 @@
-## Unreleased
+## 0.9.0
+
+First public preview, published next to the core (`flutter_sprite_stack` 0.11.0).
 
 - `example/`: the Scene diorama now has a helicopter playing through the
   core's `SpriteStackAnimator`. Its sheet is one rotor quarter-turn in eight
@@ -8,6 +10,17 @@
   needed; the strip goes into the same slice atlas and footprint masks.
   (The frame range is the whole eight frames for both clips: the sheet is a
   single quarter-turn cycle, so a shorter range would jump back at the loop.)
+- Docs: new [GPU Renderer](https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu)
+  page on the docs site, linked from the sidebar, the introduction,
+  installation and limitations pages.
+- README: rewritten around getting it running — requirements and how to enable
+  Flutter GPU (Flutter 3.47+, Impeller, no web, shader hook), install, quick
+  start, scene, groups, animation, running the example, and a troubleshooting
+  table for the failures seen on devices.
+- Publishable: `publish_to: none` is gone (`flutter_gpu` being an SDK package is
+  no reason not to publish — the same setup ships in `flame_3d`,
+  `flutter_scene` and `liquid_glass_renderer`), and the package is now 0.9.0.
+  No code changed in this release besides the example demo.
 
 ## 0.8.1
 
