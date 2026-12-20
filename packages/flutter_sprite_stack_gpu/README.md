@@ -239,8 +239,11 @@ flutter run -d macos   # or an iOS/Android device
 
 ## Not aligned with the core yet
 
-`SpriteStackGroup` parts and multi-frame animation are not drawn; the slice LOD
-(`sliceStep`) is, in both modes, and so are the outline, the ground shadow (it
-needs a `SpriteStackFootprintAtlas`), `StackMotion`, `SliceCut` and `roll`. In
-scene mode the perspective ground texture is still missing too. That pass is
-the next milestone, together with a device benchmark of the stress scene.
+`SpriteStackGroup` parts (a chassis with its steering wheels) are not drawn. The
+slice LOD (`sliceStep`), the outline, the ground shadow (it needs a
+`SpriteStackFootprintAtlas`), `StackMotion`, `SliceCut`, `roll` and multi-frame
+animation are — the atlas packs every frame and the renderer reads
+`object.frame`, which `scene.update` drives, though the example ships no
+animated stack to show it. In scene mode the perspective ground texture is
+still missing too. That pass is the next milestone, together with a device
+benchmark of the stress scene.
