@@ -353,6 +353,33 @@ a wall **slide**: the normal component is removed and the tangent survives.
 `blocks(position, radius: 12)` is the same test without moving, useful for
 spawn checks and "can I interact from here?".
 
+### Capsules: long bodies
+
+A circle only matches the middle of a long body. Pass `capsuleAxis`, the vector
+between the two cap centres, and the sweep uses the body's real length: the
+centre line runs from `position - capsuleAxis / 2` to
+`position + capsuleAxis / 2`, rounded by `radius` at both ends, so the nose and
+the tail hit while the middle is still clear — and both slide and round a
+corner exactly like a circle.
+
+```dart
+// A car 72 long and 30 wide: radius 15, capsule axis 42 along its heading.
+final moved = scene.move(
+  car.position,
+  delta: forward * speed * dt,
+  radius: 15,
+  capsuleAxis: forward * 42,   // forward * (length - 2 * radius)
+  ignore: car,
+);
+car.position = moved.position;
+if (moved.collided) speed *= 0.4;
+```
+
+`forward * (length - 2 * radius)` makes the capsule exactly `length` long and
+`2 * radius` wide along `forward`. `blocks` takes the same `capsuleAxis`. With
+`bounds`, a capsule is bounded by its bounding circle (`radius + capsuleAxis / 2`)
+so its ends cannot poke out whichever way it faces.
+
 ### World bounds
 
 `move` knows about props; it does not know where the world ends. Pass `bounds`

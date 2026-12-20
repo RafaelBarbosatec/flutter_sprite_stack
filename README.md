@@ -322,6 +322,27 @@ spawn checks. Stacks built with `SpriteStack.fromImage` have no pixels to read,
 so give them an explicit `SpriteStackCollider(size: Size(w, d), height: h)`. No
 slopes, ramps or vertical movement: collision is the ground plane only.
 
+**Capsule sweep.** A long body — a car, a desk, a boss — should not collide
+with a circle that only matches its middle. Pass `capsuleAxis`, the vector
+between the two cap centres: the centre line then runs from
+`position - capsuleAxis / 2` to `position + capsuleAxis / 2`, rounded by
+`radius` at both ends, and both ends hit and slide like a circle does.
+`forward * (length - 2 * radius)` makes the capsule exactly `length` long and
+`2 * radius` wide along `forward`.
+
+```dart
+// A car 72 long and 30 wide: radius 15, capsule axis 42 along its heading.
+final moved = scene.move(
+  car.position,
+  delta: forward * speed * dt,
+  radius: 15,
+  capsuleAxis: forward * 42,
+  ignore: car,
+);
+car.position = moved.position;
+if (moved.collided) speed *= 0.4; // the nose, the tail or a flank hit
+```
+
 ### Knowing what you hit
 
 Every body the scene resolves carries the prop it came from, so a hit is not
@@ -1059,13 +1080,13 @@ produces.
 | `SpriteStackSceneStats` / `scene.stats` | `drawn`, `culled`, `behindCamera`, `tooSmall`, `cutouts`, `slicesDrawn`, `slicesTotal` |
 | `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:)` | Collision proxy on `object.collider`; grows from the volume or an explicit size |
 | `scene.collisionBodyOf(object)` / `collisionBodies(ignore:, stepHeight:)` | Resolve one or every blocking prop to a world-space box |
-| `scene.blocks(position, radius:, ignore:, stepHeight:)` | Circle overlap test against the blocking props |
+| `scene.blocks(position, radius:, capsuleAxis:, ignore:, stepHeight:)` | Circle or capsule overlap test against the blocking props |
 | `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | Same test, returning the bodies (and their props) instead of a `bool` |
 | `SpriteStackCollisionTracker` / `SpriteStackCollisionReport` | Enter/stay/exit events from `updateMove`/`updateAt` |
-| `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:)` | Swept, sliding movement; returns `SpriteStackMoveResult` |
+| `scene.move(position, delta:, radius:, capsuleAxis:, ignore:, stepHeight:, maxSubsteps:)` | Swept, sliding movement of a circle or capsule; returns `SpriteStackMoveResult` |
 | `scene.paintCollisionDebug(canvas, size, ...)` | Outlines every resolved collision box (and a character circle) over the frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen; `null` behind the camera |
-| `SpriteStackCollisionBody` / `SpriteStackMoveResult` | Resolved box (`overlaps`, `resolve`, `bounds`) and move outcome (`position`, `applied`, `hits`) |
+| `SpriteStackCollisionBody` / `SpriteStackMoveResult` | Resolved box (`overlaps`, `resolve`, `resolveCapsule`, `bounds`) and move outcome (`position`, `applied`, `hits`) |
 | `SpriteStackSceneDetail` | Detail preset: cull size, ink/shadow size floors, the two passes and the slice LOD budget |
 | `scene.applyDetail(detail)` | Applies a preset to the scene |
 | `scene.cacheStillFrames` / `scene.stillFrameHits` | Replays the last frame while nothing changes; `clearStillCache()` drops it |

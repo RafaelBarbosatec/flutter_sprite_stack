@@ -1321,26 +1321,38 @@ class SpriteStackScene {
     ];
   }
 
-  /// Whether a circle at [position] with [radius] overlaps any blocking prop.
+  /// Whether a circle — or a capsule, with [capsuleAxis] — at [position]
+  /// overlaps a blocking prop.
   ///
-  /// A cheap query for "can I stand here?"; [move] uses the same bodies.
+  /// A cheap query for "can I stand here?"; [move] uses the same bodies and the
+  /// same capsule.
   bool blocks(
     SpriteStackPoint position, {
     double radius = 0,
+    Offset capsuleAxis = Offset.zero,
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
   }) {
     final point = Offset(position.x, position.y);
+    final half = capsuleAxis / 2;
+    final capsule = capsuleAxis.distance > 1e-9;
     for (final body in collisionBodies(
       ignore: ignore,
       stepHeight: stepHeight,
     )) {
-      if (body.overlaps(point, radius)) return true;
+      if (capsule) {
+        if (body.resolveCapsule(point - half, point + half, radius) != null) {
+          return true;
+        }
+      } else if (body.overlaps(point, radius)) {
+        return true;
+      }
     }
     return false;
   }
 
-  /// Moves a circle from [position] by [delta], sliding along blocking props.
+  /// Moves a circle — or a capsule, with [capsuleAxis] — from [position] by
+  /// [delta], sliding along blocking props.
   ///
   /// The move is swept in substeps no longer than [radius] (or four world
   /// units when [radius] is `0`) so a fast character cannot tunnel through a
@@ -1351,6 +1363,14 @@ class SpriteStackScene {
   ///
   /// * [radius] is the character's ground radius in world units. `0` is a
   ///   point.
+  /// * [capsuleAxis] turns the circle into a **capsule**: the centre line runs
+  ///   from `position - capsuleAxis / 2` to `position + capsuleAxis / 2`, with
+  ///   [radius] rounding both ends. That is how a long body (a car, a desk, a
+  ///   boss) collides with its real length instead of a circle that only
+  ///   matches its middle: `forward * (length - 2 * radius)` makes the capsule
+  ///   exactly `length` long and `2 * radius` wide along `forward`. The axis
+  ///   is in world units and the caller keeps it pointing where the body
+  ///   faces; `Offset.zero` (the default) is the plain circle.
   /// * [ignore] skips one object, normally the character itself.
   /// * [stepHeight] ignores bodies no taller than this, so a curb can be
   ///   walked over.
@@ -1362,7 +1382,9 @@ class SpriteStackScene {
   ///   substep, and again after the props resolve, so the region always has the
   ///   last word: a prop that straddles the edge can end up overlapped, but the
   ///   body never leaves the region. [SpriteStackMoveResult.bounds] reports
-  ///   where it ended up, including how far into the soft band it travelled.
+  ///   where it ended up, including how far into the soft band it travelled. A
+  ///   capsule is bounded by its bounding circle, `radius + capsuleAxis / 2`,
+  ///   so its ends cannot poke out whichever way it faces.
   ///
   /// The returned position keeps the requested `z`. Nothing here mutates the
   /// object: move it yourself with the result.
@@ -1378,10 +1400,22 @@ class SpriteStackScene {
   /// player.position = result.position;
   /// if (result.bounds?.outside ?? false) speed *= 0.9; // off the road
   /// ```
+  ///
+  /// ```dart
+  /// // A car: 72 long, 30 wide, so radius 15 and a 42-unit capsule axis.
+  /// final moved = scene.move(
+  ///   car.position,
+  ///   delta: forward * speed * dt,
+  ///   radius: 15,
+  ///   capsuleAxis: forward * 42,
+  ///   ignore: car,
+  /// );
+  /// ```
   SpriteStackMoveResult move(
     SpriteStackPoint position, {
     required Offset delta,
     double radius = 0,
+    Offset capsuleAxis = Offset.zero,
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
     int maxSubsteps = 32,
@@ -1391,11 +1425,18 @@ class SpriteStackScene {
     final end = start + delta;
     final bodies = collisionBodies(ignore: ignore, stepHeight: stepHeight);
 
+    // The capsule's cap centres sit `capsuleAxis / 2` either side of the point
+    // being moved; with a zero axis every branch below is the circle path.
+    final halfAxis = capsuleAxis / 2;
+    final isCapsule = capsuleAxis.distance > 1e-9;
+    final boundsRadius = isCapsule ? radius + halfAxis.distance : radius;
+    final reach = radius + (isCapsule ? halfAxis.distance : 0.0);
+
     SpriteStackWorldBoundsResult? boundsResult;
     var boundsStopped = false;
     Offset settleInBounds(Offset point) {
       if (bounds == null) return point;
-      final result = bounds.constrain(point, radius: radius);
+      final result = bounds.constrain(point, radius: boundsRadius);
       boundsResult = result;
       if (result.clamped) boundsStopped = true;
       return result.position;
@@ -1412,13 +1453,13 @@ class SpriteStackScene {
     }
 
     // Broad phase: nothing whose world AABB misses the swept box (inflated by
-    // the character radius) can be touched, so open-space movement skips the
-    // substep loop entirely.
+    // the character's reach — radius, or the capsule's bounding radius) can be
+    // touched, so open-space movement skips the substep loop entirely.
     final swept = Rect.fromLTRB(
-      math.min(start.dx, end.dx) - radius,
-      math.min(start.dy, end.dy) - radius,
-      math.max(start.dx, end.dx) + radius,
-      math.max(start.dy, end.dy) + radius,
+      math.min(start.dx, end.dx) - reach,
+      math.min(start.dy, end.dy) - reach,
+      math.max(start.dx, end.dx) + reach,
+      math.max(start.dy, end.dy) + reach,
     );
     var blockedCandidate = false;
     for (final body in bodies) {
@@ -1454,16 +1495,25 @@ class SpriteStackScene {
     final hits = <SpriteStackCollisionBody>[];
     for (var i = 0; i < steps; i++) {
       var next = settleInBounds(current + step);
-      // Settle corners where one body pushes the circle into another; more
+      // Settle corners where one body pushes the body into another; more
       // passes than this tend to fight between two overlapping props.
       for (var pass = 0; pass < 4; pass++) {
         var pushed = false;
         for (final body in bodies) {
-          final resolved = body.resolve(next, radius);
-          if (resolved == null) continue;
-          next = resolved;
-          if (!hits.contains(body)) hits.add(body);
-          pushed = true;
+          if (isCapsule) {
+            final shift =
+                body.resolveCapsule(next - halfAxis, next + halfAxis, radius);
+            if (shift == null) continue;
+            next += shift;
+            if (!hits.contains(body)) hits.add(body);
+            pushed = true;
+          } else {
+            final resolved = body.resolve(next, radius);
+            if (resolved == null) continue;
+            next = resolved;
+            if (!hits.contains(body)) hits.add(body);
+            pushed = true;
+          }
         }
         if (!pushed) break;
       }
@@ -1476,7 +1526,7 @@ class SpriteStackScene {
     // Report the final position, not the last substep: a prop may have pushed
     // the body back into the soft band (or out of it) after the clamp ran.
     if (bounds != null) {
-      boundsResult = bounds.constrain(current, radius: radius);
+      boundsResult = bounds.constrain(current, radius: boundsRadius);
     }
     return SpriteStackMoveResult(
       position: SpriteStackPoint(current.dx, current.dy, position.z),
