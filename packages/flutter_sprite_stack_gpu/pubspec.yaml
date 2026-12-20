@@ -3,9 +3,9 @@ description: >-
   A Flutter GPU renderer for flutter_sprite_stack: every cross-section is a
   textured quad in one vertex buffer, occluded by depth instead of a per-pixel
   loop in Dart.
-version: 0.8.0
-# Not published: it depends on the core through a path dependency and on
-# `flutter_gpu`, which ships with the Flutter SDK instead of pub.dev.
+version: 0.8.1
+# Not published: it depends on `flutter_gpu`, which ships with the Flutter SDK
+# instead of pub.dev.
 publish_to: none
 homepage: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 repository: https://github.com/RafaelBarbosatec/flutter_sprite_stack
@@ -19,9 +19,9 @@ dependencies:
     sdk: flutter
   flutter_gpu:
     sdk: flutter
-  # The core: strip geometry, bounds, pixel access and the atlas packer.
-  flutter_sprite_stack:
-    path: ../..
+  # The core: strip geometry, bounds, pixel access and the atlas packer. The
+  # published package — the GPU renders both components from this repository.
+  flutter_sprite_stack: ^0.11.0
   # Build hook that compiles shaders/sprite_stack_bundle.shaderbundle.json
   # into the bundle listed under `flutter.assets`.
   flutter_gpu_shaders: ^0.5.3

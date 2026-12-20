@@ -1,3 +1,14 @@
+## 0.8.1
+
+- Depends on the published `flutter_sprite_stack` (`^0.11.0`) instead of the
+  path dependency on `../..`: the core is on pub.dev, and the example resolves
+  it from there too. Nothing in the renderer changed; this is the first release
+  that can sit next to a normal `flutter pub add flutter_sprite_stack`.
+- The 0.11.0 core brings what the GPU draws with no code of its own:
+  `SpriteStackAnimator` / `SpriteStackClip` clips (a scene prop swaps
+  `object.stack` and `object.frame` when the active clip changes strip) and the
+  capsule sweep in `scene.move`.
+
 ## 0.8.0
 
 - **`SpriteStackGroup` on the GPU**: a parent stack with children that move on
