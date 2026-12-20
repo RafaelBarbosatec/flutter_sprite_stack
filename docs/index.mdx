@@ -43,6 +43,9 @@ slices (ground slice on the left)
 - **Groups of stacks**: `SpriteStackGroup` attaches child stacks (steering
   wheels, turrets, rotors) merged into the parent's slice order — see
   [Groups & Children](/guide/groups).
+- **A GPU renderer for the big scenes**: `flutter_sprite_stack_gpu` draws the
+  same scenes with `flutter_gpu` — one atlas, one vertex buffer and a depth
+  buffer — for mobile and desktop, not web. See [GPU Renderer](/guide/gpu).
 
 ## How it works
 
@@ -67,4 +70,5 @@ projected as a ground shadow before the stack is drawn.
 | [Plain Flutter](/guide/flutter) | `CustomPainter`, tickers and hit testing |
 | [Game Engines](/guide/flame) | Flame / Bonfire without an engine dependency |
 | [Animation & Cutaways](/guide/animation) | Frame atlases, sway, roofs coming off |
+| [GPU Renderer](/guide/gpu) | `flutter_sprite_stack_gpu`: the scene and many props on Flutter GPU |
 | [Performance](/reference/performance) | Bake, cull and keep pixels crisp |

@@ -29,6 +29,7 @@
         { "title": "Plain Flutter", "href": "/guide/flutter" },
         { "title": "Game Engines", "href": "/guide/flame" },
         { "title": "3D Scene", "href": "/guide/scene" },
+        { "title": "GPU Renderer", "href": "/guide/gpu" },
         { "title": "Groups & Children", "href": "/guide/groups" },
         { "title": "Animation & Cutaways", "href": "/guide/animation" },
         { "title": "Asset Format", "href": "/guide/asset-format" },

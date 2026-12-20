@@ -1,0 +1,231 @@
+---
+title: GPU Renderer
+description: Draw the scene and many props with flutter_sprite_stack_gpu — a Flutter GPU renderer with a depth buffer, outlines, shadows and one draw call for the props.
+---
+
+# GPU Renderer
+
+`flutter_sprite_stack_gpu` is the GPU half of the split described in the
+[strategy doc](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/docs/strategy/core-and-gpu.md).
+The core rasterises every slice in Dart, pixel by pixel: perfect for a handful
+of props and for the web, but O(props × pixels × slices) per frame. The GPU
+package turns each cross-section into a textured quad in **one vertex buffer**
+and lets depth decide what covers what — no per-pixel loop in Dart.
+
+It is a separate package (it is the one that depends on `flutter_gpu`), so the
+core stays engine-free and web-safe.
+
+| | core (Canvas) | `flutter_sprite_stack_gpu` |
+| --- | --- | --- |
+| platforms | every Flutter platform, **including web** | mobile and desktop — **not web** |
+| draws | software rasteriser, pixel by pixel | one atlas, one vertex buffer, depth buffer |
+| scenes | `SpriteStackScene` | the same `SpriteStackScene`, through `renderScene` |
+| tests | pixel-tested headless on CI | geometry tested headless; the GPU half runs on a device |
+
+## Requirements
+
+`flutter_gpu` ships **inside the Flutter SDK** (it is an SDK dependency, not a
+package from pub.dev) and draws through **Impeller**. So:
+
+- **Flutter 3.47+** on the stable channel — the release where Impeller became
+  the default on macOS, Windows and Linux too (it was already the default on
+  iOS and on Android API 29+);
+- **Impeller enabled** — on Android below API 29, or a device without Vulkan,
+  Impeller falls back to OpenGL ES and the renderer still works: the shaders are
+  kept GLSL ES 1.00-friendly on purpose;
+- **not web** — `flutter_gpu` is a `dart:ffi` API, so a web build does not
+  compile;
+- nothing to do for shaders: `hook/build.dart` (`flutter_gpu_shaders` + Dart
+  native assets, on by default on stable) compiles them at build time.
+
+If your app disables Impeller (`--no-enable-impeller`, the
+`io.flutter.embedding.android.EnableImpeller` meta-data on Android,
+`FLTEnableImpeller` in `Info.plist`), the renderer throws on startup. Force it
+while debugging with `flutter run --enable-impeller`.
+
+## Installation
+
+```bash
+flutter pub add flutter_sprite_stack_gpu
+```
+
+```yaml
+dependencies:
+  flutter_sprite_stack_gpu: ^0.9.0
+```
+
+The core comes in transitively — import both packages.
+
+## Drawing with the flat path
+
+Pack the stacks once, build the renderer once, then render per frame.
+
+```dart
+import 'dart:ui' as ui;
+
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+
+final atlas = await SpriteStackAtlas.pack([car, tree, house]);
+// Optional: masks for the ground shadows. Without it no shadow is drawn.
+final footprints = SpriteStackFootprintAtlas.pack([car, tree, house]);
+
+final renderer = SpriteStackGpuRenderer(atlas: atlas, footprints: footprints);
+await renderer.initialize(); // loads the shader bundle, uploads the atlases
+
+final image = renderer.render(
+  width: 800,
+  height: 600,
+  clearColor: const ui.Color(0xFF101820),
+  draws: [
+    GpuSpriteStackDraw(stack: house, position: const ui.Offset(300, 380)),
+    GpuSpriteStackDraw(
+      stack: car,
+      position: const ui.Offset(420, 420),
+      yaw: 0.6,
+      depth: 1,
+    ),
+  ],
+);
+```
+
+`initialize()` is asynchronous (loading a shader library is); `render()` and
+`renderScene()` are synchronous after that, so they can be called from a ticker
+or a `CustomPainter`.
+
+`GpuSpriteStackDraw` takes the same knobs as the core `SpriteStack.render`:
+`yaw`, `pitch`, `scale`, `spacing`, `sliceStep`, `frame`, `roll` / `rollPivot`,
+`outline` / `outlineColor`, `shadow` / `shadowColor`, `motion` + `time` and
+`cut`. `depth` is the stack's slot in the painter order.
+
+### Showing the frame
+
+Each call returns a fresh `ui.Image`. Hand it to `SpriteStackGpuFrame`, which
+paints it with **nearest filtering** (one target pixel is one art pixel, so the
+stepped silhouette stays crisp) and **owns the image**: it frees the frame it
+replaces once that frame has been painted, and the last one when it unmounts.
+
+```dart
+SpriteStackGpuFrame(image: image);
+```
+
+Render to a small target (the example uses 256×256) and let the widget scale it
+up. That is what keeps the silhouette stepped instead of anti-aliased.
+
+## Scenes on the GPU
+
+`renderScene` takes a core `SpriteStackScene` as it is — same camera,
+projection, culling, slice LOD and picking (`scene.objectAt`) — and paints it on
+the GPU, backdrop included.
+
+```dart
+final scene = SpriteStackScene(
+  camera: SpriteStackCamera.orbit(yaw: 0.6, pitch: 0.55, distance: 900),
+  zoom: 1.5,
+  sky: const SpriteStackSky(
+    top: Color(0xFF08111C),
+    horizon: Color(0xFF25405A),
+    bottom: Color(0xFF0E1822),
+  ),
+  objects: [
+    SpriteStackSceneObject(stack: car, position: SpriteStackPoint(0, 0, 0)),
+    SpriteStackSceneObject(stack: tree, position: SpriteStackPoint(90, 40, 0)),
+  ],
+);
+
+final image = renderer.renderScene(
+  scene: scene,
+  width: 640,
+  height: 360,
+  clearColor: const ui.Color(0xFF1B2430),
+);
+print(renderer.lastSceneStats); // drawn, culled, behind, slices, LOD saving
+```
+
+`renderScene` paints the scene's `sky` gradient (or `background`), its `ground`
+— cells, grid lines, the depth `fadeColor`, `followCamera` — then shadows,
+outline ink and the prop bodies, all in one pass. Extra floor rectangles (streets,
+sidewalks, lawns) go through `ground: [GpuGroundPatch(rect: ..., color: ...)]`.
+
+`scene.update(dt)` still owns time: it advances each prop's `StackMotion` and
+its `animation`, and copies the frame (and stack) into the object, which the
+renderer reads.
+
+`GpuSceneBatch` is the headless half — it turns `scene.objects` into the vertex
+stream with the core scene's own projection, so the geometry can be unit tested
+without a GPU.
+
+## Groups
+
+`SpriteStackGroup` (a parent stack plus children on offsets, sockets, with their
+own `yaw`, `scale` and `frame`) draws on the flat path, as one strip: the
+children are merged into the parent's slice order, the outline is one ring
+around the union, and the shadow is a single union mask.
+
+```dart
+final atlas = await SpriteStackAtlas.pack([chassis, wheelLeft, wheelRight]);
+final footprints = SpriteStackFootprintAtlas.pack(
+  [chassis, wheelLeft, wheelRight],
+  groups: [car],
+);
+
+final image = renderer.render(
+  width: 256,
+  height: 256,
+  draws: [GpuSpriteStackDraw(group: car, position: const ui.Offset(128, 220))],
+);
+```
+
+`SliceCut`, `StackMotion`, `sliceStep` and `frame` apply to the parent only, like
+in the core group. The scene path has no groups yet: a core
+`SpriteStackSceneObject` takes one stack, so a group is a flat-path draw.
+
+## Animation
+
+Multi-frame strips need no GPU code: `SpriteStackAtlas.pack` packs every frame,
+the scene passes `object.frame`, and the flat path takes
+`GpuSpriteStackDraw.frame`. The core's `SpriteStackAnimator` works the same way —
+in a scene it is the prop's `animation`:
+
+```dart
+final rotor = SpriteStackAnimator({
+  'idle': SpriteStackClip(heli, frameDuration: 0.26),
+  'full': SpriteStackClip(heli, frameDuration: 0.055),
+});
+
+final helicopter = SpriteStackSceneObject(
+  stack: heli,
+  position: SpriteStackPoint(0, -20, 32),
+  animation: rotor,
+);
+// Each tick: scene.update(dt) steps the clip and copies rotor.frame.
+```
+
+See [Animation & Cutaways](/guide/animation) for the core API.
+
+## Running the example
+
+The example is an interactive demo (Sprites, Scene, Stress and Drive modes) on a
+256×256 target. Platform runners are not checked in; generate them once and run
+on a device:
+
+```bash
+cd example
+flutter create --platforms=macos,ios,android .
+flutter pub get
+flutter run -d macos      # or an iOS / Android / desktop device
+```
+
+`flutter test` in the package only covers the geometry half: headless tests have
+no Impeller context, so the renderer itself only runs on a device.
+
+## Not drawn yet
+
+- **The perspective ground texture** (`SpriteStackGroundTextureMode.perspective`)
+  in scene mode — cells still take the texture's mosaic colours.
+- **Groups in the scene path** — groups are a flat-path draw.
+
+The rest of the core's feature set (outline, shadow, `StackMotion`, `SliceCut`,
+`roll`, the cutout window, slice LOD) works on both paths. The package's
+[README](https://pub.dev/packages/flutter_sprite_stack_gpu) tracks the current
+state and the troubleshooting table.
