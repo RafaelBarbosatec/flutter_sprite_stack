@@ -18,5 +18,19 @@ jobs:
           flutter-version: 3.41.2
           cache: true
 
+      # pub reads ignore files from the git root down, so the core's .pubignore
+      # cannot exclude `packages/` — a rule matching that directory would also
+      # hide `packages/flutter_sprite_stack_gpu` (pubspec included) when the
+      # GPU package is published from inside it. Export the tree to a directory
+      # without `packages/` instead, and publish from there so the GPU source
+      # stays out of the core's archive.
+      - name: Stage the core package
+        run: |
+          mkdir -p "$RUNNER_TEMP/core-pub"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/core-pub"
+          # git archive ignores .pubignore: drop the GPU package by hand.
+          rm -rf "$RUNNER_TEMP/core-pub/packages"
+
       - name: Publish
+        working-directory: ${{ runner.temp }}/core-pub
         run: flutter pub publish --force
