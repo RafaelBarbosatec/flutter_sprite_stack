@@ -1,3 +1,20 @@
+## Unreleased
+
+### Added
+
+- **Capsule sweep in `scene.move` / `scene.blocks`: `capsuleAxis:`.** A long
+  body no longer collides with a circle that only matches its middle: pass the
+  vector between the two cap centres (`forward * (length - 2 * radius)`) and the
+  sweep runs a capsule — the centre line `position ± capsuleAxis / 2` rounded by
+  `radius` at both ends. Both ends slide along a wall and round a corner like a
+  circle does, the same substeps and broad phase apply, and `bounds` keeps the
+  capsule inside by its bounding circle (`radius + capsuleAxis / 2`).
+  `SpriteStackCollisionBody.resolveCapsule(from, to, radius)` is the half the
+  query is built on: the closest pair between the centre line and the box
+  decides the push, and a line crossing the box steps out sideways (along the
+  box axis or the segment's normal, whichever is shorter). `Offset.zero` keeps
+  the old circle path exactly.
+
 ## 0.10.0 — 2026-12-19
 
 No breaking changes: the additions are additive, and the one behaviour change

@@ -408,6 +408,123 @@ class SpriteStackCollisionBody {
     );
   }
 
+  /// Pushes a capsule — the segment [from]..[to], rounded by [radius] — out of
+  /// this body.
+  ///
+  /// [from] and [to] are world points on the capsule's centre line, normally
+  /// `position - axis / 2` and `position + axis / 2`. Returns the world-space
+  /// **translation** that separates it from the body, or `null` when it is
+  /// already clear by at least [radius] (touching the surface is clear, like
+  /// [resolve]).
+  ///
+  /// The nearest pair between the centre line and the box decides the push:
+  /// along the face normal when the line passes a face, along the corner
+  /// diagonal when a corner is nearest — so a capsule slides along a wall and
+  /// rounds a corner exactly like a circle does, while its two ends reach
+  /// `radius` past the segment on their own. When the centre line crosses the
+  /// box (a deep overlap the substeps of `SpriteStackScene.move` normally
+  /// prevent) it leaves through the face that needs the least travel, [radius]
+  /// included.
+  Offset? resolveCapsule(Offset from, Offset to, double radius) {
+    if (isDegenerate) return null;
+    final a = toLocal(from);
+    final b = toLocal(to);
+    final axis = b - a;
+    final axisLengthSq = axis.dx * axis.dx + axis.dy * axis.dy;
+
+    // Closest pair between the segment and the box. The distance from a point
+    // walking along a line to a convex set is convex, so the minimum sits at an
+    // end of the segment or straight under a corner of the box.
+    var bestT = 0.0;
+    var bestSq = double.infinity;
+    void consider(double t) {
+      final at = t.clamp(0.0, 1.0);
+      final qx = a.dx + axis.dx * at;
+      final qy = a.dy + axis.dy * at;
+      final gx = qx - qx.clamp(-halfWidth, halfWidth);
+      final gy = qy - qy.clamp(-halfDepth, halfDepth);
+      final sq = gx * gx + gy * gy;
+      if (sq < bestSq) {
+        bestSq = sq;
+        bestT = at;
+      }
+    }
+
+    consider(0);
+    consider(1);
+    if (axisLengthSq > 1e-18) {
+      for (final sx in const <double>[-1, 1]) {
+        for (final sy in const <double>[-1, 1]) {
+          consider(
+            ((sx * halfWidth - a.dx) * axis.dx +
+                    (sy * halfDepth - a.dy) * axis.dy) /
+                axisLengthSq,
+          );
+        }
+      }
+    }
+
+    // Touching the surface is clear, as in [resolve]; with a radius of `0` the
+    // centre line itself is the shape, so a point on the surface is clear too
+    // and only an overlap gets through to the branch below.
+    if (bestSq > 1e-18 && bestSq >= radius * radius) return null;
+    if (bestSq > 1e-18) {
+      final q = a + axis * bestT;
+      final gx = q.dx - q.dx.clamp(-halfWidth, halfWidth);
+      final gy = q.dy - q.dy.clamp(-halfDepth, halfDepth);
+      final distance = math.sqrt(bestSq);
+      final scale = (radius - distance) / distance;
+      return _toWorld(gx * scale, gy * scale);
+    }
+
+    // The centre line crosses the box (a deep overlap, which the substeps of
+    // `SpriteStackScene.move` normally prevent). Separate it the shortest way
+    // along a face of the Minkowski difference — the box's two axes and the
+    // segment's own normal — with the capsule's radius on top. Pushing along
+    // the segment's normal is what frees a capsule that lies right through a
+    // box: a vertical capsule crossing a wall has to step sideways, not up.
+    var bestTravel = double.infinity;
+    var bestX = 0.0;
+    var bestY = 0.0;
+    void candidate(double dx, double dy) {
+      final boxMax = halfWidth * dx.abs() + halfDepth * dy.abs();
+      final aProj = a.dx * dx + a.dy * dy;
+      final bProj = b.dx * dx + b.dy * dy;
+      final low = math.min(aProj, bProj);
+      final high = math.max(aProj, bProj);
+      // Shift along +d until the segment's near end clears the far side.
+      final forward = boxMax - low + radius;
+      if (forward >= 0 && forward < bestTravel) {
+        bestTravel = forward;
+        bestX = dx;
+        bestY = dy;
+      }
+      // ... and along -d until its far end clears the near side.
+      final backward = boxMax + high + radius;
+      if (backward >= 0 && backward < bestTravel) {
+        bestTravel = backward;
+        bestX = -dx;
+        bestY = -dy;
+      }
+    }
+
+    candidate(1, 0);
+    candidate(0, 1);
+    if (axisLengthSq > 1e-18) {
+      final length = math.sqrt(axisLengthSq);
+      candidate(-axis.dy / length, axis.dx / length);
+    }
+    if (!bestTravel.isFinite || bestTravel <= 0) return null;
+    return _toWorld(bestX * bestTravel, bestY * bestTravel);
+  }
+
+  /// [x], [y] from the body's local frame back to world space.
+  Offset _toWorld(double x, double y) {
+    final c = math.cos(yaw);
+    final s = math.sin(yaw);
+    return Offset(x * c - y * s, x * s + y * c);
+  }
+
   @override
   String toString() => 'SpriteStackCollisionBody('
       'center: $center, half: ${halfWidth}x$halfDepth, '

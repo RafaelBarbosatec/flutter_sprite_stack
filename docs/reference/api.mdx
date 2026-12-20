@@ -115,10 +115,10 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `SpriteStackSceneObject.sliceStep` | Manual slice decimation for one prop; `null` lets the scene choose |
 | `scene.collisionBodyOf(object)` | Resolves one prop's `collider` to a world-space body, or `null` |
 | `scene.collisionBodies(ignore:, ignoreAll:, stepHeight:, includeTriggers:)` | Every blocking body, skipping `ignore`/`ignoreAll` and bodies no taller than `stepHeight`; triggers only with `includeTriggers` |
-| `scene.blocks(position, radius:, ignore:, stepHeight:)` | Whether a ground circle overlaps a blocking body |
+| `scene.blocks(position, radius:, capsuleAxis:, ignore:, stepHeight:)` | Whether a ground circle — or capsule, with `capsuleAxis` — overlaps a blocking body |
 | `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | The bodies (and props) overlapping a ground circle, **including triggers** |
 | `scene.update(dt)` / `scene.time` | Advances the scene clock: prop `time` (sway) and each prop's `animation` frame |
-| `scene.move(position, delta:, radius:, ignore:, stepHeight:, maxSubsteps:, bounds:)` | Sweeps a ground circle, sliding along bodies and staying inside the optional world bounds; returns a `SpriteStackMoveResult` |
+| `scene.move(position, delta:, radius:, capsuleAxis:, ignore:, stepHeight:, maxSubsteps:, bounds:)` | Sweeps a ground circle — or a capsule, with `capsuleAxis` — sliding along bodies and staying inside the optional world bounds; returns a `SpriteStackMoveResult` |
 | `SpriteStackWorldBounds.rect(rect, softMargin:)` / `.circle(centre, radius, softMargin:)` | A playable region. A body may travel `softMargin` past the edge before the move is clamped; the penetration is reported either way |
 | `bounds.constrain(point, radius:)` | Clamps a ground point to the region and returns a `SpriteStackWorldBoundsResult` |
 | `bounds.contains(point, radius:)` / `.penetrationOf(point, radius:)` | Containment and distance outside, without allocating a result |
@@ -155,6 +155,7 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `body.trigger` | Whether this box is a trigger volume (`collisionsAt` only) |
 | `body.overlaps(point, radius)` | Circle vs rotated box test |
 | `body.resolve(point, radius)` | Closest position outside the box, or `null` |
+| `body.resolveCapsule(from, to, radius)` | Translation that pushes the capsule whose centre line runs `from`..`to` out of the box, or `null` |
 | `body.bounds` | World AABB of the rotated box, for debug drawing and broad phase |
 | `body.rayDistance(origin, direction, maxDistance:)` | Distance to the first face a ground ray enters, `0` when the origin is inside, `null` on a miss |
 | `body.rayDistance3D(origin, direction, maxDistance:)` | The same slab test in 3D: height becomes a third slab, so a ray can pass over a short body |

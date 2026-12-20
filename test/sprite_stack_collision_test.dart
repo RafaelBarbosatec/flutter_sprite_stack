@@ -87,6 +87,79 @@ void main() {
       expect(flat.overlaps(Offset.zero, 5), isFalse);
       expect(flat.resolve(Offset.zero, 5), isNull);
     });
+
+    test('a capsule beside a face is pushed out along the normal', () {
+      // The centre line runs 12 from the axis of a 10-half box: 2 away, so a
+      // capsule of radius 3 steps out by 1.
+      final shift =
+          box.resolveCapsule(const Offset(-30, 12), const Offset(30, 12), 3)!;
+      expect(shift.dx, closeTo(0, 1e-9));
+      expect(shift.dy, closeTo(1, 1e-9));
+    });
+
+    test('a capsule end on a corner is pushed along the diagonal', () {
+      final shift =
+          box.resolveCapsule(const Offset(12, 12), const Offset(20, 12), 3)!;
+      expect(shift.distance, closeTo(3 - math.sqrt(8), 1e-9));
+      expect(shift.dx, closeTo(shift.dy, 1e-9));
+    });
+
+    test('a capsule through the box steps out sideways, radius included', () {
+      // Running straight through the box the shortest way out is sideways
+      // (10 + 3), not along the capsule's own axis.
+      final upright =
+          box.resolveCapsule(const Offset(0, -30), const Offset(0, 30), 3)!;
+      expect(upright.dx, closeTo(13, 1e-9));
+      expect(upright.dy, closeTo(0, 1e-9));
+
+      final flat =
+          box.resolveCapsule(const Offset(-30, 0), const Offset(30, 0), 3)!;
+      expect(flat.dx, closeTo(0, 1e-9));
+      expect(flat.dy, closeTo(13, 1e-9));
+    });
+
+    test('a clear capsule is not pushed', () {
+      expect(
+        box.resolveCapsule(const Offset(0, 15), const Offset(0, 25), 3),
+        isNull,
+      );
+      expect(
+        box.resolveCapsule(const Offset(15, 0), const Offset(25, 0), 3),
+        isNull,
+      );
+    });
+
+    test('a rotated body pushes a capsule along its rotated normal', () {
+      const rotated = SpriteStackCollisionBody(
+        center: Offset.zero,
+        halfWidth: 10,
+        halfDepth: 4,
+        yaw: math.pi / 2,
+      );
+
+      // Local +x is world +y after a quarter turn; the centre line sits 1.5
+      // above that face with a radius of 2.
+      final shift = rotated.resolveCapsule(
+        const Offset(5, 11.5),
+        const Offset(-5, 11.5),
+        2,
+      )!;
+      expect(shift.dx, closeTo(0, 1e-9));
+      expect(shift.dy, closeTo(0.5, 1e-9));
+    });
+
+    test('a degenerate body never pushes a capsule', () {
+      const flat = SpriteStackCollisionBody(
+        center: Offset.zero,
+        halfWidth: 0,
+        halfDepth: 10,
+      );
+
+      expect(
+        flat.resolveCapsule(const Offset(-5, 0), const Offset(5, 0), 5),
+        isNull,
+      );
+    });
   });
 
   group('SpriteStackScene.collisionBodyOf', () {
@@ -483,6 +556,89 @@ void main() {
       );
 
       expect(result.position.z, 12);
+    });
+
+    test('a capsule stops with its nose, not its middle', () {
+      final scene = sceneWithWall();
+      // 80-long capsule (radius 2): the nose cap centre sits 40 ahead, so the
+      // middle stops 42 short of the wall's face at y = 20.
+      final result = scene.move(
+        const SpriteStackPoint(0, -50, 0),
+        delta: const Offset(0, 60),
+        radius: 2,
+        capsuleAxis: const Offset(0, 80),
+      );
+
+      expect(result.position.y, closeTo(-22, 1e-9));
+      expect(result.position.x, closeTo(0, 1e-9));
+      expect(result.collided, isTrue);
+      expect(result.hits, hasLength(1));
+
+      // The same move as a plain circle does not reach the wall at all.
+      final circle = scene.move(
+        const SpriteStackPoint(0, -50, 0),
+        delta: const Offset(0, 60),
+        radius: 2,
+      );
+      expect(circle.collided, isFalse);
+      expect(circle.position.y, closeTo(10, 1e-9));
+    });
+
+    test('a capsule slides along the face', () {
+      final scene = sceneWithWall();
+      final result = scene.move(
+        const SpriteStackPoint(0, -50, 0),
+        delta: const Offset(6, 60),
+        radius: 2,
+        capsuleAxis: const Offset(0, 80),
+      );
+
+      expect(result.position.x, closeTo(6, 1e-9));
+      expect(result.position.y, closeTo(-22, 1e-9));
+    });
+
+    test('a fast capsule does not tunnel through the prop', () {
+      final scene = sceneWithWall();
+      final result = scene.move(
+        const SpriteStackPoint(0, -50, 0),
+        delta: const Offset(0, 600),
+        radius: 2,
+        capsuleAxis: const Offset(0, 80),
+      );
+
+      expect(result.position.y, closeTo(-22, 1e-9));
+      expect(result.collided, isTrue);
+    });
+
+    test('a short capsule matches a circle', () {
+      final scene = sceneWithWall();
+      final capsule = scene.move(
+        const SpriteStackPoint(0, -50, 0),
+        delta: const Offset(0, 60),
+        radius: 2,
+        capsuleAxis: const Offset(0, 20),
+      );
+      // 20-long capsule: the nose reaches 10 + 2 past the middle, to y = 20.
+      expect(capsule.position.y, closeTo(8, 1e-9));
+      expect(capsule.collided, isTrue);
+    });
+
+    test('blocks sees the capsule ends, not only the middle', () {
+      final scene = sceneWithWall();
+
+      expect(
+        scene.blocks(
+          const SpriteStackPoint(0, -20, 0),
+          radius: 2,
+          capsuleAxis: const Offset(0, 80),
+        ),
+        isTrue,
+      );
+      expect(
+        scene.blocks(const SpriteStackPoint(0, -20, 0), radius: 2),
+        isFalse,
+        reason: 'the middle is 40 away from the wall',
+      );
     });
   });
 }

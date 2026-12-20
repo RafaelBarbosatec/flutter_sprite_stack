@@ -161,6 +161,11 @@ just short of straight down.
 - `scene.move(position, delta:, radius:, ignore:, stepHeight:)` sweeps the
   character circle, pushes out on contact and slides; it returns a
   `SpriteStackMoveResult` (`position`, `applied`, `hits`, `collided`).
+- A long body is a **capsule**: pass `capsuleAxis:` — the vector between the two
+  cap centres, `forward * (length - 2 * radius)` — and the sweep uses the body's
+  real length, so the nose and the tail hit while the middle is clear (a car
+  should not collide with a circle that only matches its middle). `blocks` takes
+  the same `capsuleAxis:`.
 - Add `bounds:` (`SpriteStackWorldBounds.rect` / `.circle` with a `softMargin`)
   to keep the body in a playable region: the move is only clamped past the soft
   margin, and `result.bounds` reports `penetration`, `pushDirection`, `outside`
