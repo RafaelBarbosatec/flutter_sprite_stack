@@ -29,9 +29,16 @@ const String _kCutoutUniform = 'Cutout';
 /// geometry, the outline and shadow flags, and the three per-prop effects —
 /// [motion] (sway / lean), [cut] (a cutaway roof or a hidden base) and
 /// [roll] / [rollPivot] (a screen-space tilt).
+///
+/// Pass [group] instead of [stack] to draw a [SpriteStackGroup] — a parent
+/// stack with children that move on their own (a chassis with steering
+/// wheels). [stack] is then the group's parent. The group's children are read
+/// from the group when the frame is built; [motion], [cut], [sliceStep] and
+/// [frame] apply to the parent stack only, like in `SpriteStackGroup.render`.
 class GpuSpriteStackDraw {
-  const GpuSpriteStackDraw({
-    required this.stack,
+  GpuSpriteStackDraw({
+    SpriteStack? stack,
+    this.group,
     required this.position,
     this.yaw = 0,
     this.pitch = SpriteStack.defaultPitch,
@@ -49,10 +56,27 @@ class GpuSpriteStackDraw {
     this.cut,
     this.roll = 0,
     this.rollPivot = 0,
-  });
+  })  : assert(
+          stack != null || group != null,
+          'Give GpuSpriteStackDraw a stack or a group.',
+        ),
+        assert(
+          group == null || stack == null || identical(stack, group.stack),
+          'The stack of a group draw is the group\'s parent stack; pass the '
+          'group alone or the same stack.',
+        ),
+        stack = stack ?? group!.stack;
 
-  /// The stack to draw; it must be packed in the renderer's atlas.
+  /// The stack to draw (the parent, for a group draw); it must be packed in
+  /// the renderer's atlas.
   final SpriteStack stack;
+
+  /// A group drawn as one strip: the parent [stack] plus its children.
+  ///
+  /// When set, the renderer draws the group with `SliceQuadBatch.addGroup`
+  /// and its outline with `addGroupInk`; the shadow needs the group packed in
+  /// the footprint atlas (`SpriteStackFootprintAtlas.pack([...], groups: [...])`).
+  final SpriteStackGroup? group;
 
   /// Bottom-centre of the ground slice, in target pixels.
   final ui.Offset position;
@@ -593,6 +617,69 @@ class SpriteStackGpuRenderer {
     for (var i = 0; i < count; i++) {
       final draw = sorted[i];
       final bandLow = kGpuPropDepthLow + i * stride;
+      final group = draw.group;
+      final shadowDepth =
+          bandLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
+      final inkDepth = bandLow + stride * GpuSceneBatch.inkBandFraction * 0.5;
+      final bodyLow = bandLow + stride * GpuSceneBatch.inkBandFraction;
+      if (group != null) {
+        if (footprints != null &&
+            draw.shadow &&
+            footprints.containsGroup(group)) {
+          shadows.addGroupFootprint(
+            group,
+            position: draw.position,
+            footprints: footprints,
+            color: draw.shadowColor,
+            depth: shadowDepth,
+            yaw: draw.yaw,
+            pitch: draw.pitch,
+            scale: draw.scale,
+            spacing: draw.spacing,
+            frame: draw.frame,
+            roll: draw.roll,
+            rollPivot: draw.rollPivot,
+          );
+        }
+        if (draw.outline) {
+          ink.addGroupInk(
+            group,
+            position: draw.position,
+            color: draw.outlineColor,
+            depth: inkDepth,
+            shift: draw.scale,
+            yaw: draw.yaw,
+            pitch: draw.pitch,
+            scale: draw.scale,
+            spacing: draw.spacing,
+            frame: draw.frame,
+            sliceStep: draw.sliceStep,
+            motion: draw.motion,
+            time: draw.time,
+            cut: draw.cut,
+            roll: draw.roll,
+            rollPivot: draw.rollPivot,
+          );
+        }
+        batch.addGroup(
+          group,
+          position: draw.position,
+          yaw: draw.yaw,
+          pitch: draw.pitch,
+          scale: draw.scale,
+          spacing: draw.spacing,
+          frame: draw.frame,
+          sliceStep: draw.sliceStep,
+          depthLow: bodyLow,
+          depthHigh: bandLow + stride,
+          motion: draw.motion,
+          time: draw.time,
+          cut: draw.cut,
+          roll: draw.roll,
+          rollPivot: draw.rollPivot,
+        );
+        continue;
+      }
       if (footprints != null &&
           draw.shadow &&
           footprints.contains(draw.stack)) {
@@ -601,7 +688,7 @@ class SpriteStackGpuRenderer {
           position: draw.position,
           uvRect: footprints.uvRectFor(draw.stack, frame: draw.frame),
           color: draw.shadowColor,
-          depth: bandLow + stride * GpuSceneBatch.shadowBandFraction * 0.5,
+          depth: shadowDepth,
           yaw: draw.yaw,
           pitch: draw.pitch,
           scale: draw.scale,
@@ -616,7 +703,7 @@ class SpriteStackGpuRenderer {
           draw.stack,
           position: draw.position,
           color: draw.outlineColor,
-          depth: bandLow + stride * GpuSceneBatch.inkBandFraction * 0.5,
+          depth: inkDepth,
           shift: draw.scale,
           yaw: draw.yaw,
           pitch: draw.pitch,
@@ -640,7 +727,7 @@ class SpriteStackGpuRenderer {
         spacing: draw.spacing,
         frame: draw.frame,
         sliceStep: draw.sliceStep,
-        depthLow: bandLow + stride * GpuSceneBatch.inkBandFraction,
+        depthLow: bodyLow,
         depthHigh: bandLow + stride,
         motion: draw.motion,
         time: draw.time,

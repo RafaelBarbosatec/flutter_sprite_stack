@@ -669,6 +669,336 @@ void main() {
       expect(batch.isEmpty, isTrue);
     });
   });
+
+  group('SliceQuadBatch groups', () {
+    test('merges the children into the parent height order', () async {
+      final parent = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final child = await _stack([0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, offset: const ui.Offset(8, 0)),
+        ],
+      );
+      final batch = SliceQuadBatch(atlas)
+        ..addGroup(
+          group,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+        );
+
+      expect(batch.sliceCount, 3);
+      expect(batch.vertexCount, 18);
+      final vertices = batch.vertices;
+      // Parent slice 0 (z 0), then the child (z 0, after the parent because
+      // the parent's slices come first on a tie), then parent slice 1 (z 1):
+      // the child is merged between the parent's slices instead of painted
+      // after the whole stack.
+      _expectVertex(vertices, 0, 98, 196);
+      _expectVertex(vertices, 2, 102, 200);
+      _expectVertex(vertices, 6, 106, 196);
+      _expectVertex(vertices, 8, 110, 200);
+      _expectVertex(vertices, 12, 98, 195);
+      _expectVertex(vertices, 14, 102, 199);
+      // Depth follows the sorted pieces: 1/6, 3/6, 5/6.
+      expect(vertices[8], closeTo(1 / 6, 1e-6));
+      expect(vertices[6 * kSpriteStackVertexFloats + 8], closeTo(0.5, 1e-6));
+      expect(vertices[12 * kSpriteStackVertexFloats + 8], closeTo(5 / 6, 1e-6));
+    });
+
+    test('a child turns around its own offset, not the parent', () async {
+      final parent = await _stack([0xFFFF0000]);
+      final child = await _stack([0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(
+            stack: child,
+            offset: const ui.Offset(10, 0),
+            yaw: pi / 2,
+          ),
+        ],
+      );
+      final batch = SliceQuadBatch(atlas)
+        ..addGroup(group, position: const ui.Offset(100, 200), pitch: pi / 2);
+
+      final vertices = batch.vertices;
+      // Centre (110, 198), the 4x4 slice turned 90° about it.
+      _expectVertex(vertices, 6, 112, 196);
+      _expectVertex(vertices, 7, 112, 200);
+      _expectVertex(vertices, 8, 108, 200);
+      _expectVertex(vertices, 11, 108, 196);
+    });
+
+    test('a child scale grows it and spreads its slices', () async {
+      final parent = await _stack([0xFFFF0000]);
+      final child = await _stack([0xFF0000FF, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      final group = SpriteStackGroup(
+        parent,
+        children: [SpriteStackChild(stack: child, scale: 2)],
+      );
+      final batch = SliceQuadBatch(atlas)
+        ..addGroup(group, position: const ui.Offset(100, 200), pitch: pi / 2);
+
+      expect(batch.sliceCount, 3);
+      final vertices = batch.vertices;
+      // Doubled slice: 8x8 around (100, 198); slice 1 lifts z = 1 * 2.
+      _expectVertex(vertices, 6, 96, 194);
+      _expectVertex(vertices, 8, 104, 202);
+      _expectVertex(vertices, 12, 96, 192);
+      _expectVertex(vertices, 14, 104, 200);
+    });
+
+    test('a child elevation lifts it by whole slices', () async {
+      final parent = await _stack([0xFFFF0000]);
+      final child = await _stack([0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      final group = SpriteStackGroup(
+        parent,
+        children: [SpriteStackChild(stack: child, elevation: 2)],
+      );
+      final batch = SliceQuadBatch(atlas)
+        ..addGroup(group, position: const ui.Offset(100, 200), pitch: pi / 2);
+
+      final vertices = batch.vertices;
+      // The child sits two slices up: 4x4 at y 194..198 instead of 196..200.
+      _expectVertex(vertices, 6, 98, 194);
+      _expectVertex(vertices, 8, 102, 198);
+    });
+
+    test('sliceStep and cut apply to the parent only', () async {
+      final parent = await _stack([
+        0xFFFF0000,
+        0xFF00FF00,
+        0xFF0000FF,
+        0xFFFFFFFF,
+      ]);
+      final child = await _stack([0xFF00FFFF, 0xFFFF00FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      final group = SpriteStackGroup(
+        parent,
+        children: [SpriteStackChild(stack: child)],
+      );
+
+      // Every second parent slice: 0, 2 and the top one (3), plus both child
+      // slices — the step never drops a child's slice.
+      final stepped = SliceQuadBatch(atlas)
+        ..addGroup(
+          group,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          sliceStep: 2,
+        );
+      expect(stepped.sliceCount, 5);
+
+      // Cut at 1.5: the parent keeps slice 0 and half of slice 1 (dissolved
+      // on the dither, visibility in the tint alpha); the child stays whole.
+      final cut = SliceQuadBatch(atlas)
+        ..addGroup(
+          group,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          cut: const SliceCut(top: 1.5),
+        );
+      expect(cut.sliceCount, 4);
+      final vertices = cut.vertices;
+      // Sorted pieces: parent 0 (z 0), child 0 (z 0), parent 1 (z 1, half),
+      // child 1 (z 1).
+      const at = kSpriteStackVertexFloats;
+      expect(vertices[0 * at + 3], closeTo(1, 1e-6));
+      expect(vertices[6 * at + 3], closeTo(1, 1e-6));
+      expect(vertices[12 * at + 3], closeTo(0.5, 1e-6));
+      expect(vertices[18 * at + 3], closeTo(1, 1e-6));
+    });
+
+    test('addGroupInk writes four shifted copies of every piece', () async {
+      final parent = await _stack([
+        0xFFFF0000,
+        0xFF00FF00,
+        0xFF0000FF,
+        0xFFFFFFFF,
+      ]);
+      final child = await _stack([0xFF00FFFF, 0xFFFF00FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      final group = SpriteStackGroup(
+        parent,
+        children: [SpriteStackChild(stack: child)],
+      );
+      final batch = SliceQuadBatch(atlas)
+        ..addGroupInk(
+          group,
+          position: const ui.Offset(100, 200),
+          pitch: pi / 2,
+          color: const ui.Color(0xFF102030),
+          depth: 0.05,
+          cut: const SliceCut(top: 1.5),
+        );
+
+      // Parent slice 0 and both child slices: the dissolved parent slice 1
+      // has no ring of its own. Four copies of each.
+      expect(batch.inkQuadCount, 12);
+      expect(batch.sliceCount, 0);
+      expect(batch.vertexCount, 72);
+      final vertices = batch.vertices;
+      // Every vertex shares the ink colour and the depth.
+      for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
+        final at = vertex * kSpriteStackVertexFloats;
+        expect(vertices[at + 3], closeTo(1, 1e-6));
+        expect(vertices[at + 8], closeTo(0.05, 1e-6));
+      }
+      // First copy of the parent's ground slice is shifted (+1, 0).
+      _expectVertex(vertices, 0, 99, 196);
+      // The next copy is shifted (-1, 0).
+      _expectVertex(vertices, 6, 97, 196);
+    });
+
+    test('addGroupFootprint draws one union quad', () async {
+      final parent = await _stack([0xFFFF0000]);
+      final child = await _stack([0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, offset: const ui.Offset(4, 0)),
+        ],
+      );
+      final footprints = SpriteStackFootprintAtlas.pack(
+        <SpriteStack>[],
+        groups: [group],
+        padding: 0,
+      );
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      expect(footprints.groupBoundsFor(group),
+          const ui.Rect.fromLTRB(-2, -2, 6, 2));
+      final batch = SliceQuadBatch(atlas)
+        ..addGroupFootprint(
+          group,
+          position: const ui.Offset(100, 200),
+          footprints: footprints,
+          color: const ui.Color(0x55000000),
+          depth: 0.03,
+          pitch: pi / 2,
+        );
+
+      expect(batch.footprintQuadCount, 1);
+      expect(batch.sliceCount, 0);
+      expect(batch.vertexCount, 6);
+      final vertices = batch.vertices;
+      // Ground slice centre (100, 198), mask box [-2..6] x [-2..2] plus the
+      // shadow's (+2, +3) art px: one 8x4 quad from (100, 199) to (108, 203).
+      _expectVertex(vertices, 0, 100, 199);
+      _expectVertex(vertices, 1, 108, 199);
+      _expectVertex(vertices, 2, 108, 203);
+      _expectVertex(vertices, 5, 100, 203);
+      for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
+        final at = vertex * kSpriteStackVertexFloats;
+        expect(vertices[at + 3], closeTo(0x55 / 255, 1e-3));
+        expect(vertices[at + 8], closeTo(0.03, 1e-6));
+      }
+      // The UVs cover the whole (only) mask block.
+      expect(vertices[6], closeTo(0, 1e-6));
+      expect(vertices[7], closeTo(0, 1e-6));
+      final br = 2 * kSpriteStackVertexFloats;
+      expect(vertices[br + 6], closeTo(1, 1e-6));
+      expect(vertices[br + 7], closeTo(1, 1e-6));
+    });
+
+    test('addGroupFootprint rejects a group the atlas does not hold', () async {
+      final parent = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([parent], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([parent], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+      });
+
+      final group = SpriteStackGroup(parent);
+      expect(
+        () => SliceQuadBatch(atlas).addGroupFootprint(
+          group,
+          position: ui.Offset.zero,
+          footprints: footprints,
+          color: const ui.Color(0x55000000),
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('GpuSpriteStackDraw', () {
+    test('takes a group and draws its parent stack', () async {
+      final parent = await _stack([0xFFFF0000]);
+      final child = await _stack([0xFF0000FF]);
+      addTearDown(() {
+        parent.dispose();
+        child.dispose();
+      });
+      final group = SpriteStackGroup(
+        parent,
+        children: [SpriteStackChild(stack: child)],
+      );
+
+      final draw = GpuSpriteStackDraw(
+        group: group,
+        position: const ui.Offset(10, 20),
+      );
+      expect(draw.stack, same(parent));
+      expect(draw.group, same(group));
+
+      expect(
+        () => GpuSpriteStackDraw(
+          group: group,
+          stack: child,
+          position: ui.Offset.zero,
+        ),
+        throwsAssertionError,
+      );
+    });
+  });
 }
 
 List<double> _vertex(Float32List vertices, int index) {

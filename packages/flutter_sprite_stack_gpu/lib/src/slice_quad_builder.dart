@@ -4,6 +4,8 @@ import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'footprint_atlas.dart';
+
 /// Floats per vertex of the sprite-stack vertex stream:
 ///
 /// ```
@@ -68,8 +70,13 @@ const double kGpuShadowOffsetY = 3;
 /// ```dart
 /// final batch = SliceQuadBatch(atlas);
 /// batch.addStack(car, position: const Offset(120, 200), yaw: 0.6);
-/// final vertices = batch.vertices; // vertexCount * 9 floats
+/// final vertices = batch.vertices; // vertexCount * 10 floats
 /// ```
+///
+/// A [SpriteStackGroup] — a parent stack with children that move on their own —
+/// is drawn by [addGroup] / [addGroupInk] / [addGroupFootprint], which merge
+/// every child's slices into the parent's height order and depth band the way
+/// the core's `renderComposite` does.
 class SliceQuadBatch {
   SliceQuadBatch(this.atlas);
 
@@ -326,6 +333,515 @@ class SliceQuadBatch {
     _footprintQuadCount++;
   }
 
+  /// Appends the quads of a [SpriteStackGroup]: the parent stack and every
+  /// visible child, in one depth band.
+  ///
+  /// Mirrors `SpriteStackGroup.render` (the core's `renderComposite`): every
+  /// slice of every caster is placed in the parent's art space — a child's
+  /// slice is scaled by the child's `scale`, turned by its `yaw`, moved to its
+  /// `offset` (or to the socket's offset when it has one) and lifted by
+  /// `elevation + slice * scale` — and the whole set is sorted by height, so
+  /// the children take part in the parent's z order instead of being painted
+  /// after it. Ties keep the parent's slices first, then the children in list
+  /// order.
+  ///
+  /// [SliceCut], [StackMotion], [sliceStep] and [frame] apply to the parent
+  /// stack only, like in the core group; a child is drawn whole at its own
+  /// `frame` (clamped). The depth band is shared: piece `i` of `n` in height
+  /// order lands at `depthLow + (depthHigh - depthLow) * (i + 0.5) / n`.
+  void addGroup(
+    SpriteStackGroup group, {
+    required Offset position,
+    double yaw = 0,
+    double pitch = SpriteStack.defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    int sliceStep = 1,
+    bool pixelSnap = true,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+    double depthLow = 0,
+    double depthHigh = 1,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    double roll = 0,
+    double rollPivot = 0,
+    bool cutout = false,
+  }) {
+    final pieces = _groupPieces(
+      group,
+      frame: frame,
+      sliceStep: sliceStep,
+      motion: motion,
+      time: time,
+      cut: cut,
+    );
+    if (pieces.isEmpty) return;
+    _cutout = cutout ? 1 : 0;
+    _emitGroupPieces(
+      group,
+      pieces,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      frame: frame,
+      pixelSnap: pixelSnap,
+      anchor: anchor,
+      color: const Color(0xFFFFFFFF),
+      depthLow: depthLow,
+      depthHigh: depthHigh,
+      shifts: const <Offset>[Offset.zero],
+      fixedDepth: false,
+      ink: false,
+      roll: roll,
+      rollPivot: rollPivot,
+    );
+  }
+
+  /// Appends the outline of a whole [SpriteStackGroup]: four shifted copies of
+  /// every piece ([addGroup]) at one [depth], in [color].
+  ///
+  /// Like [addInk] the ring is the four-connected dilation of the union: the
+  /// body covers the interior and leaves one art pixel around the group — the
+  /// single outline `SpriteStackGroup.render` draws. A parent slice dissolved
+  /// by a [SliceCut] is skipped, as in [addInk]; a child's slices are always
+  /// whole.
+  void addGroupInk(
+    SpriteStackGroup group, {
+    required Offset position,
+    required Color color,
+    required double depth,
+    double shift = 1,
+    double yaw = 0,
+    double pitch = SpriteStack.defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    int sliceStep = 1,
+    bool pixelSnap = true,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+    double roll = 0,
+    double rollPivot = 0,
+    bool cutout = false,
+  }) {
+    if (shift <= 0) return;
+    final pieces = _groupPieces(
+      group,
+      frame: frame,
+      sliceStep: sliceStep,
+      motion: motion,
+      time: time,
+      cut: cut,
+    ).where((piece) => piece.inkAllowed).toList();
+    if (pieces.isEmpty) return;
+    _cutout = cutout ? 1 : 0;
+    _emitGroupPieces(
+      group,
+      pieces,
+      position: position,
+      yaw: yaw,
+      pitch: pitch,
+      scale: scale,
+      spacing: spacing,
+      frame: frame,
+      pixelSnap: pixelSnap,
+      anchor: anchor,
+      color: color,
+      depthLow: depth,
+      depthHigh: depth,
+      shifts: <Offset>[
+        Offset(shift, 0),
+        Offset(-shift, 0),
+        Offset(0, shift),
+        Offset(0, -shift),
+      ],
+      fixedDepth: true,
+      ink: true,
+      roll: roll,
+      rollPivot: rollPivot,
+    );
+  }
+
+  /// Appends the ground shadow of a [SpriteStackGroup]: one quad sampling the
+  /// group's union footprint mask from [footprints] (`pack(groups: [...])`).
+  ///
+  /// The mask is the union of the parent's and every visible child's
+  /// footprint, placed at each child's offset, `yaw` and `scale` in the
+  /// parent's art space, so the shadow is a single quad — no overlap between
+  /// the casters' shadows, exactly the union the CPU composite rasterises.
+  /// The quad is placed like [addFootprint]: from the parent's ground slice
+  /// centre, offset (+2, +3) art pixels and squashed with the parent's
+  /// `pitch`. Children's masks are taken at frame 0; the parent's follows
+  /// [frame].
+  ///
+  /// Throws [ArgumentError] when [footprints] was not packed with [group].
+  void addGroupFootprint(
+    SpriteStackGroup group, {
+    required Offset position,
+    required SpriteStackFootprintAtlas footprints,
+    required Color color,
+    double depth = 0,
+    double yaw = 0,
+    double pitch = SpriteStack.defaultPitch,
+    double scale = 1,
+    double spacing = 1,
+    int frame = 0,
+    bool pixelSnap = true,
+    SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
+    double roll = 0,
+    double rollPivot = 0,
+    bool cutout = false,
+  }) {
+    final parent = group.stack;
+    final frameIndex =
+        parent.frameCount == 1 ? 0 : frame.clamp(0, parent.frameCount - 1);
+    final bounds = footprints.groupBoundsFor(group);
+    final uvRect = footprints.groupUvRectFor(group, frame: frameIndex);
+    _cutout = cutout ? 1 : 0;
+
+    final squash = SpriteStack.squashFor(pitch);
+    final ca = math.cos(yaw);
+    final sa = math.sin(yaw);
+    final drawPosition = anchor == SpriteStackAnchor.bottomCentre
+        ? position
+        : position +
+            parent.anchorOffset(
+              anchor: anchor,
+              yaw: yaw,
+              pitch: pitch,
+              scale: scale,
+              frame: frameIndex,
+            );
+    final anchorX =
+        pixelSnap ? drawPosition.dx.roundToDouble() : drawPosition.dx;
+    final rawAnchorY =
+        drawPosition.dy - parent.sliceHeight * squash * scale / 2;
+    final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+    final rollTransform = _rollTransform(
+      roll: roll,
+      rollPivot: rollPivot,
+      pivotX: drawPosition.dx,
+      pivotY: drawPosition.dy,
+      stack: parent,
+      pitch: pitch,
+      spacing: spacing,
+      scale: scale,
+    );
+
+    // A mask corner at ground-plane art coordinates (lx, ly) relative to the
+    // parent's ground slice centre: squashed, turned by the parent's yaw,
+    // scaled and shifted by the shadow's (+2, +3) art pixels — the same place
+    // the CPU composite paints the mask.
+    Offset corner(double lx, double ly) {
+      final x =
+          anchorX + (lx * ca - ly * sa) * scale + kGpuShadowOffsetX * scale;
+      final y = anchorY +
+          ((lx * sa + ly * ca) * squash) * scale +
+          kGpuShadowOffsetY * scale;
+      return Offset(x, y);
+    }
+
+    final tl = corner(bounds.left, bounds.top);
+    final tr = corner(bounds.right, bounds.top);
+    final br = corner(bounds.right, bounds.bottom);
+    final bl = corner(bounds.left, bounds.bottom);
+    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    _writeVertex(
+        tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1, rollTransform);
+    _writeVertex(
+        tr.dx, tr.dy, uvRect.right, uvRect.top, depth, color, 1, rollTransform);
+    _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
+        rollTransform);
+    _writeVertex(
+        tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1, rollTransform);
+    _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
+        rollTransform);
+    _writeVertex(bl.dx, bl.dy, uvRect.left, uvRect.bottom, depth, color, 1,
+        rollTransform);
+    _footprintQuadCount++;
+  }
+
+  /// Every slice of [group] as a piece, in the order the core composite draws
+  /// them: sorted by height, ties keeping the parent's slices first and then
+  /// the children in list order.
+  List<_GroupPiece> _groupPieces(
+    SpriteStackGroup group, {
+    required int frame,
+    required int sliceStep,
+    StackMotion? motion,
+    double time = 0,
+    SliceCut? cut,
+  }) {
+    final pieces = <_GroupPiece>[];
+    var order = 0;
+    final parent = group.stack;
+    final parentFrame =
+        parent.frameCount == 1 ? 0 : frame.clamp(0, parent.frameCount - 1);
+    final step = sliceStep < 1 ? 1 : sliceStep;
+    for (var z = 0; z < parent.sliceCount; z++) {
+      if (step > 1 && z % step != 0 && z != parent.sliceCount - 1) continue;
+      final visibility = cut?.visibilityAt(z) ?? 1.0;
+      if (visibility <= 0) continue;
+      pieces.add(_GroupPiece(
+        stack: parent,
+        slice: z,
+        frame: parentFrame,
+        offset: motion?.offsetAt(z, parent.sliceCount, time) ?? Offset.zero,
+        partYaw: 0,
+        partScale: 1,
+        z: z.toDouble(),
+        order: order++,
+        visibility: visibility,
+        inkAllowed: visibility >= 1,
+      ));
+    }
+    for (final child in group.children) {
+      if (!child.visible) continue;
+      final socket = child.socket == null ? null : group.sockets[child.socket!];
+      assert(
+        child.socket == null || socket != null,
+        'SpriteStackGroup has no socket named "${child.socket}"',
+      );
+      final offset = socket?.offset ?? child.offset;
+      final elevation = socket?.elevation ?? child.elevation;
+      final stack = child.stack;
+      final childFrame = stack.frameCount == 1
+          ? 0
+          : child.frame.clamp(0, stack.frameCount - 1);
+      for (var k = 0; k < stack.sliceCount; k++) {
+        pieces.add(_GroupPiece(
+          stack: stack,
+          slice: k,
+          frame: childFrame,
+          offset: offset,
+          partYaw: child.yaw,
+          partScale: child.scale,
+          z: elevation + k * child.scale,
+          order: order++,
+          visibility: 1,
+          inkAllowed: true,
+        ));
+      }
+    }
+    pieces.sort((a, b) {
+      final byZ = a.z.compareTo(b.z);
+      return byZ != 0 ? byZ : a.order.compareTo(b.order);
+    });
+    return pieces;
+  }
+
+  void _emitGroupPieces(
+    SpriteStackGroup group,
+    List<_GroupPiece> pieces, {
+    required Offset position,
+    required double yaw,
+    required double pitch,
+    required double scale,
+    required double spacing,
+    required int frame,
+    required bool pixelSnap,
+    required SpriteStackAnchor anchor,
+    required Color color,
+    required double depthLow,
+    required double depthHigh,
+    required List<Offset> shifts,
+    required bool fixedDepth,
+    required bool ink,
+    required double roll,
+    required double rollPivot,
+  }) {
+    final parent = group.stack;
+    final squash = SpriteStack.squashFor(pitch);
+    final parentFrame =
+        parent.frameCount == 1 ? 0 : frame.clamp(0, parent.frameCount - 1);
+    final ca = math.cos(yaw);
+    final sa = math.sin(yaw);
+    final drawPosition = anchor == SpriteStackAnchor.bottomCentre
+        ? position
+        : position +
+            parent.anchorOffset(
+              anchor: anchor,
+              yaw: yaw,
+              pitch: pitch,
+              scale: scale,
+              frame: parentFrame,
+            );
+    final anchorX =
+        pixelSnap ? drawPosition.dx.roundToDouble() : drawPosition.dx;
+    final rawAnchorY =
+        drawPosition.dy - parent.sliceHeight * squash * scale / 2;
+    final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
+    final depthSpan = depthHigh - depthLow;
+    final rollTransform = _rollTransform(
+      roll: roll,
+      rollPivot: rollPivot,
+      pivotX: drawPosition.dx,
+      pivotY: drawPosition.dy,
+      stack: parent,
+      pitch: pitch,
+      spacing: spacing,
+      scale: scale,
+    );
+    final total = pieces.length;
+    for (var i = 0; i < total; i++) {
+      _emitGroupPiece(
+        pieces[i],
+        anchorX: anchorX,
+        anchorY: anchorY,
+        ca: ca,
+        sa: sa,
+        squash: squash,
+        scale: scale,
+        spacing: spacing,
+        depth:
+            fixedDepth ? depthLow : depthLow + depthSpan * ((i + 0.5) / total),
+        color: color,
+        shifts: shifts,
+        ink: ink,
+        roll: rollTransform,
+      );
+    }
+  }
+
+  void _emitGroupPiece(
+    _GroupPiece piece, {
+    required double anchorX,
+    required double anchorY,
+    required double ca,
+    required double sa,
+    required double squash,
+    required double scale,
+    required double spacing,
+    required double depth,
+    required Color color,
+    required List<Offset> shifts,
+    required bool ink,
+    required _Roll? roll,
+  }) {
+    final stack = piece.stack;
+    final bounds = stack.sliceBoundsFor(piece.slice, frame: piece.frame);
+    if (bounds == null) return;
+    final source =
+        atlas.sliceRect(stack, slice: piece.slice, frame: piece.frame);
+    final halfWidth = stack.sliceWidth / 2;
+    final halfHeight = stack.sliceHeight / 2;
+    final u0 = bounds.left - halfWidth;
+    final u1 = bounds.right - halfWidth;
+    final v0 = bounds.top - halfHeight;
+    final v1 = bounds.bottom - halfHeight;
+
+    final atlasWidth = atlas.width.toDouble();
+    final atlasHeight = atlas.height.toDouble();
+    final su0 = (source.left + bounds.left) / atlasWidth;
+    final sv0 = (source.top + bounds.top) / atlasHeight;
+    final su1 = (source.left + bounds.right) / atlasWidth;
+    final sv1 = (source.top + bounds.bottom) / atlasHeight;
+
+    // A band thinner than one art pixel (a shallow pitch, or a slice whose
+    // opaque box is a few pixels tall) can fall between pixel centres and
+    // leave a gap to its neighbours; grow it about its centre like
+    // [_emitSlices] does, in parent art pixels (a child's slice is scaled).
+    final partScale = piece.partScale;
+    final minBand = spacing < 1 ? 1.0 : spacing.ceilToDouble();
+    final bandArt = (v1 - v0) * squash * partScale;
+    var vy0 = v0;
+    var vy1 = v1;
+    if (bandArt < minBand) {
+      final grow = (minBand / partScale - (v1 - v0)) / (2 * squash);
+      vy0 = v0 - grow;
+      vy1 = v1 + grow;
+    }
+
+    final lift = piece.z * spacing;
+    final cosPart = math.cos(piece.partYaw);
+    final sinPart = math.sin(piece.partYaw);
+    final visibility = piece.visibility;
+    _ensure(
+      _length +
+          shifts.length *
+              kSpriteStackVerticesPerSlice *
+              kSpriteStackVertexFloats,
+    );
+    void push(double u, double v, double su, double sv, Offset shift) {
+      _pushGroupVertex(
+        piece,
+        u: u,
+        v: v,
+        su: su,
+        sv: sv,
+        anchorX: anchorX,
+        anchorY: anchorY,
+        ca: ca,
+        sa: sa,
+        squash: squash,
+        scale: scale,
+        lift: lift,
+        depth: depth,
+        color: color,
+        visibility: visibility,
+        shift: shift,
+        cosPart: cosPart,
+        sinPart: sinPart,
+        roll: roll,
+      );
+    }
+
+    for (final shift in shifts) {
+      // Two triangles: TL, TR, BR and TL, BR, BL.
+      push(u0, vy0, su0, sv0, shift);
+      push(u1, vy0, su1, sv0, shift);
+      push(u1, vy1, su1, sv1, shift);
+      push(u0, vy0, su0, sv0, shift);
+      push(u1, vy1, su1, sv1, shift);
+      push(u0, vy1, su0, sv1, shift);
+    }
+    if (ink) {
+      _inkQuadCount += shifts.length;
+    } else {
+      _sliceCount++;
+    }
+  }
+
+  /// Writes one vertex of a group piece: a child's slice is scaled and turned
+  /// by its own `yaw` around its offset in the parent's ground plane, then the
+  /// parent's `yaw`, squash and lift place it — the forward mapping of the
+  /// core's `_rasterCompositeSlice`.
+  void _pushGroupVertex(
+    _GroupPiece piece, {
+    required double u,
+    required double v,
+    required double su,
+    required double sv,
+    required double anchorX,
+    required double anchorY,
+    required double ca,
+    required double sa,
+    required double squash,
+    required double scale,
+    required double lift,
+    required double depth,
+    required Color color,
+    required double visibility,
+    required Offset shift,
+    required double cosPart,
+    required double sinPart,
+    required _Roll? roll,
+  }) {
+    final partScale = piece.partScale;
+    final lx = piece.offset.dx + (u * cosPart - v * sinPart) * partScale;
+    final ly = piece.offset.dy + (u * sinPart + v * cosPart) * partScale;
+    final x = anchorX + (lx * ca - ly * sa) * scale + shift.dx;
+    final y =
+        anchorY + ((lx * sa + ly * ca) * squash - lift) * scale + shift.dy;
+    _writeVertex(x, y, su, sv, depth, color, visibility, roll);
+  }
+
   void _emitSlices(
     SpriteStack stack, {
     required Offset position,
@@ -493,9 +1009,24 @@ class SliceQuadBatch {
     double visibility,
     _Roll? roll,
   ) {
+    final x = anchorX + (u * ca - v * sa) * scale + shift.dx;
+    final y = anchorY + ((u * sa + v * ca) * squash - lift) * scale + shift.dy;
+    _writeVertex(x, y, su, sv, depth, color, visibility, roll);
+  }
+
+  /// Appends one vertex at screen position ([x], [y]) — the `roll` transform
+  /// included — with its atlas coordinate, depth, tint and visibility.
+  void _writeVertex(
+    double x,
+    double y,
+    double su,
+    double sv,
+    double depth,
+    Color color,
+    double visibility,
+    _Roll? roll,
+  ) {
     final at = _length;
-    var x = anchorX + (u * ca - v * sa) * scale + shift.dx;
-    var y = anchorY + ((u * sa + v * ca) * squash - lift) * scale + shift.dy;
     if (roll != null) {
       final dx = x - roll.pivotX;
       final dy = y - roll.pivotY;
@@ -559,4 +1090,56 @@ class _Roll {
   final double sin;
   final double pivotX;
   final double pivotY;
+}
+
+/// One slice of a [SpriteStackGroup] as the quad builder sees it: which stack,
+/// which slice, where its ground slice centre sits in the parent's art space
+/// and how high it is in the shared z order.
+class _GroupPiece {
+  const _GroupPiece({
+    required this.stack,
+    required this.slice,
+    required this.frame,
+    required this.offset,
+    required this.partYaw,
+    required this.partScale,
+    required this.z,
+    required this.order,
+    required this.visibility,
+    required this.inkAllowed,
+  });
+
+  /// The stack this slice belongs to: the parent or a child's stack.
+  final SpriteStack stack;
+
+  /// Slice index inside [stack].
+  final int slice;
+
+  /// Frame of [stack] (already clamped).
+  final int frame;
+
+  /// Ground slice centre in the parent's art pixels, from the parent's ground
+  /// slice centre — a child's `offset` (or its socket's), the parent's
+  /// `StackMotion` offset for a parent slice.
+  final Offset offset;
+
+  /// Local rotation of a child, added to the parent's yaw; `0` for the parent.
+  final double partYaw;
+
+  /// Scale relative to the parent's `scale`; `1` for the parent.
+  final double partScale;
+
+  /// Height in the shared z order: the slice index for the parent,
+  /// `elevation + slice * scale` for a child.
+  final double z;
+
+  /// Insertion order, the tiebreak for equal heights.
+  final int order;
+
+  /// `SliceCut` visibility of a parent slice, `1` for a child.
+  final double visibility;
+
+  /// Whether the ink pass inks this slice (`visibility == 1`: a partially
+  /// dissolved slice has no ring of its own).
+  final bool inkAllowed;
 }

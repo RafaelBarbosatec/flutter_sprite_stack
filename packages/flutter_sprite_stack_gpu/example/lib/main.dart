@@ -27,6 +27,22 @@ const int _kTreeSlices = 43;
 const String _kCarAsset = 'assets/car_stack.png';
 const int _kCarSlices = 15;
 
+/// The car `SpriteStackGroup` of the Sprites mode: the chassis (the F1 strip
+/// with its front tyres erased) plus two single-tyre stacks attached to the
+/// sockets the tyres were cut from. The children steer on their own.
+const String _kChassisAsset = 'assets/chassis_stack.png';
+const int _kChassisSlices = 15;
+const String _kWheelLeftAsset = 'assets/wheel_left_stack.png';
+const String _kWheelRightAsset = 'assets/wheel_right_stack.png';
+const int _kWheelSlices = 12;
+
+/// Attach points on the chassis, in its art pixels from the centre of its
+/// ground slice — the same numbers the tyres were cut from.
+const Map<String, SpriteStackSocket> _kCarSockets = <String, SpriteStackSocket>{
+  'wheelFL': SpriteStackSocket(offset: Offset(-12, 18.5)),
+  'wheelFR': SpriteStackSocket(offset: Offset(12, 18.5)),
+};
+
 /// Prop counts the stress scene offers.
 const List<int> _kStressCounts = <int>[250, 500, 1000, 2000, 5000];
 
@@ -87,6 +103,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStack? _house;
   SpriteStack? _tree;
   SpriteStack? _car;
+  SpriteStack? _chassis;
+  SpriteStack? _wheelLeft;
+  SpriteStack? _wheelRight;
+  SpriteStackGroup? _carGroup;
+  SpriteStackChild? _wheelFL;
+  SpriteStackChild? _wheelFR;
   SpriteStackAtlas? _atlas;
   SpriteStackGpuRenderer? _renderer;
   SpriteStackScene? _diorama;
@@ -108,6 +130,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   double _spacing = 1;
   int _sliceStep = 1;
   double _roll = 0;
+
+  /// Whether the robot slot draws the car [SpriteStackGroup] (chassis plus two
+  /// steering front wheels) instead of the robot, and the wheels' steering.
+  bool _showGroup = false;
+  double _steer = 0;
 
   // Scene mode: the diorama camera.
   double _sceneYaw = 0.6;
@@ -190,6 +217,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _house?.dispose();
     _tree?.dispose();
     _car?.dispose();
+    _chassis?.dispose();
+    _wheelLeft?.dispose();
+    _wheelRight?.dispose();
     super.dispose();
   }
 
@@ -208,9 +238,47 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         sliceCount: _kTreeSlices,
       );
       final car = await SpriteStack.load(_kCarAsset, sliceCount: _kCarSlices);
-      final stacks = <SpriteStack>[robot, house, tree, car];
+      final chassis = await SpriteStack.load(
+        _kChassisAsset,
+        sliceCount: _kChassisSlices,
+      );
+      final wheelLeft = await SpriteStack.load(
+        _kWheelLeftAsset,
+        sliceCount: _kWheelSlices,
+      );
+      final wheelRight = await SpriteStack.load(
+        _kWheelRightAsset,
+        sliceCount: _kWheelSlices,
+      );
+      final wheelFL = SpriteStackChild(
+        name: 'wheelFL',
+        stack: wheelLeft,
+        socket: 'wheelFL',
+      );
+      final wheelFR = SpriteStackChild(
+        name: 'wheelFR',
+        stack: wheelRight,
+        socket: 'wheelFR',
+      );
+      final carGroup = SpriteStackGroup(
+        chassis,
+        sockets: _kCarSockets,
+        children: <SpriteStackChild>[wheelFL, wheelFR],
+      );
+      final stacks = <SpriteStack>[
+        robot,
+        house,
+        tree,
+        car,
+        chassis,
+        wheelLeft,
+        wheelRight,
+      ];
       final atlas = await SpriteStackAtlas.pack(stacks);
-      final footprints = SpriteStackFootprintAtlas.pack(stacks);
+      final footprints = SpriteStackFootprintAtlas.pack(
+        stacks,
+        groups: <SpriteStackGroup>[carGroup],
+      );
       final renderer = SpriteStackGpuRenderer(
         atlas: atlas,
         footprints: footprints,
@@ -223,6 +291,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         house.dispose();
         tree.dispose();
         car.dispose();
+        chassis.dispose();
+        wheelLeft.dispose();
+        wheelRight.dispose();
         return;
       }
       setState(() {
@@ -230,6 +301,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _house = house;
         _tree = tree;
         _car = car;
+        _chassis = chassis;
+        _wheelLeft = wheelLeft;
+        _wheelRight = wheelRight;
+        _carGroup = carGroup;
+        _wheelFL = wheelFL;
+        _wheelFR = wheelFR;
         _atlas = atlas;
         _renderer = renderer;
         _diorama = _buildDiorama();
@@ -658,6 +735,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final ui.Image image;
     switch (_mode) {
       case _DemoMode.sprites:
+        final group = _carGroup;
+        final showGroup = _showGroup && group != null;
+        _wheelFL?.yaw = _steer;
+        _wheelFR?.yaw = _steer;
         image = renderer.render(
           width: _kTargetSide,
           height: _kTargetSide,
@@ -665,12 +746,26 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           draws: <GpuSpriteStackDraw>[
             _spriteDraw(_house!, const Offset(62, 214), yaw: _yaw, depth: 0),
             _spriteDraw(_tree!, const Offset(194, 210), yaw: -_yaw, depth: 0),
-            _spriteDraw(
-              _robot!,
-              const Offset(128, 224),
-              yaw: _yaw * 1.7,
-              depth: 1,
-            ),
+            if (showGroup)
+              GpuSpriteStackDraw(
+                group: group,
+                position: const Offset(128, 224),
+                yaw: _yaw,
+                pitch: _pitch,
+                scale: _scale,
+                spacing: _spacing,
+                sliceStep: _sliceStep,
+                depth: 1,
+                roll: _roll,
+                rollPivot: 0.5,
+              )
+            else
+              _spriteDraw(
+                _robot!,
+                const Offset(128, 224),
+                yaw: _yaw * 1.7,
+                depth: 1,
+              ),
           ],
         );
       case _DemoMode.scene:
@@ -814,6 +909,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _spacing = 1;
           _sliceStep = 1;
           _roll = 0;
+          _steer = 0;
         case _DemoMode.scene:
           _sceneYaw = 0.6;
           _scenePitch = 0.55;
@@ -969,6 +1065,19 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     switch (_mode) {
       case _DemoMode.sprites:
         return <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('group car'),
+                  selected: _showGroup,
+                  onSelected: (value) => _update(() => _showGroup = value),
+                ),
+              ],
+            ),
+          ),
           _slider(
             label: 'pitch',
             value: _pitch,
@@ -1010,6 +1119,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             display: _roll.toStringAsFixed(2),
             onChanged: (value) => _update(() => _roll = value),
           ),
+          if (_showGroup)
+            _slider(
+              label: 'steer',
+              value: _steer,
+              min: -0.6,
+              max: 0.6,
+              display: _steer.toStringAsFixed(2),
+              onChanged: (value) => _update(() => _steer = value),
+            ),
         ];
       case _DemoMode.scene:
         return <Widget>[

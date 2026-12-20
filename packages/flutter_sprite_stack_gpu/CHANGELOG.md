@@ -1,3 +1,36 @@
+## 0.8.0
+
+- **`SpriteStackGroup` on the GPU**: a parent stack with children that move on
+  their own (a chassis with steering wheels, a turret, a rotor) is drawn as one
+  strip. New `SliceQuadBatch.addGroup` / `addGroupInk` / `addGroupFootprint`
+  mirror the core's `renderComposite`: every slice of every caster is placed in
+  the parent's art space (a child's `scale`, local `yaw`, `offset` or socket,
+  and `elevation + slice * scale` lift), sorted by height — ties keep the
+  parent's slices first, then the children in list order — and written into the
+  parent's depth band, so parts take part in the parent's z order instead of
+  being painted after it. `SliceCut`, `StackMotion`, `sliceStep` and `frame`
+  apply to the parent only; a child is drawn whole at its own (clamped) frame.
+- **`GpuSpriteStackDraw(group: ...)`**: the flat path takes a group instead of
+  a `stack` (`GpuSpriteStackDraw.stack` is then the group's parent, so
+  `stack:` is still accepted alongside). The renderer emits the group's body,
+  its outline (`addGroupInk`, four shifted copies of every piece) and its
+  shadow (`addGroupFootprint`). `renderScene` has no groups — a core
+  `SpriteStackSceneObject` takes one stack.
+- **Union shadow mask for groups**: `SpriteStackFootprintAtlas.pack` gained
+  `groups:` — one mask per parent frame, the parent's and every visible
+  child's footprint placed at the child's offset/socket, `yaw` and `scale` on
+  the parent's art-pixel grid and cropped to the covered pixels
+  (`groupRectFor` / `groupUvRectFor` / `groupBoundsFor` / `containsGroup`).
+  The group's shadow is a single quad, the same union the CPU composite paints
+  — no darker overlap between casters. Children's masks are taken at frame 0.
+- `example/`: a `group car` chip in the Sprites mode swaps the robot for the
+  F1 chassis from the core example with its two front tyres as socketed
+  children, and adds a `steer` slider for the children's own `yaw`.
+- Docs: the README's "not drawn yet" list was stale (multi-frame animation has
+  been drawn for a while, through the atlas frames, `object.frame` in a scene
+  and `GpuSpriteStackDraw.frame` on the flat path); the remaining gap is the
+  perspective ground texture.
+
 ## 0.7.0
 
 - **Cutout window**: `renderScene` honours `scene.cutout`
