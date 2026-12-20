@@ -87,6 +87,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   double _scale = 1.7;
   double _spacing = 1;
   int _sliceStep = 1;
+  double _roll = 0;
 
   // Scene mode: the diorama camera.
   double _sceneYaw = 0.6;
@@ -105,6 +106,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   bool _spinning = true;
   bool _outlines = true;
   bool _shadows = true;
+
+  /// Front of the `SliceCut` applied to the houses, in slices.
+  double _roof = _kHouseSlices.toDouble();
 
   /// Scale (sprites) and zoom (scene/stress) captured when a pinch starts.
   double _pinchScale = 1;
@@ -217,6 +221,14 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             position: SpriteStackPoint(col * 78.0, row * 78.0, 0),
             scale: scale,
             yaw: col * 0.12,
+            motion: identical(stack, _tree)
+                ? StackMotion(
+                    sway: 1.4,
+                    speed: 1.5,
+                    wave: 0.6,
+                    phase: col * 0.8,
+                  )
+                : null,
           ),
         );
       }
@@ -259,15 +271,19 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     for (var i = 0; i < count; i++) {
       final col = i % side;
       final row = i ~/ side;
+      final stack = stacks[(col * 7 + row * 13) % stacks.length];
       objects.add(
         SpriteStackSceneObject(
-          stack: stacks[(col * 7 + row * 13) % stacks.length],
+          stack: stack,
           position: SpriteStackPoint(
             (col - half) * _kStressSpacing,
             (row - half) * _kStressSpacing,
             0,
           ),
           scale: _kStressScale,
+          motion: identical(stack, _tree)
+              ? StackMotion(sway: 1.0, speed: 1.6, wave: 0.5, phase: col * 0.4)
+              : null,
         ),
       );
     }
@@ -306,13 +322,16 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       _fps = _fps == 0 ? instant : _fps * 0.9 + instant * 0.1;
     }
     if (_spinning) {
+      final dt = delta.clamp(0.0, 0.1);
       switch (_mode) {
         case _DemoMode.sprites:
           _yaw += delta * 1.1;
         case _DemoMode.scene:
           _sceneYaw += delta * 0.35;
+          _diorama?.update(dt);
         case _DemoMode.stress:
           _stressYaw += delta * 0.35;
+          _stress?.update(dt);
       }
     }
     _renderOnce();
@@ -348,6 +367,13 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         scene.zoom = _sceneZoom;
         scene.drawOutlines = _outlines;
         scene.drawShadows = _shadows;
+        final house = _house;
+        if (house != null) {
+          final cut = _roof >= house.sliceCount ? null : SliceCut(top: _roof);
+          for (final object in scene.objects) {
+            if (identical(object.stack, house)) object.cut = cut;
+          }
+        }
         image = _renderScene(renderer, scene);
       case _DemoMode.stress:
         final scene = _stress!;
@@ -401,6 +427,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       spacing: _spacing,
       sliceStep: _sliceStep,
       depth: depth,
+      roll: _roll,
+      rollPivot: 0.5,
     );
   }
 
@@ -453,10 +481,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _scale = 1.7;
           _spacing = 1;
           _sliceStep = 1;
+          _roll = 0;
         case _DemoMode.scene:
           _sceneYaw = 0.6;
           _scenePitch = 0.55;
           _sceneZoom = 1.5;
+          _roof = _kHouseSlices.toDouble();
         case _DemoMode.stress:
           _stressYaw = 0.6;
           _stressPitch = 0.62;
@@ -616,6 +646,14 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             display: '$_sliceStep',
             onChanged: (value) => _update(() => _sliceStep = value.round()),
           ),
+          _slider(
+            label: 'roll',
+            value: _roll,
+            min: -0.6,
+            max: 0.6,
+            display: _roll.toStringAsFixed(2),
+            onChanged: (value) => _update(() => _roll = value),
+          ),
         ];
       case _DemoMode.scene:
         return <Widget>[
@@ -628,6 +666,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             'shadow',
             _shadows,
             (value) => _update(() => _shadows = value),
+          ),
+          _slider(
+            label: 'roof',
+            value: _roof,
+            min: 0,
+            max: _kHouseSlices.toDouble(),
+            divisions: _kHouseSlices,
+            display: '${_roof.round()}',
+            onChanged: (value) => _update(() => _roof = value.roundToDouble()),
           ),
         ];
       case _DemoMode.stress:

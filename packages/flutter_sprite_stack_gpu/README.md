@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.5 — ground shadow.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.6 — roll, motion and cut.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
@@ -55,6 +55,14 @@ many-props path.
 - **Outline and shadow in the flat path too**: `GpuSpriteStackDraw.outline` /
   `outlineColor` and `shadow` / `shadowColor` (both on by default, like
   `SpriteStack.render`) apply to `render()` as well as to `renderScene`.
+- **Per-prop draw effects**, on both paths: `StackMotion` (the sway / lean that
+  bends a tall stack slice by slice, with the same quadratic falloff and the
+  same rounded art-pixel offset as the CPU), `SliceCut` (a cutaway roof: the
+  slices above the cut are skipped and the boundary slice is dissolved on a
+  4×4 Bayer dither in the body shader — its visibility travels in the tint's
+  alpha), and `roll` / `rollPivot` (a screen-space tilt of the finished sprite
+  about a pivot up the body, applied to the body, the ink and the shadow
+  together).
 
 ## Usage
 
@@ -146,10 +154,9 @@ depth slot reserved under the body slices — so ink covers the props behind,
 is covered by its own art, and the counters show up as
 `renderer.lastSceneStats.outlined` / `inkQuads`.
 
-Not drawn yet in scene mode: the cutout window, `roll`, `SliceCut` dither,
-`StackMotion` sway and the perspective ground texture
-(`SpriteStackGroundTextureMode.perspective`) — cells still take the texture's
-mosaic colours. The CPU scene remains the reference for those passes.
+Not drawn yet in scene mode: the cutout window and the perspective ground
+texture (`SpriteStackGroundTextureMode.perspective`) — cells still take the
+texture's mosaic colours. The CPU scene remains the reference for those passes.
 
 ## Requirements
 
@@ -169,10 +176,11 @@ or zoom**; the app bar has reset-view and play/pause, and a segmented button
 switches between three modes:
 
 - **Sprites** — the house, the robot and the tree on a flat background, with
-  sliders for pitch, scale, slice spacing and `sliceStep`.
+  sliders for pitch, scale, slice spacing, `sliceStep` and `roll`.
 - **Scene** — a diorama (houses at the back, trees in the middle, robots in
   front) on a checker floor under a gradient sky, with the outline and shadow
-  switches and the frame stats.
+  switches, a `roof` slider that drives a `SliceCut` over the houses, trees
+  swaying with a `StackMotion`, and the frame stats.
   The masks come from a `SpriteStackFootprintAtlas` built next to the slice
   atlas, so the shadows are the core's footprint (union of every slice).
 - **Stress** — a crowd of 250–5000 props on an orbit camera, with chips for the
@@ -195,9 +203,9 @@ flutter run -d macos   # or an iOS/Android device
 
 ## Not aligned with the core yet
 
-`SliceCut`, `StackMotion`, `SpriteStackGroup` parts and multi-frame animation
-are not drawn; the slice LOD (`sliceStep`) is, in both modes, and so are the
-outline and the ground shadow (the latter needs a `SpriteStackFootprintAtlas`).
-In scene mode the cutout window, roll and the perspective ground texture are
-still missing too. Those passes are the next milestones, together with a device
+`SpriteStackGroup` parts and multi-frame animation are not drawn; the slice LOD
+(`sliceStep`) is, in both modes, and so are the outline, the ground shadow (it
+needs a `SpriteStackFootprintAtlas`), `StackMotion`, `SliceCut` and `roll`. In
+scene mode the cutout window and the perspective ground texture are still
+missing too. Those passes are the next milestones, together with a device
 benchmark of the stress scene.

@@ -24,9 +24,10 @@ const String _kTextureUniform = 'tex';
 
 /// One stack to draw in a [SpriteStackGpuRenderer.render] call.
 ///
-/// The fields mirror the arguments of [SpriteStack.render] that affect
-/// geometry, plus its outline and shadow flags. Cut ([SliceCut]) and motion
-/// ([StackMotion]) are not drawn yet.
+/// The fields mirror the arguments of [SpriteStack.render]: the pose and
+/// geometry, the outline and shadow flags, and the three per-prop effects —
+/// [motion] (sway / lean), [cut] (a cutaway roof or a hidden base) and
+/// [roll] / [rollPivot] (a screen-space tilt).
 class GpuSpriteStackDraw {
   const GpuSpriteStackDraw({
     required this.stack,
@@ -42,6 +43,11 @@ class GpuSpriteStackDraw {
     this.outlineColor = const ui.Color(0xFF181C24),
     this.shadow = true,
     this.shadowColor = const ui.Color(0x55000000),
+    this.motion,
+    this.time = 0,
+    this.cut,
+    this.roll = 0,
+    this.rollPivot = 0,
   });
 
   /// The stack to draw; it must be packed in the renderer's atlas.
@@ -87,6 +93,21 @@ class GpuSpriteStackDraw {
 
   /// Colour of the ground shadow; its alpha is the shadow's opacity.
   final ui.Color shadowColor;
+
+  /// Per-slice deformation (sway / lean), applied at [time] seconds.
+  final StackMotion? motion;
+
+  /// Time handed to [motion], in seconds.
+  final double time;
+
+  /// Which slices are visible: a cutaway roof or a hidden base.
+  final SliceCut? cut;
+
+  /// Screen-space tilt of the finished sprite, in radians.
+  final double roll;
+
+  /// Pivot of [roll], as a fraction of the body height above the ground point.
+  final double rollPivot;
 }
 
 /// Draws sprite stacks with `flutter_gpu`.
@@ -523,7 +544,10 @@ class SpriteStackGpuRenderer {
           yaw: draw.yaw,
           pitch: draw.pitch,
           scale: draw.scale,
+          spacing: draw.spacing,
           frame: draw.frame,
+          roll: draw.roll,
+          rollPivot: draw.rollPivot,
         );
       }
       if (draw.outline) {
@@ -539,6 +563,11 @@ class SpriteStackGpuRenderer {
           spacing: draw.spacing,
           frame: draw.frame,
           sliceStep: draw.sliceStep,
+          motion: draw.motion,
+          time: draw.time,
+          cut: draw.cut,
+          roll: draw.roll,
+          rollPivot: draw.rollPivot,
         );
       }
       batch.addStack(
@@ -552,6 +581,11 @@ class SpriteStackGpuRenderer {
         sliceStep: draw.sliceStep,
         depthLow: bandLow + stride * GpuSceneBatch.inkBandFraction,
         depthHigh: bandLow + stride,
+        motion: draw.motion,
+        time: draw.time,
+        cut: draw.cut,
+        roll: draw.roll,
+        rollPivot: draw.rollPivot,
       );
     }
   }

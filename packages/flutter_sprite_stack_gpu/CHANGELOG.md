@@ -1,3 +1,23 @@
+## 0.6.0
+
+- **`StackMotion` on the GPU**: `SliceQuadBatch.addStack` / `addInk` and
+  `GpuSceneBatch` take the object's `motion` and `time`; each slice slides by
+  its rounded art-pixel offset, with the core's quadratic falloff.
+- **`SliceCut` on the GPU**: slices above / below the cut are skipped, and the
+  boundary slice carries its visibility in the vertex tint's alpha — the body
+  shader (`slice.frag`) dissolves it on the same 4×4 Bayer matrix instead of
+  fading it. The outline pass and the `inkQuads` / `slicesDrawn` counters skip
+  a dissolved slice (no ring of its own).
+- **`roll` / `rollPivot`**: the finished sprite turns about a pivot up the
+  body — body, ink and shadow together — like `SpriteStack.render(roll: ...)`.
+- `GpuSpriteStackDraw` gained `motion`, `time`, `cut`, `roll` and `rollPivot`,
+  so `render()` supports the three effects as well; `GpuSceneBatch` reads them
+  off the `SpriteStackSceneObject`.
+- `example/`: the diorama trees sway, a `roof` slider cuts the houses' roofs
+  with a `SliceCut`, and the Sprites mode has a `roll` slider.
+- Still not drawn: the cutout window, `SpriteStackGroup` parts, multi-frame
+  animation and the perspective ground texture.
+
 ## 0.5.0
 
 - **Ground shadow**: `renderScene` draws each prop's footprint — the union of
