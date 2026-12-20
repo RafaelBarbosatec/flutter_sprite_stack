@@ -45,6 +45,11 @@ many-props path.
   are emitted by `GpuBackdropBatch` into a `SolidQuadBatch` (flat-coloured
   quads, second pipeline) and painted in the same render pass, under every
   prop.
+- **Ground patches**: `renderScene(ground: [...])` paints extra floor
+  rectangles (a `GpuGroundPatch` is a world `Rect` + flat colour) over the
+  cells and under the grid lines, in list order. Cheaper than cells for a
+  large area: a neighbourhood of streets is a few dozen quads at any camera
+  distance, where a cell grid would need tens of thousands of tiny cells.
 - **Ground shadow**: the stack's footprint (the union of every slice's alpha)
   as one flat, masked quad under the prop, offset (+2, +3) art pixels from the
   ground slice centre like the core rasteriser. `scene.drawShadows`,
@@ -197,8 +202,9 @@ reset-view and play/pause, and a segmented button switches between four modes:
   houses, trees swaying with a `StackMotion`, and the frame stats.
   The masks come from a `SpriteStackFootprintAtlas` built next to the slice
   atlas, so the shadows are the core's footprint (union of every slice).
-- **Drive** — a residential block you drive around: a grid of streets painted
-  into the ground cells (`colorAt`), a house per block, trees in the corners
+- **Drive** — a residential block you drive around: streets, sidewalks and
+  lawns painted as ground patches (`GpuGroundPatch`), a house per block,
+  trees in the corners
   and the car from the core example, with a chase camera
   (`SpriteStackFollowCamera`), a cutout that follows the car, and a bump
   against the houses and trees. Arrows / WASD on a keyboard, or the four hold

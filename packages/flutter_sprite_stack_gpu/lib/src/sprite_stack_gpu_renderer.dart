@@ -311,11 +311,17 @@ class SpriteStackGpuRenderer {
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
   /// owned by the caller, dispose it when done.
+  ///
+  /// [ground] paints extra floor rectangles on top of the scene's own ground
+  /// cells (streets, sidewalks, lawns — see [GpuGroundPatch]). They need a
+  /// `scene.ground` with a positive `extent` to be emitted; the scene's grid
+  /// lines stay above them.
   ui.Image renderScene({
     required SpriteStackScene scene,
     required int width,
     required int height,
     ui.Color clearColor = const ui.Color(0x00000000),
+    List<GpuGroundPatch>? ground,
   }) {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
@@ -330,7 +336,12 @@ class SpriteStackGpuRenderer {
       shadows: shadows,
     );
     final backdrop = SolidQuadBatch();
-    final backdropStats = backdropBatch.addBackdrop(scene, size, backdrop);
+    final backdropStats = backdropBatch.addBackdrop(
+      scene,
+      size,
+      backdrop,
+      patches: ground,
+    );
     lastSceneStats = stats.withBackdrop(backdropStats);
     return _submit(
       batch: batch,

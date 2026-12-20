@@ -139,6 +139,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     height: 26,
   );
   final DriveCar _driveCar = DriveCar();
+  final List<GpuGroundPatch> _worldPatches = <GpuGroundPatch>[];
   bool _driveUp = false;
   bool _driveDown = false;
   bool _driveLeft = false;
@@ -370,6 +371,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final objects = <SpriteStackSceneObject>[];
     final random = math.Random(11);
     _driveCar.solids.clear();
+    _buildWorldPatches();
     for (var i = -3; i < 3; i++) {
       for (var j = -3; j < 3; j++) {
         final cx = (i + 0.5) * _kBlockPitch;
@@ -443,36 +445,86 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         horizon: _kWorldHorizon,
         bottom: _kWorldBottom,
       ),
-      ground: SpriteStackGround(
-        extent: 160,
+      // The floor is painted with explicit patches (see [_buildWorldPatches]):
+      // a cell grid would have to be tiny — 5-unit cells over this view is
+      // tens of thousands of quads — while the neighbourhood is a few dozen.
+      ground: const SpriteStackGround(
+        extent: 2000,
         step: 0,
-        cellSize: 5,
-        colorAt: _groundAt,
-        fadeColor: _kWorldBottom,
-        fadeDistance: 900,
-        followCamera: true,
+        cellSize: 0,
       ),
       objects: objects,
     );
   }
 
-  /// Distance from [v] to the nearest street centre line.
-  double _streetDistance(double v) {
-    final t = v / _kBlockPitch;
-    return (v - t.roundToDouble() * _kBlockPitch).abs();
-  }
-
-  /// The neighbourhood floor: asphalt on the streets, a concrete sidewalk band
-  /// beside them and grass (two tones, in 26-unit patches) inside the blocks.
-  Color _groundAt(double x, double y) {
-    final dx = _streetDistance(x);
-    final dy = _streetDistance(y);
-    if (dx <= _kRoadHalf || dy <= _kRoadHalf) return _kAsphalt;
-    if (dx <= _kRoadHalf + _kSidewalk || dy <= _kRoadHalf + _kSidewalk) {
-      return _kConcrete;
+  /// The neighbourhood floor as world rectangles, in paint order: grass under
+  /// everything, then the block lawns (alternating two tones), then the
+  /// concrete sidewalks, then the asphalt streets on top.
+  void _buildWorldPatches() {
+    const reach = 900.0;
+    const curb = _kRoadHalf + _kSidewalk;
+    final patches = _worldPatches..clear();
+    patches.add(
+      const GpuGroundPatch(
+        rect: Rect.fromLTRB(-2000, -2000, 2000, 2000),
+        color: _kGrassB,
+      ),
+    );
+    for (var i = -3; i < 3; i++) {
+      for (var j = -3; j < 3; j++) {
+        final cx = (i + 0.5) * _kBlockPitch;
+        final cy = (j + 0.5) * _kBlockPitch;
+        final inner = _kBlockPitch / 2 - curb;
+        patches.add(
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(cx - inner, cy - inner, cx + inner, cy + inner),
+            color: (i + j).isEven ? _kGrassA : _kGrassB,
+          ),
+        );
+      }
     }
-    final patch = ((x / 26).floor() + (y / 26).floor()) & 1;
-    return patch == 0 ? _kGrassA : _kGrassB;
+    for (var k = -3; k <= 3; k++) {
+      final line = k * _kBlockPitch;
+      patches
+        ..add(
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(line - curb, -reach, line + curb, reach),
+            color: _kConcrete,
+          ),
+        )
+        ..add(
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-reach, line - curb, reach, line + curb),
+            color: _kConcrete,
+          ),
+        );
+    }
+    for (var k = -3; k <= 3; k++) {
+      final line = k * _kBlockPitch;
+      patches
+        ..add(
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(
+              line - _kRoadHalf,
+              -reach,
+              line + _kRoadHalf,
+              reach,
+            ),
+            color: _kAsphalt,
+          ),
+        )
+        ..add(
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(
+              -reach,
+              line - _kRoadHalf,
+              reach,
+              line + _kRoadHalf,
+            ),
+            color: _kAsphalt,
+          ),
+        );
+    }
   }
 
   /// Arcade car physics: throttle / brake, steering that needs speed, and a
@@ -662,7 +714,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                 subjectHeight: 14,
               )
             : null;
-        image = _renderScene(renderer, world);
+        image = _renderScene(renderer, world, ground: _worldPatches);
     }
     final previous = _frame;
     setState(() => _frame = image);
@@ -674,14 +726,16 @@ class _GpuDemoPageState extends State<GpuDemoPage>
 
   ui.Image _renderScene(
     SpriteStackGpuRenderer renderer,
-    SpriteStackScene scene,
-  ) {
+    SpriteStackScene scene, {
+    List<GpuGroundPatch>? ground,
+  }) {
     final stopwatch = Stopwatch()..start();
     final image = renderer.renderScene(
       scene: scene,
       width: _kTargetSide,
       height: _kTargetSide,
       clearColor: _kClearColor,
+      ground: ground,
     );
     stopwatch.stop();
     final ms = stopwatch.elapsedMicroseconds / 1000;

@@ -381,11 +381,123 @@ void main() {
       expect(batch.isEmpty, isTrue);
     });
 
-    test('the backdrop depths stay under the prop bands', () {
-      expect(kGpuSkyDepth, lessThan(kGpuGroundDepth));
-      expect(kGpuGroundDepth, lessThan(kGpuGroundLineDepth));
-      expect(kGpuGroundLineDepth, lessThan(kGpuPropDepthLow));
+    test('patches need a ground to land on', () {
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-40, -40, 40, 40),
+            color: Color(0xFF33512F),
+          ),
+        ],
+      );
+      expect(stats.patches, 0);
+      expect(batch.isEmpty, isTrue);
     });
+  });
+
+  group('GpuBackdropBatch ground patches', () {
+    const ground = SpriteStackGround(extent: 100, step: 0, cellSize: 0);
+
+    test('a patch becomes a screen quad at the ground depth, in list order',
+        () {
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(ground: ground),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-40, -40, 40, 40),
+            color: Color(0xFF33512F),
+          ),
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-10, -10, 10, 10),
+            color: Color(0xFF34383D),
+          ),
+        ],
+      );
+
+      expect(stats.patches, 2);
+      // Two quads, a fan of two triangles each.
+      expect(stats.cells, 0);
+      expect(batch.vertexCount, 12);
+
+      // Top down and 1:1: world (x, y) → (100 + x, 100 - y). The first patch
+      // is the big grass quad, the street lands after it.
+      expect(_point(batch, 0), const Offset(60, 140));
+      expect(_point(batch, 1), const Offset(140, 140));
+      expect(_point(batch, 2), const Offset(140, 60));
+      expect(_point(batch, 5), const Offset(60, 60));
+      for (var i = 0; i < 6; i++) {
+        _expectColor(batch, i, const Color(0xFF33512F));
+        expect(_depth(batch, i), kGpuGroundDepth);
+      }
+      expect(_point(batch, 6), const Offset(90, 110));
+      expect(_point(batch, 8), const Offset(110, 90));
+      for (var i = 6; i < 12; i++) {
+        _expectColor(batch, i, const Color(0xFF34383D));
+      }
+    });
+
+    test('a patch is faded by the depth of its centre', () {
+      final scene = _scene(ground: ground);
+      final depth = scene.camera.basis.depthOf(SpriteStackPoint.zero);
+      const base = Color(0xFF33512F);
+      const fade = Color(0xFF6B8CA6);
+      final batch = SolidQuadBatch();
+      const GpuBackdropBatch().addBackdrop(
+        _scene(
+          ground: const SpriteStackGround(
+            extent: 100,
+            step: 0,
+            cellSize: 0,
+            fadeColor: fade,
+            fadeDistance: 600,
+          ),
+        ),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-10, -10, 10, 10),
+            color: base,
+          ),
+        ],
+      );
+      final t = (depth / 600).clamp(0.0, 1.0);
+      _expectColor(batch, 0, Color.lerp(base, fade, t)!);
+    });
+
+    test('a patch outside the viewport is dropped', () {
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(ground: ground),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(5000, 5000, 5100, 5100),
+            color: Color(0xFF33512F),
+          ),
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(10, 10, 10, 30),
+            color: Color(0xFF33512F),
+          ),
+        ],
+      );
+      expect(stats.patches, 0);
+      expect(batch.isEmpty, isTrue);
+    });
+  });
+
+  test('the backdrop depths stay under the prop bands', () {
+    expect(kGpuSkyDepth, lessThan(kGpuGroundDepth));
+    expect(kGpuGroundDepth, lessThan(kGpuGroundLineDepth));
+    expect(kGpuGroundLineDepth, lessThan(kGpuPropDepthLow));
   });
 }
 

@@ -30,6 +30,15 @@
   speed instead of 1.7 s), the handling moved to `example/lib/drive_car.dart`
   and `example/test/drive_car_test.dart` pins stop / brake / reverse /
   steering / collision in CI (`gpu` job).
+- **Ground patches**: `renderScene(ground: [...])` takes `GpuGroundPatch`
+  rectangles (world `Rect` + flat colour) painted after the ground cells and
+  under the grid lines, in list order, faded by the depth of their centre;
+  `GpuBackdropStats.patches` / `GpuSceneStats.groundPatches` count them. Needed
+  by the Drive neighbourhood: a cell grid fine enough for a 64-wide street is
+  ~200k quads over this view, the street grid is 63 patches. (The old cells were
+  also clipped away: `extent: 160` around the eye never reached the car at 800.)
+  `example/`: the Drive world paints base grass, block lawns, sidewalks and
+  streets as patches.
 - Still not drawn: the perspective ground texture.
 - **Fixed on GLES devices**: `slice.frag` kept the 4x4 Bayer dither table as a
   `const int[16]`, which GLSL ES 1.00 — the dialect Impeller's GLES backend
