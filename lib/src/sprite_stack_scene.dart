@@ -187,7 +187,7 @@ class SpriteStackGround {
 /// the [stack]; dispose it yourself when no scene uses it.
 class SpriteStackSceneObject {
   SpriteStackSceneObject({
-    required this.stack,
+    required SpriteStack stack,
     this.position = SpriteStackPoint.zero,
     this.yaw = 0,
     this.billboard = false,
@@ -208,9 +208,26 @@ class SpriteStackSceneObject {
     this.pickPadding = 0,
     this.userData,
     this.animation,
-  });
+  }) : _stack = stack;
 
-  final SpriteStack stack;
+  SpriteStack _stack;
+
+  /// The stack this prop draws.
+  ///
+  /// Mutable so a prop can switch animation strips at runtime — usually
+  /// through [animation], a `SpriteStackAnimator` whose clips use different
+  /// stacks: `scene.update(dt)` points this field at the active clip's stack.
+  /// Changing it drops the cached collision volume, which is rebuilt from the
+  /// new stack on demand. A core scene still draws one stack per prop: the
+  /// collider and the picking bounds follow whichever stack is current.
+  SpriteStack get stack => _stack;
+  set stack(SpriteStack value) {
+    if (identical(value, _stack)) return;
+    _stack = value;
+    _collisionVolume = null;
+    _collisionVolumeThreshold = null;
+  }
+
   SpriteStackPoint position;
   double yaw;
 
@@ -223,10 +240,14 @@ class SpriteStackSceneObject {
 
   /// Optional frame player for this prop, advanced by [SpriteStackScene.update].
   ///
-  /// When set, `update(dt)` steps it and copies its current frame into [frame].
-  /// Leave it `null` and drive [frame] yourself, as before. The animation must
-  /// play this object's [stack]; the scene does not create, pause or dispose it.
-  SpriteStackAnimation? animation;
+  /// A [SpriteStackAnimation] plays one stack's frames; a
+  /// [SpriteStackAnimator] plays one of several named clips (idle, run, ...)
+  /// and may switch the prop to another stack. When set, `update(dt)` steps
+  /// the player, copies its current frame into [frame] and, if the player's
+  /// stack changed, points [stack] at it (the collision volume is rebuilt on
+  /// demand). Leave it `null` and drive [frame] (and [stack]) yourself. The
+  /// scene does not create, pause or dispose the player or its stacks.
+  SpriteStackFramePlayer? animation;
 
   /// When `true`, [yaw] is a fixed screen-space angle and the camera orbit does
   /// not rotate the prop. The default `false` keeps the prop aligned with the
@@ -1546,7 +1567,8 @@ class SpriteStackScene {
   /// * adds [dt] to every prop's [SpriteStackSceneObject.time], which drives
   ///   `StackMotion` sway;
   /// * steps each prop's [SpriteStackSceneObject.animation] and copies its
-  ///   current frame into [SpriteStackSceneObject.frame].
+  ///   current frame into [SpriteStackSceneObject.frame] and, when the player
+  ///   changed stacks, its stack into [SpriteStackSceneObject.stack].
   ///
   /// Call it once per frame from your ticker, before [paint]. It never moves a
   /// prop by itself: position, yaw, colliders and the camera stay yours.
@@ -1569,6 +1591,8 @@ class SpriteStackScene {
       final animation = object.animation;
       if (animation != null) {
         animation.update(dt);
+        final stack = animation.stack;
+        if (!identical(object.stack, stack)) object.stack = stack;
         object.frame = animation.frame;
       }
     }

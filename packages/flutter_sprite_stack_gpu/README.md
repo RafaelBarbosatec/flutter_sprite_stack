@@ -296,11 +296,16 @@ flutter run -d macos   # or an iOS/Android device
 
 Groups are drawn by the flat path (`render(draws: [...])` and
 `SliceQuadBatch.addGroup`); the scene path has none because a core
-`SpriteStackSceneObject` takes a single stack. Multi-frame animation works on
-both paths: `SpriteStackAtlas.pack` packs every frame, `renderScene` passes
-`object.frame` (advanced by `scene.update(dt)` from `object.animation`) and the
-flat path takes `GpuSpriteStackDraw.frame`. The slice LOD (`sliceStep`) works
-in both modes, and so do the outline, the ground shadow (it needs a
+`SpriteStackSceneObject` takes a single stack (note its `stack` is mutable since
+the core animator landed, but the scene still draws one strip per prop at a
+time). Multi-frame animation works on both paths: `SpriteStackAtlas.pack` packs
+every frame, `renderScene` passes `object.frame` (advanced by `scene.update(dt)`
+from `object.animation`) and the flat path takes `GpuSpriteStackDraw.frame`. A
+character with several clips — the core's `SpriteStackAnimator`, idle / run /
+attack — needs no GPU code either: in a scene `scene.update(dt)` swaps
+`object.stack` to the active clip's strip and the renderer reads it, and on the
+flat path you pass `hero.stack` and `hero.frame`. The slice LOD (`sliceStep`)
+works in both modes, and so do the outline, the ground shadow (it needs a
 `SpriteStackFootprintAtlas`), `StackMotion`, `SliceCut`, `roll` and the cutout
 window. In scene mode the perspective ground texture is still missing too.
 That pass is the next milestone, together with a device benchmark of the stress

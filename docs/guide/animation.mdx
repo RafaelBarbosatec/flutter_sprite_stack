@@ -109,6 +109,72 @@ animation.onComplete = () {
 };
 ```
 
+### Characters with multiple animations (`SpriteStackAnimator`)
+
+`SpriteStackAnimation` plays **one** stack. A character usually has several
+animations — `idle`, `run`, `attack` — so each one is a `SpriteStackClip`: its
+own strip (or a frame range of one shared sheet), with its own timing. A
+`SpriteStackAnimator` holds the clips by name and the playback state of
+whichever is active:
+
+```dart
+final hero = SpriteStackAnimator({
+  'idle': SpriteStackClip(idleStack, frameDuration: 0.14),
+  'run': SpriteStackClip(runStack, frameDuration: 0.07),
+  // A one-shot: stops on its last frame and fires onComplete once.
+  'attack': SpriteStackClip(attackStack, frameDuration: 0.05, loop: false),
+});
+
+hero.onComplete = (clip) {
+  if (clip == 'attack') hero.play('idle');
+};
+
+// Every tick — calling play with the clip already running keeps its clock:
+hero.update(dt);
+hero.play(speed > 10 ? 'run' : 'idle');
+
+// Draw the pair the animator exposes:
+hero.stack.render(canvas, position: ground, yaw: yaw, frame: hero.frame);
+```
+
+Switching clips with `play(name)` starts the new clip at its first frame;
+`play(name, restart: true)` rewinds a clip that is already active, and a
+finished non-looping clip restarts on `play`. Other members:
+
+| Member | Meaning |
+| --- | --- |
+| `clip` / `current` | Name and `SpriteStackClip` of the active animation |
+| `stack` / `frame` | The active clip's strip and absolute frame — what you draw |
+| `stop()` / `reset()` | Pause on the current frame / rewind and pause |
+| `onFrame(frame)` | After each update that changes the visible frame |
+| `stacks` | Distinct strips, ready for `SpriteStackAtlas.pack(hero.stacks)` |
+
+A clip can also be a **range** of one stack's frames, when every animation
+lives in one sheet:
+
+```dart
+final hero = SpriteStackAnimator({
+  'idle': SpriteStackClip(sheet, firstFrame: 0, frameCount: 4, frameDuration: 0.14),
+  'run': SpriteStackClip(sheet, firstFrame: 4, frameCount: 8, frameDuration: 0.07),
+});
+```
+
+In a `SpriteStackScene` do not call `hero.update` yourself: assign it to the
+prop and let the scene clock drive it — the prop switches to the active clip's
+stack and collider automatically:
+
+```dart
+final object = SpriteStackSceneObject(
+  stack: hero.stack,
+  position: SpriteStackPoint(0, 0, 0),
+  animation: hero,
+);
+scene.objects.add(object);
+
+// scene.update(dt): hero.update(dt); object.stack = hero.stack; object.frame = hero.frame;
+scene.update(dt);
+```
+
 ---
 
 ## 2. Removing stack parts with `SliceCut` (Cutaway Effect)

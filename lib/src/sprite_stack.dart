@@ -81,7 +81,9 @@ class SpriteStackPart {
 /// A stack can also hold several **frames**: stack the strips vertically and
 /// the atlas becomes `(N * sliceWidth) x (frameCount * sliceHeight)`, frame `0`
 /// on top. All frames share the slice geometry; only the frame index changes
-/// what is drawn. Use [SpriteStackAnimation] to drive that index over time.
+/// what is drawn. Use [SpriteStackAnimation] to drive that index over time, or
+/// [SpriteStackAnimator] to switch between several named clips of a character
+/// (idle, run, ...).
 ///
 /// Rendering is done at runtime in a 1x art-pixel buffer exactly like the
 /// reference `viewer.html`: every slice is inverse-mapped per screen pixel with

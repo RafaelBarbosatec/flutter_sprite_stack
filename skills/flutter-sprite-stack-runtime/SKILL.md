@@ -25,6 +25,7 @@ stack.render(canvas, position: groundPoint, yaw: 0.6, scale: 4);
 | one-off draw inside a `CustomPainter` | `stack.render(...)` |
 | prop inside a game loop (Flame, Bonfire, custom) | call `stack.render(...)` from your own component |
 | prop whose frames animate | `SpriteStackAnimation` + `render(frame:)` |
+| character with several animations (idle, run, attack) | `SpriteStackAnimator` + `SpriteStackClip`, draw `stack`/`frame` |
 | scenery drawn every frame, never deforms | `stack.bake(...)` → `BakedSpriteStack` |
 | the same prop repeated many times | `stack.bakeImage(...)` → `BakedSpriteStackImage` |
 | prop spins constantly | `SpriteStackTurntable` (Pictures) / `SpriteStackImageTurntable` (textures) |

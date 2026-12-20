@@ -536,6 +536,34 @@ and `onComplete`. The rendering cost does not change: an 8-frame torch still
 draws `sliceCount` slices per frame. Drive `dt` through your own multiplier to
 sync playback with movement or RPM.
 
+A character with several animations — idle, run, attack — is a
+`SpriteStackAnimator`: a map of named `SpriteStackClip`s, each a stack of its
+own (or a frame range of one shared sheet) with its own timing:
+
+```dart
+final hero = SpriteStackAnimator({
+  'idle': SpriteStackClip(idleStack, frameDuration: 0.14),
+  'run': SpriteStackClip(runStack, frameDuration: 0.07),
+  'attack': SpriteStackClip(attackStack, frameDuration: 0.05, loop: false),
+});
+hero.onComplete = (clip) {
+  if (clip == 'attack') hero.play('idle');
+};
+
+// Every tick:
+hero.update(dt);
+hero.play(moving ? 'run' : 'idle'); // same clip: keeps its clock
+hero.stack.render(canvas, position: ground, frame: hero.frame);
+```
+
+`hero.play(name)` switches clips, starting the new one at its first frame;
+calling `play` with the clip already running keeps its clock, `restart: true`
+rewinds, and a finished non-looping clip restarts. `hero.stacks` lists the
+distinct strips, ready for `SpriteStackAtlas.pack`. In a
+`SpriteStackScene`, assign `object.animation = hero` and `scene.update(dt)`
+steps it, copies `frame` and switches `object.stack` when the clip changed
+stacks.
+
 Animate transforms too when it fits better: a spinning coin, a bobbing item or a
 pulsing warning light does not need frames at all.
 
@@ -1105,6 +1133,9 @@ produces.
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads and plays a frame atlas |
 | `SpriteStackAnimation` | Timing, loop, ping-pong, `play`/`stop`/`reset` |
+| `SpriteStackClip(stack, firstFrame:, frameCount:, frameDuration:, loop:, pingPong:)` | One clip: a stack or a frame range of it, with its timing |
+| `SpriteStackAnimator({name: SpriteStackClip, ...}, clip:, autoPlay:)` | Named clips of one character: `play(name)`, `update(dt)`, `stack`, `frame` |
+| `SpriteStackFramePlayer` | What `object.animation` takes: `SpriteStackAnimation` or `SpriteStackAnimator` |
 | `render(..., frame:)` / `SpriteStackPainter.frame` | Draws a specific atlas frame |
 | `StackMotion(sway:, speed:, wave:, phase:, lean:)` | Per-slice sway/lean, no extra frames |
 | `SliceCut(top:, bottom:)` | Hides slices above/below a frontier (roof cutaway) |

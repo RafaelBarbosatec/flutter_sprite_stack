@@ -2,6 +2,33 @@ import 'dart:math' as math;
 
 import 'sprite_stack.dart';
 
+/// Something that plays frames of a [SpriteStack] and can be stepped by
+/// `SpriteStackScene.update(dt)`.
+///
+/// [SpriteStackAnimation] plays one stack's frame atlas;
+/// [SpriteStackAnimator] switches between named clips (idle, run, ...), which
+/// may be different stacks. Both can be assigned to
+/// `SpriteStackSceneObject.animation`.
+abstract interface class SpriteStackFramePlayer {
+  /// The stack whose frame is visible right now.
+  SpriteStack get stack;
+
+  /// Index of the visible frame in [stack].
+  int get frame;
+
+  /// Whether [update] currently advances playback.
+  bool get isPlaying;
+
+  /// Whether a non-looping clip reached its last frame.
+  bool get isFinished;
+
+  /// How long the current frame cycle has been running, in seconds.
+  double get elapsed;
+
+  /// Advances playback by [dt] seconds.
+  void update(double dt);
+}
+
 /// Plays the frames of a [SpriteStack] frame atlas.
 ///
 /// The stack carries the frames (strips stacked vertically, frame `0` on top);
@@ -21,7 +48,7 @@ import 'sprite_stack.dart';
 /// torch.update(dt);
 /// canvas.draw... // stack.render(..., frame: torch.frame)
 /// ```
-class SpriteStackAnimation {
+class SpriteStackAnimation implements SpriteStackFramePlayer {
   SpriteStackAnimation(
     this.stack, {
     this.frameDuration = 0.1,
@@ -57,6 +84,7 @@ class SpriteStackAnimation {
   }
 
   /// The stack whose frames are played.
+  @override
   final SpriteStack stack;
 
   /// How long each frame stays on screen, in seconds.
@@ -81,18 +109,22 @@ class SpriteStackAnimation {
   void Function(int frame)? onFrame;
 
   /// How long the animation has been playing, in seconds.
+  @override
   double get elapsed => _elapsed;
 
   /// Number of frames in [stack].
   int get frameCount => stack.frameCount;
 
   /// Whether [update] should advance the animation.
+  @override
   bool get isPlaying => _playing;
 
   /// Whether a non-looping animation reached its last frame.
+  @override
   bool get isFinished => _finished;
 
   /// Index of the visible frame.
+  @override
   int get frame {
     final count = frameCount;
     if (count <= 1) return 0;
@@ -117,6 +149,7 @@ class SpriteStackAnimation {
   }
 
   /// Advances the animation by [dt] seconds.
+  @override
   void update(double dt) {
     if (!_playing || _finished || frameDuration <= 0 || dt <= 0) return;
 

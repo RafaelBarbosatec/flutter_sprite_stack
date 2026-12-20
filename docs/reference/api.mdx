@@ -31,6 +31,9 @@ description: SpriteStack, SpriteStackPainter, SpriteStackAnimation and SpriteSta
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation(stack, frameDuration:, loop:, pingPong:, ...)` | Plays the atlas frames |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads an atlas and plays it |
+| `SpriteStackClip(stack, firstFrame:, frameCount:, frameDuration:, loop:, pingPong:)` | One animation of a character: a stack, or a frame range of one sheet, with its timing |
+| `SpriteStackAnimator({name: SpriteStackClip, ...}, clip:, autoPlay:)` | Named clips (idle, run, ...) with one active clock: `play(name)`, `update(dt)`, `stack`, `frame`, `onComplete(clip)`, `stacks` |
+| `SpriteStackFramePlayer` | What `object.animation` takes — `SpriteStackAnimation` or `SpriteStackAnimator` |
 | `SpriteStackGroup(stack, {children, sockets})` | A parent stack plus child stacks that move on their own |
 | `group.render(...)` / `group.boundsFor(...)` | Draws / measures the group as one strip |
 | `group.children` / `group.child(name)` | Growable children list; the first child with that `name` |
@@ -117,7 +120,7 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `scene.collisionBodies(ignore:, ignoreAll:, stepHeight:, includeTriggers:)` | Every blocking body, skipping `ignore`/`ignoreAll` and bodies no taller than `stepHeight`; triggers only with `includeTriggers` |
 | `scene.blocks(position, radius:, capsuleAxis:, ignore:, stepHeight:)` | Whether a ground circle — or capsule, with `capsuleAxis` — overlaps a blocking body |
 | `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | The bodies (and props) overlapping a ground circle, **including triggers** |
-| `scene.update(dt)` / `scene.time` | Advances the scene clock: prop `time` (sway) and each prop's `animation` frame |
+| `scene.update(dt)` / `scene.time` | Advances the scene clock: prop `time` (sway), each prop's `animation` frame and — when the player changed stacks — its `stack` |
 | `scene.move(position, delta:, radius:, capsuleAxis:, ignore:, stepHeight:, maxSubsteps:, bounds:)` | Sweeps a ground circle — or a capsule, with `capsuleAxis` — sliding along bodies and staying inside the optional world bounds; returns a `SpriteStackMoveResult` |
 | `SpriteStackWorldBounds.rect(rect, softMargin:)` / `.circle(centre, radius, softMargin:)` | A playable region. A body may travel `softMargin` past the edge before the move is clamped; the penetration is reported either way |
 | `bounds.constrain(point, radius:)` | Clamps a ground point to the region and returns a `SpriteStackWorldBoundsResult` |
@@ -165,7 +168,8 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `SpriteStackMoveResult.bounds` / `.leftBounds` / `.clampedToBounds` | The final position against the world bounds (or `null`), whether it ended outside, and whether the hard edge stopped it |
 | `SpriteStackMoveResult.hitObjects` / `.firstHit` | The distinct props behind `hits`, in first-contact order |
 | `SpriteStackSceneObject.userData` | Free slot for your model/entity/id; copied through to collision bodies |
-| `SpriteStackSceneObject.animation` | Optional `SpriteStackAnimation` advanced by `scene.update(dt)`, which copies its frame into `object.frame` |
+| `SpriteStackSceneObject.animation` | Optional `SpriteStackFramePlayer` (`SpriteStackAnimation` or `SpriteStackAnimator`) advanced by `scene.update(dt)`, which copies its frame into `object.frame` and its stack into `object.stack` |
+| `SpriteStackSceneObject.stack` | Mutable: point it at another strip to change the prop's animation; the cached collision volume is dropped and rebuilt on demand |
 | `SpriteStackCollisionTracker.updateMove(move)` / `.updateAt(scene, position, ...)` | Advance the contact set and return entered/stayed/exited props |
 | `SpriteStackCollisionReport.entered` / `.stayed` / `.exited` | Props that started, continued and stopped being touched |
 
@@ -224,6 +228,24 @@ A parent stack plus child stacks that move on their own — see
 | `play()` / `stop()` / `reset()` | Playback control; `reset()` rewinds and pauses |
 | `isPlaying` / `isFinished` | Playback state |
 | `onComplete` / `onFrame` | Callbacks for the end of a non-looping clip and frame changes |
+
+### Several animations: `SpriteStackAnimator`
+
+A character with `idle`, `run`, `attack`: named `SpriteStackClip`s (each its own
+stack, or a `firstFrame` / `frameCount` range of one sheet) with one active
+clock.
+
+| Member | Meaning |
+| --- | --- |
+| `SpriteStackAnimator(clips, {clip, autoPlay = true})` | `clips` maps a name to a `SpriteStackClip`; `clip` picks the initial one (default: first key) |
+| `SpriteStackClip(stack, {firstFrame, frameCount, frameDuration, loop, pingPong})` | One clip; `lastFrame` is its last row in `stack` |
+| `play(name, {restart = false})` | Switch clip (new clip starts at frame 0); same running clip keeps its clock; `restart` rewinds; a finished non-looping clip restarts |
+| `clip` / `current` / `frameCount` | Active clip name, its descriptor and how many frames it plays |
+| `stack` / `frame` | The active clip's stack and absolute frame — the pair to draw (also `SpriteStackFramePlayer`) |
+| `update(dt)` / `stop()` / `reset()` | Advance, pause, rewind-and-pause |
+| `onComplete(clip)` | Once when a `loop: false` clip reaches its last frame; call `play(...)` there to hand over |
+| `onFrame(frame)` | After each update that changes the visible frame |
+| `stacks` | The distinct stacks the clips use, in clip order — for `SpriteStackAtlas.pack` |
 
 ## Motion
 
