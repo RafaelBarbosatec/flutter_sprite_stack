@@ -4,6 +4,8 @@ import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'footprint_atlas.dart';
+
 /// Floats per vertex of the sprite-stack vertex stream:
 ///
 /// ```
