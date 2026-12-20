@@ -19,6 +19,7 @@ class GpuSceneStats {
     this.outlined = 0,
     this.inkQuads = 0,
     this.shadowed = 0,
+    this.cutouts = 0,
     this.groundCells = 0,
     this.groundLines = 0,
     this.sky = false,
@@ -51,6 +52,9 @@ class GpuSceneStats {
   /// Props that got a ground-shadow quad.
   final int shadowed;
 
+  /// Props the scene's cutout window cut in this frame.
+  final int cutouts;
+
   /// Ground cells the backdrop pass wrote.
   final int groundCells;
 
@@ -76,6 +80,7 @@ class GpuSceneStats {
         outlined: outlined,
         inkQuads: inkQuads,
         shadowed: shadowed,
+        cutouts: cutouts,
         groundCells: backdrop.cells,
         groundLines: backdrop.lines,
         sky: backdrop.sky,
@@ -85,7 +90,7 @@ class GpuSceneStats {
   String toString() => 'drawn $drawn, culled $culled, '
       'behind $behindCamera, too small $tooSmall, '
       'slices $slicesDrawn/$slicesTotal, ink $outlined props/$inkQuads quads, '
-      'shadow $shadowed props, '
+      'shadow $shadowed props, cut $cutouts, '
       'ground $groundCells cells + $groundLines lines'
       '${sky ? ', sky' : ''}';
 }
@@ -198,8 +203,13 @@ class GpuSceneBatch {
     var outlined = 0;
     var inkQuads = 0;
     var shadowed = 0;
+    var cutouts = 0;
     final shadowFloor = scene.shadowMinimumPixels;
     final footprintAtlas = footprints;
+    // The cutout window, resolved once: the renderer binds the same window to
+    // the shader, and the quads of the props it cuts carry the flag.
+    final cutout = scene.cutout;
+    final window = cutout?.resolve(scene, size);
 
     for (var i = 0; i < count; i++) {
       final draw = drawables[i];
@@ -208,6 +218,13 @@ class GpuSceneBatch {
       final bandLow = kGpuPropDepthLow + i * stride;
       final bodyLow = bandLow + stride * inkBandFraction;
       final bodyHigh = bandLow + stride;
+      // The core scene's cut condition: a prop nearer than the subject whose
+      // projected bounds touch the window, never the subject itself.
+      final cut = window != null &&
+          !identical(object, cutout!.subject) &&
+          projection.depth <= window.depth + 1e-3 &&
+          window.touches(projection.bounds);
+      if (cut) cutouts++;
 
       if (shadows != null &&
           footprintAtlas != null &&
@@ -233,6 +250,7 @@ class GpuSceneBatch {
           anchor: SpriteStackAnchor.footprintCentre,
           roll: object.roll,
           rollPivot: object.rollPivot,
+          cutout: cut,
         );
         shadowed++;
       }
@@ -257,6 +275,7 @@ class GpuSceneBatch {
           cut: object.cut,
           roll: object.roll,
           rollPivot: object.rollPivot,
+          cutout: cut,
         );
         outlined++;
         inkQuads += inkedSliceCount(object.stack.sliceCount, draw.step,
@@ -282,6 +301,7 @@ class GpuSceneBatch {
         cut: object.cut,
         roll: object.roll,
         rollPivot: object.rollPivot,
+        cutout: cut,
       );
     }
 
@@ -295,6 +315,7 @@ class GpuSceneBatch {
       outlined: outlined,
       inkQuads: inkQuads,
       shadowed: shadowed,
+      cutouts: cutouts,
     );
   }
 

@@ -129,6 +129,49 @@ void main() {
       expect(vertices[br + 7], closeTo((rect.top + 6) / atlas.height, 1e-6));
     });
 
+    test('cutout flags every vertex of the call, and only those', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      SliceQuadBatch batchWith(bool cutout) => SliceQuadBatch(atlas)
+        ..addStack(
+          stack,
+          position: ui.Offset.zero,
+          pitch: pi / 2,
+          cutout: cutout,
+        )
+        ..addInk(
+          stack,
+          position: ui.Offset.zero,
+          color: const ui.Color(0xFF000000),
+          depth: 0.05,
+          pitch: pi / 2,
+          cutout: cutout,
+        )
+        ..addFootprint(
+          stack,
+          position: ui.Offset.zero,
+          uvRect: const ui.Rect.fromLTRB(0, 0, 1, 1),
+          color: const ui.Color(0x55000000),
+          cutout: cutout,
+        );
+
+      final plain = batchWith(false);
+      for (var vertex = 0; vertex < plain.vertexCount; vertex++) {
+        expect(plain.vertices[vertex * kSpriteStackVertexFloats + 9], 0);
+      }
+
+      final cut = batchWith(true);
+      expect(cut.vertexCount, plain.vertexCount);
+      for (var vertex = 0; vertex < cut.vertexCount; vertex++) {
+        expect(cut.vertices[vertex * kSpriteStackVertexFloats + 9], 1);
+      }
+    });
+
     test('motion slides each slice by its rounded art-pixel offset', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00, 0xFF0000FF]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);

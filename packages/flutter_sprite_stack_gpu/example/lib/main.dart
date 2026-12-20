@@ -106,6 +106,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   bool _spinning = true;
   bool _outlines = true;
   bool _shadows = true;
+  bool _cutout = false;
+
+  /// The robot the cutout window follows in the Scene mode.
+  SpriteStackSceneObject? _cutoutSubject;
 
   /// Front of the `SliceCut` applied to the houses, in slices.
   double _roof = _kHouseSlices.toDouble();
@@ -215,22 +219,22 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           stack = _robot!;
           scale = 1.2;
         }
-        objects.add(
-          SpriteStackSceneObject(
-            stack: stack,
-            position: SpriteStackPoint(col * 78.0, row * 78.0, 0),
-            scale: scale,
-            yaw: col * 0.12,
-            motion: identical(stack, _tree)
-                ? StackMotion(
-                    sway: 1.4,
-                    speed: 1.5,
-                    wave: 0.6,
-                    phase: col * 0.8,
-                  )
-                : null,
-          ),
+        final object = SpriteStackSceneObject(
+          stack: stack,
+          position: SpriteStackPoint(col * 78.0, row * 78.0, 0),
+          scale: scale,
+          yaw: col * 0.12,
+          motion: identical(stack, _tree)
+              ? StackMotion(
+                  sway: 1.4,
+                  speed: 1.5,
+                  wave: 0.6,
+                  phase: col * 0.8,
+                )
+              : null,
         );
+        if (row == 1 && col == 0) _cutoutSubject = object;
+        objects.add(object);
       }
     }
     return SpriteStackScene(
@@ -374,6 +378,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             if (identical(object.stack, house)) object.cut = cut;
           }
         }
+        scene.cutout = _cutout
+            ? SpriteStackSceneCutout(subject: _cutoutSubject, radius: 70)
+            : null;
         image = _renderScene(renderer, scene);
       case _DemoMode.stress:
         final scene = _stress!;
@@ -666,6 +673,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             'shadow',
             _shadows,
             (value) => _update(() => _shadows = value),
+          ),
+          _switchRow(
+            'cutout',
+            _cutout,
+            (value) => _update(() => _cutout = value),
           ),
           _slider(
             label: 'roof',

@@ -8,17 +8,20 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 ///
 /// ```
 /// r, g, b, a   tint, straight alpha (white for a body slice, ink colour for
-///              an outline quad)
+///              an outline quad; a `SliceCut` slice carries its visibility in
+///              `a`)
 /// x, y         screen position in pixels, origin top-left
 /// u, v         atlas coordinate, 0..1
 /// depth        0..1, larger paints in front
+/// cut          1 when the prop is inside the scene's cutout window, else 0
 /// ```
 ///
 /// The colour comes first so the `vec4` sits at offset 0 and the vertex is the
-/// same 36 bytes whether the shader layout packs attributes sequentially or
+/// same 40 bytes whether the shader layout packs attributes sequentially or
 /// aligns them (the `in` declarations of `shaders/slice.vert` follow this
-/// order).
-const int kSpriteStackVertexFloats = 9;
+/// order: vec4, vec2, vec2, float, float — no attribute needs 8-byte
+/// alignment past 8, so no hole appears).
+const int kSpriteStackVertexFloats = 10;
 
 /// Vertices emitted per drawn cross-section: two triangles, no index buffer.
 const int kSpriteStackVerticesPerSlice = 6;
@@ -34,6 +37,9 @@ const int _kUvOffset = 6;
 
 /// Offset of the depth inside a vertex, in floats.
 const int _kDepthOffset = 8;
+
+/// Offset of the cutout flag inside a vertex, in floats.
+const int _kCutOffset = 9;
 
 /// Art-pixel offset of a ground shadow from the ground slice centre: the same
 /// (+2, +3) the CPU rasteriser uses for the footprint it paints under a prop.
@@ -75,6 +81,10 @@ class SliceQuadBatch {
   int _sliceCount = 0;
   int _inkQuadCount = 0;
   int _footprintQuadCount = 0;
+
+  /// Cutout flag written to the vertices of the call in progress: 1 while
+  /// emitting a prop the scene's cutout window cuts, 0 otherwise.
+  double _cutout = 0;
 
   /// Number of vertices written so far.
   int get vertexCount => _length ~/ kSpriteStackVertexFloats;
@@ -133,7 +143,9 @@ class SliceQuadBatch {
     SliceCut? cut,
     double roll = 0,
     double rollPivot = 0,
+    bool cutout = false,
   }) {
+    _cutout = cutout ? 1 : 0;
     _emitSlices(
       stack,
       position: position,
@@ -190,8 +202,10 @@ class SliceQuadBatch {
     SliceCut? cut,
     double roll = 0,
     double rollPivot = 0,
+    bool cutout = false,
   }) {
     if (shift <= 0) return;
+    _cutout = cutout ? 1 : 0;
     _emitSlices(
       stack,
       position: position,
@@ -252,7 +266,9 @@ class SliceQuadBatch {
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
     double roll = 0,
     double rollPivot = 0,
+    bool cutout = false,
   }) {
+    _cutout = cutout ? 1 : 0;
     final squash = SpriteStack.squashFor(pitch);
     final ca = math.cos(yaw);
     final sa = math.sin(yaw);
@@ -497,6 +513,7 @@ class SliceQuadBatch {
     _vertices[at + _kUvOffset] = su;
     _vertices[at + _kUvOffset + 1] = sv;
     _vertices[at + _kDepthOffset] = depth;
+    _vertices[at + _kCutOffset] = _cutout;
     _length = at + kSpriteStackVertexFloats;
   }
 

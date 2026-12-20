@@ -1,3 +1,21 @@
+## 0.7.0
+
+- **Cutout window**: `renderScene` honours `scene.cutout`
+  (`SpriteStackSceneCutout`). The window is resolved once per frame and a prop
+  nearer than the subject whose projected bounds touch it — never the subject
+  itself — is flagged in its vertices (a tenth vertex float, `cut`), so the
+  slice and ink shaders punch the feathered disc out of it (mode `hole`) or
+  fade it (mode `fade`). The body, the outline and the ground shadow are all
+  cut, as in the CPU's `saveLayer` + `dstOut`; the pixels dropped by the punch
+  show what was already painted behind the prop.
+- `SliceQuadBatch.addStack` / `addInk` / `addFootprint` take `cutout:`;
+  `GpuSceneStats` gained `cutouts`.
+- Vertex layout is `r, g, b, a, x, y, u, v, depth, cut` (ten floats, 40 bytes).
+  `slice.vert` passes `v_cut` to `slice.frag` and `ink.frag`, which share a
+  `Cutout` uniform block (centre, radius, inner edge, fade opacity, mode).
+- `example/`: a `cutout` switch in Scene mode follows the middle robot.
+- Still not drawn: the perspective ground texture.
+
 ## 0.6.0
 
 - **`StackMotion` on the GPU**: `SliceQuadBatch.addStack` / `addInk` and
