@@ -20,6 +20,17 @@ const double kGpuGroundLineDepth = 0.006;
 /// backdrop.
 const double kGpuPropDepthLow = 0.02;
 
+/// Depth the backdrop clips ground geometry at: a hair in front of the camera's
+/// near plane.
+///
+/// Clipping a world polygon exactly at `near` puts a vertex at depth `near`
+/// up to float rounding, and the re-projected depth can land a hair *below* it —
+/// [SpriteStackScene.projectPoint] returns null for that vertex and the whole
+/// polygon is dropped, so the patch blinked out for a frame and the sky showed
+/// through. Measured with the Drive camera on the ±2000 grass patch: one
+/// clipped vertex at depth `0.9999999999996589`.
+double _clipNear(double near) => near + 1e-3;
+
 /// Counters from one [GpuBackdropBatch.addBackdrop] call.
 class GpuBackdropStats {
   const GpuBackdropStats({
@@ -346,7 +357,7 @@ class GpuBackdropBatch {
     Rect clipRect,
   ) {
     final basis = scene.camera.basis;
-    final near = scene.camera.near;
+    final near = _clipNear(scene.camera.near);
     final clipped = <SpriteStackPoint>[];
     for (var i = 0; i < corners.length; i++) {
       final current = corners[i];
@@ -384,7 +395,7 @@ class GpuBackdropBatch {
     double strokeWidth,
   ) {
     final basis = scene.camera.basis;
-    final near = scene.camera.near;
+    final near = _clipNear(scene.camera.near);
     var start = from;
     var end = to;
     final startDepth = basis.depthOf(start);

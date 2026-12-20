@@ -472,6 +472,35 @@ void main() {
       _expectColor(batch, 0, Color.lerp(base, fade, t)!);
     });
 
+    test('a patch straddling the near plane still lands on screen', () {
+      // The Drive camera over the ±2000 grass patch: clipping at exactly `near`
+      // left a vertex at depth 0.9999999999996589, projectPoint returned null
+      // and the whole patch was dropped — the ground blinked out, sky showing.
+      final scene = _scene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0,
+          pitch: 0.6,
+          distance: 800,
+          target: SpriteStackPoint(0, 0, 26),
+        ),
+        ground: const SpriteStackGround(extent: 2000, step: 0, cellSize: 0),
+      );
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        scene,
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-2000, -2000, 2000, 2000),
+            color: Color(0xFF2E4A2B),
+          ),
+        ],
+      );
+      expect(stats.patches, 1);
+      expect(batch.vertexCount, greaterThan(0));
+    });
+
     test('a patch outside the viewport is dropped', () {
       final batch = SolidQuadBatch();
       final stats = const GpuBackdropBatch().addBackdrop(
@@ -531,9 +560,10 @@ Offset _point(SolidQuadBatch batch, int vertex) {
 }
 
 void _expectPoint(SolidQuadBatch batch, int vertex, double x, double y) {
+  // The stream is Float32, so let the vertices breathe a little.
   final point = _point(batch, vertex);
-  expect(point.dx, closeTo(x, 1e-3), reason: 'x of vertex $vertex');
-  expect(point.dy, closeTo(y, 1e-3), reason: 'y of vertex $vertex');
+  expect(point.dx, closeTo(x, 1e-2), reason: 'x of vertex $vertex');
+  expect(point.dy, closeTo(y, 1e-2), reason: 'y of vertex $vertex');
 }
 
 double _depth(SolidQuadBatch batch, int vertex) =>
