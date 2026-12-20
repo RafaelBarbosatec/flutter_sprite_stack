@@ -36,6 +36,16 @@ const String _kWheelLeftAsset = 'assets/wheel_left_stack.png';
 const String _kWheelRightAsset = 'assets/wheel_right_stack.png';
 const int _kWheelSlices = 12;
 
+/// The helicopter that hovers over the Scene diorama, drawn through a
+/// `SpriteStackAnimator`. Its sheet is one rotor quarter-turn in eight frames
+/// (24 slices per frame), so the two clips share the whole strip and differ in
+/// speed: `idle` is a slow rotor, `full` the fast one.
+const String _kHelicopterAsset = 'assets/helicopter_stack.png';
+const int _kHelicopterSlices = 24;
+const int _kHelicopterFrames = 8;
+const double _kRotorIdleFrame = 0.26;
+const double _kRotorFullFrame = 0.055;
+
 /// Attach points on the chassis, in its art pixels from the centre of its
 /// ground slice — the same numbers the tyres were cut from.
 const Map<String, SpriteStackSocket> _kCarSockets = <String, SpriteStackSocket>{
@@ -106,6 +116,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStack? _chassis;
   SpriteStack? _wheelLeft;
   SpriteStack? _wheelRight;
+  SpriteStack? _helicopter;
+  SpriteStackAnimator? _rotor;
+  SpriteStackSceneObject? _helicopterObject;
   SpriteStackGroup? _carGroup;
   SpriteStackChild? _wheelFL;
   SpriteStackChild? _wheelFR;
@@ -135,6 +148,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   /// steering front wheels) instead of the robot, and the wheels' steering.
   bool _showGroup = false;
   double _steer = 0;
+
+  /// Name of the clip the helicopter is playing: `idle` or `full`.
+  String _rotorClip = 'idle';
 
   // Scene mode: the diorama camera.
   double _sceneYaw = 0.6;
@@ -220,6 +236,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _chassis?.dispose();
     _wheelLeft?.dispose();
     _wheelRight?.dispose();
+    _helicopter?.dispose();
     super.dispose();
   }
 
@@ -250,6 +267,28 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _kWheelRightAsset,
         sliceCount: _kWheelSlices,
       );
+      final helicopter = await SpriteStack.load(
+        _kHelicopterAsset,
+        sliceCount: _kHelicopterSlices,
+        frameCount: _kHelicopterFrames,
+      );
+      // One animator, two clips on the same strip. The sheet holds a single
+      // quarter-turn of the rotor in eight frames, so a shorter frame range
+      // would jump back at the loop; `idle` and `full` differ in frame
+      // duration instead.
+      final rotor = SpriteStackAnimator(
+        <String, SpriteStackClip>{
+          'idle': SpriteStackClip(
+            helicopter,
+            frameDuration: _kRotorIdleFrame,
+          ),
+          'full': SpriteStackClip(
+            helicopter,
+            frameDuration: _kRotorFullFrame,
+          ),
+        },
+        clip: _rotorClip,
+      );
       final wheelFL = SpriteStackChild(
         name: 'wheelFL',
         stack: wheelLeft,
@@ -273,6 +312,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         chassis,
         wheelLeft,
         wheelRight,
+        helicopter,
       ];
       final atlas = await SpriteStackAtlas.pack(stacks);
       final footprints = SpriteStackFootprintAtlas.pack(
@@ -294,6 +334,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         chassis.dispose();
         wheelLeft.dispose();
         wheelRight.dispose();
+        helicopter.dispose();
         return;
       }
       setState(() {
@@ -304,6 +345,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _chassis = chassis;
         _wheelLeft = wheelLeft;
         _wheelRight = wheelRight;
+        _helicopter = helicopter;
+        _rotor = rotor;
         _carGroup = carGroup;
         _wheelFL = wheelFL;
         _wheelFR = wheelFR;
@@ -359,6 +402,18 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         objects.add(object);
       }
     }
+    // The helicopter hovers over the middle of the diorama on its own
+    // `SpriteStackAnimator`: `scene.update(dt)` steps the clips and copies the
+    // frame, and the GPU draws whichever frame the active clip is on.
+    final helicopter = SpriteStackSceneObject(
+      stack: _helicopter!,
+      position: SpriteStackPoint(0, -20, 32),
+      scale: 0.72,
+      yaw: 0.5,
+      animation: _rotor,
+    );
+    _helicopterObject = helicopter;
+    objects.add(helicopter);
     return SpriteStackScene(
       camera: SpriteStackCamera.orbit(
         yaw: _sceneYaw,
@@ -915,6 +970,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _scenePitch = 0.55;
           _sceneZoom = 1.5;
           _roof = _kHouseSlices.toDouble();
+          _rotorClip = 'idle';
+          _rotor?.play('idle', restart: true);
+          _helicopterObject?.frame = 0;
         case _DemoMode.stress:
           _stressYaw = 0.6;
           _stressPitch = 0.62;
@@ -1131,6 +1189,29 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         ];
       case _DemoMode.scene:
         return <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilterChip(
+                  label: Text('rotor: $_rotorClip'),
+                  selected: _rotorClip == 'full',
+                  onSelected: (value) => _update(() {
+                    _rotorClip = _rotorClip == 'idle' ? 'full' : 'idle';
+                    _rotor?.play(_rotorClip);
+                    // `scene.update` copies the clip's frame on the next tick;
+                    // show the switched clip's first frame right away.
+                    final helicopter = _helicopterObject;
+                    final rotor = _rotor;
+                    if (helicopter != null && rotor != null) {
+                      helicopter.frame = rotor.frame;
+                    }
+                  }),
+                ),
+              ],
+            ),
+          ),
           _switchRow(
             'outline',
             _outlines,

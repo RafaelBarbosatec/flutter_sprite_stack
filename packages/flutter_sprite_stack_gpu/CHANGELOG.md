@@ -1,3 +1,14 @@
+## Unreleased
+
+- `example/`: the Scene diorama now has a helicopter playing through the
+  core's `SpriteStackAnimator`. Its sheet is one rotor quarter-turn in eight
+  frames, played by two clips on the same strip — `idle` (0.26 s per frame) and
+  `full` (0.055 s) — with a `rotor` chip to switch. `scene.update(dt)` steps
+  the clip, copies `object.frame` and the GPU draws it, so no renderer code was
+  needed; the strip goes into the same slice atlas and footprint masks.
+  (The frame range is the whole eight frames for both clips: the sheet is a
+  single quarter-turn cycle, so a shorter range would jump back at the loop.)
+
 ## 0.8.1
 
 - Depends on the published `flutter_sprite_stack` (`^0.11.0`) instead of the
