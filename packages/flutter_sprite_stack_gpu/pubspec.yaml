@@ -14,7 +14,9 @@ topics:
   - pixel-art
 
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  # pub.dev requires a Dart >= 3.6.0 lower bound for packages that ship a
+  # `hook/build.dart` (native-assets build hook — the shader bundle).
+  sdk: '>=3.6.0 <4.0.0'
   flutter: '>=3.47.0'
 
 dependencies:
