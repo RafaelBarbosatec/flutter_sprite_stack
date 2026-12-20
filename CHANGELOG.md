@@ -1,4 +1,10 @@
-## Unreleased
+## 0.11.0 — 2026-12-20
+
+Additive release: the capsule sweep in `scene.move` / `scene.blocks` and the
+multi-clip animation API. `SpriteStackSceneObject.animation` is now typed
+`SpriteStackFramePlayer?` — both `SpriteStackAnimation` and `SpriteStackAnimator`
+implement it, so assigning either still compiles — and `stack` became mutable
+(setting it drops the cached collision volume).
 
 ### Added
 
