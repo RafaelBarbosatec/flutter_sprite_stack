@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show pi;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -97,7 +98,130 @@ void main() {
       expect(atlas.contains(other), isFalse);
       expect(() => atlas.rectFor(other), throwsArgumentError);
     });
+
+    test('packs a group mask: the union of parent and children', () async {
+      final parent = await _leftHalfStack();
+      final child = await _leftHalfStack();
+      addTearDown(() {
+        parent.dispose();
+        child.dispose();
+      });
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, offset: const ui.Offset(4, 0)),
+        ],
+      );
+
+      final atlas = SpriteStackFootprintAtlas.pack(
+        <SpriteStack>[],
+        groups: [group],
+        padding: 0,
+      );
+
+      expect(atlas.containsGroup(group), isTrue);
+      expect(atlas.contains(parent), isFalse);
+      final bounds = atlas.groupBoundsFor(group);
+      // Tight box of the union: art x -2..3, y -2..1 → 6 x 4.
+      expect(bounds, const ui.Rect.fromLTRB(-2, -2, 4, 2));
+      expect(atlas.groupRectFor(group), const ui.Rect.fromLTRB(0, 0, 6, 4));
+      expect(atlas.groupUvRectFor(group), const ui.Rect.fromLTRB(0, 0, 1, 1));
+      expect(atlas.width, 6);
+      expect(atlas.height, 4);
+
+      // Both masks keep only the left half of their 4x4 slice: the parent
+      // covers art x -2, -1 (cols 0, 1) and the child at +4 covers cols 4, 5.
+      final pixels = atlas.rgbaPixels;
+      for (var row = 0; row < 4; row++) {
+        for (var col = 0; col < 6; col++) {
+          final alpha = pixels[(row * 6 + col) * 4 + 3];
+          final covered = col == 0 || col == 1 || col == 4 || col == 5;
+          expect(alpha, covered ? 255 : 0, reason: 'mask pixel $col,$row');
+        }
+      }
+    });
+
+    test('a child yaw and scale place it inside the group mask', () async {
+      final parent = await _cornerPixelStack();
+      final child = await _leftHalfStack();
+      addTearDown(() {
+        parent.dispose();
+        child.dispose();
+      });
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, yaw: pi / 2),
+        ],
+      );
+
+      final atlas = SpriteStackFootprintAtlas.pack(
+        <SpriteStack>[],
+        groups: [group],
+        padding: 0,
+      );
+
+      // The child's left half (u -2..-1) turned 90° covers y -2..-1 for every
+      // x -1..2, and the parent's single pixel sits at slice pixel (3,3) →
+      // art (1,1): the union is art x -1..2, y -2..1 → 4 x 4.
+      expect(atlas.groupBoundsFor(group), const ui.Rect.fromLTRB(-1, -2, 3, 2));
+      final pixels = atlas.rgbaPixels;
+      for (var row = 0; row < 4; row++) {
+        for (var col = 0; col < 4; col++) {
+          final alpha = pixels[(row * 4 + col) * 4 + 3];
+          final childCovers = row == 0 || row == 1;
+          final parentCovers = row == 3 && col == 2;
+          expect(
+            alpha,
+            childCovers || parentCovers ? 255 : 0,
+            reason: 'mask pixel $col,$row',
+          );
+        }
+      }
+    });
+
+    test('a group gets one mask per parent frame', () async {
+      final parent = await _frameStack();
+      addTearDown(parent.dispose);
+      final group = SpriteStackGroup(parent);
+
+      final atlas = SpriteStackFootprintAtlas.pack(
+        <SpriteStack>[],
+        groups: [group],
+        padding: 0,
+      );
+
+      final first = atlas.groupRectFor(group, frame: 0);
+      final second = atlas.groupRectFor(group, frame: 1);
+      expect(first, isNot(second));
+      // Out-of-range frames clamp like `render`.
+      expect(atlas.groupRectFor(group, frame: 99), second);
+      expect(atlas.groupRectFor(group, frame: -5), first);
+    });
+
+    test('an unpacked group is rejected', () async {
+      final parent = await _leftHalfStack();
+      addTearDown(parent.dispose);
+      final group = SpriteStackGroup(parent);
+      final atlas = SpriteStackFootprintAtlas.pack([parent], padding: 0);
+
+      expect(atlas.containsGroup(group), isFalse);
+      expect(() => atlas.groupRectFor(group), throwsArgumentError);
+      expect(() => atlas.groupBoundsFor(group), throwsArgumentError);
+      expect(() => atlas.groupUvRectFor(group), throwsArgumentError);
+    });
   });
+}
+
+/// One 4x4 slice with a single opaque pixel at its bottom-right corner (3, 3).
+Future<SpriteStack> _cornerPixelStack() async {
+  const width = 4;
+  const height = 4;
+  final pixels = Uint8List(width * height * 4);
+  const at = (3 * width + 3) * 4;
+  pixels[at] = 0xFF;
+  pixels[at + 3] = 0xFF;
+  return _decodeStack(pixels, width, height, sliceCount: 1);
 }
 
 /// Two 4x4 slices with the art only in the left half of each.

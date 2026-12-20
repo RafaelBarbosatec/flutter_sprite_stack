@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.7 — cutout window, drive demo.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.8 — groups.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
@@ -80,6 +80,20 @@ many-props path.
   alpha), and `roll` / `rollPivot` (a screen-space tilt of the finished sprite
   about a pivot up the body, applied to the body, the ink and the shadow
   together).
+- **Groups** (`SpriteStackGroup`): a parent stack plus children with their own
+  `offset`, `elevation`, `yaw`, `scale` and `frame` — a chassis with steering
+  wheels, a turret, a rotor. `SliceQuadBatch.addGroup` merges every child's
+  slices into the parent's height order and depth band (the core's
+  `renderComposite`: ties keep the parent first, then the children in list
+  order), `addGroupInk` draws one outline around the union, and
+  `addGroupFootprint` draws one shadow quad from a union mask the footprint
+  atlas packs for the group (`SpriteStackFootprintAtlas.pack([...], groups:
+  [...])`) — no darker overlap between the casters. On the flat path, pass
+  `GpuSpriteStackDraw(group: car, ...)` instead of `stack:`; `SliceCut`,
+  `StackMotion`, `sliceStep` and `frame` apply to the parent only, as in the
+  core group. The scene path has no groups (a core `SpriteStackSceneObject`
+  takes one stack), so groups draw through `render(draws: [...])` and
+  `SliceQuadBatch`.
 
 ## Usage
 
@@ -126,8 +140,46 @@ The geometry half can be reused without the GPU:
 ```dart
 final batch = SliceQuadBatch(atlas)
   ..addStack(car, position: const ui.Offset(120, 200), yaw: 0.4);
-// batch.vertices: vertexCount * 5 floats (x, y, u, v, depth)
+// batch.vertices: vertexCount * 10 floats (r, g, b, a, x, y, u, v, depth, cut)
 ```
+
+### Groups
+
+A `SpriteStackGroup` — a parent stack plus children with their own `offset`,
+`elevation`, `yaw`, `scale` and `frame` — draws as one strip through the flat
+path. Pack the group into the footprint atlas as well so its shadow is the
+union of the casters:
+
+```dart
+final car = SpriteStackGroup(
+  chassis,
+  sockets: const {'wheelFL': SpriteStackSocket(offset: ui.Offset(-12, 18.5))},
+  children: [
+    SpriteStackChild(stack: wheelLeft, socket: 'wheelFL'),
+    SpriteStackChild(stack: wheelRight, offset: const ui.Offset(12, 18.5)),
+  ],
+);
+// Every stack of the group must be in the slice atlas; the group itself goes
+// into the footprint atlas for its union shadow mask.
+final atlas = await SpriteStackAtlas.pack([chassis, wheelLeft, wheelRight]);
+final footprints = SpriteStackFootprintAtlas.pack(
+  [chassis, wheelLeft, wheelRight],
+  groups: [car],
+);
+
+car.child('wheelFL')?.yaw = steer; // steer a part, as in the core group
+
+final image = renderer.render(
+  width: 256,
+  height: 256,
+  draws: [GpuSpriteStackDraw(group: car, position: const ui.Offset(128, 220))],
+);
+```
+
+`GpuSpriteStackDraw(group: ...)` uses `addGroup` / `addGroupInk` /
+`addGroupFootprint`. For the headless path the same three calls exist on
+`SliceQuadBatch`, with the same arguments as `addStack` / `addInk` /
+`addFootprint` plus the group.
 
 ### Scene
 
@@ -204,7 +256,10 @@ picture: **drag to turn or orbit, pinch to scale or zoom**; the app bar has
 reset-view and play/pause, and a segmented button switches between four modes:
 
 - **Sprites** — the house, the robot and the tree on a flat background, with
-  sliders for pitch, scale, slice spacing, `sliceStep` and `roll`.
+  sliders for pitch, scale, slice spacing, `sliceStep` and `roll`. A `group
+  car` chip swaps the robot for a `SpriteStackGroup` (the F1 chassis from the
+  core example plus its two front tyres as children on sockets) and adds a
+  `steer` slider for the wheels' own `yaw`.
 - **Scene** — a diorama (houses at the back, trees in the middle, robots in
   front) on a checker floor under a gradient sky, with the outline and shadow
   switches, a `cutout` switch that follows the middle robot with a
@@ -239,8 +294,14 @@ flutter run -d macos   # or an iOS/Android device
 
 ## Not aligned with the core yet
 
-`SpriteStackGroup` parts and multi-frame animation are not drawn; the slice LOD
-(`sliceStep`) is, in both modes, and so are the outline, the ground shadow (it
-needs a `SpriteStackFootprintAtlas`), `StackMotion`, `SliceCut` and `roll`. In
-scene mode the perspective ground texture is still missing too. That pass is
-the next milestone, together with a device benchmark of the stress scene.
+Groups are drawn by the flat path (`render(draws: [...])` and
+`SliceQuadBatch.addGroup`); the scene path has none because a core
+`SpriteStackSceneObject` takes a single stack. Multi-frame animation works on
+both paths: `SpriteStackAtlas.pack` packs every frame, `renderScene` passes
+`object.frame` (advanced by `scene.update(dt)` from `object.animation`) and the
+flat path takes `GpuSpriteStackDraw.frame`. The slice LOD (`sliceStep`) works
+in both modes, and so do the outline, the ground shadow (it needs a
+`SpriteStackFootprintAtlas`), `StackMotion`, `SliceCut`, `roll` and the cutout
+window. In scene mode the perspective ground texture is still missing too.
+That pass is the next milestone, together with a device benchmark of the stress
+scene.

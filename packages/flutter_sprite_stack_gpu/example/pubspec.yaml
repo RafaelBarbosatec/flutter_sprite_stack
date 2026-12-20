@@ -27,3 +27,6 @@ flutter:
     - assets/house_stack.png
     - assets/tree_stack.png
     - assets/car_stack.png
+    - assets/chassis_stack.png
+    - assets/wheel_left_stack.png
+    - assets/wheel_right_stack.png

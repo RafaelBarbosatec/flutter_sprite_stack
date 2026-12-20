@@ -123,8 +123,12 @@ class GpuSceneStats {
 /// [SliceQuadBatch.addFootprint]); it needs a [SpriteStackFootprintAtlas] with
 /// the scene's stacks in it.
 ///
-/// What it does not do yet: cutout, roll, cut (dither) and motion (sway). Those
-/// props are still drawn, just without those passes.
+/// The per-prop effects the core scene owns — `scene.cutout`, `object.cut`,
+/// `object.motion` / `object.time` and `object.roll` / `object.rollPivot` —
+/// are forwarded to the same quad builders, so the GPU scene cuts, sways and
+/// tilts exactly like the CPU one. `SpriteStackGroup` children are not part of
+/// a core `SpriteStackSceneObject`; groups are drawn by the flat path
+/// ([SpriteStackGpuRenderer.render] / [SliceQuadBatch.addGroup]).
 class GpuSceneBatch {
   GpuSceneBatch(this.atlas, {this.footprints});
 
