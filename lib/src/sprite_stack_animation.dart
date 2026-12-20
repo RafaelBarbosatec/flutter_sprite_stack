@@ -84,6 +84,7 @@ class SpriteStackAnimation implements SpriteStackFramePlayer {
   }
 
   /// The stack whose frames are played.
+  @override
   final SpriteStack stack;
 
   /// How long each frame stays on screen, in seconds.
@@ -108,18 +109,22 @@ class SpriteStackAnimation implements SpriteStackFramePlayer {
   void Function(int frame)? onFrame;
 
   /// How long the animation has been playing, in seconds.
+  @override
   double get elapsed => _elapsed;
 
   /// Number of frames in [stack].
   int get frameCount => stack.frameCount;
 
   /// Whether [update] should advance the animation.
+  @override
   bool get isPlaying => _playing;
 
   /// Whether a non-looping animation reached its last frame.
+  @override
   bool get isFinished => _finished;
 
   /// Index of the visible frame.
+  @override
   int get frame {
     final count = frameCount;
     if (count <= 1) return 0;
@@ -144,6 +149,7 @@ class SpriteStackAnimation implements SpriteStackFramePlayer {
   }
 
   /// Advances the animation by [dt] seconds.
+  @override
   void update(double dt) {
     if (!_playing || _finished || frameDuration <= 0 || dt <= 0) return;
 

@@ -262,8 +262,8 @@ class SpriteStackAnimator implements SpriteStackFramePlayer {
       _tick++;
     }
 
-    final current = frame;
-    if (current != previous) onFrame?.call(current);
+    final visible = frame;
+    if (visible != previous) onFrame?.call(visible);
   }
 
   int get _lastTick {
