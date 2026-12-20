@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.7 — cutout window.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.7 — cutout window, drive demo.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
@@ -175,12 +175,13 @@ mosaic colours. The CPU scene remains the reference for that pass.
 
 ## Example
 
-`example/` is an interactive demo on a 256×256 target. It loads three stacks —
-robot (`assets/robot_stack.png`), house (`assets/house_stack.png`) and tree
-(`assets/tree_stack.png`) — and packs them into one atlas with
-`SpriteStackAtlas.pack`. On the picture: **drag to turn or orbit, pinch to scale
-or zoom**; the app bar has reset-view and play/pause, and a segmented button
-switches between three modes:
+`example/` is an interactive demo on a 256×256 target. It loads four stacks —
+robot (`assets/robot_stack.png`), house (`assets/house_stack.png`), tree
+(`assets/tree_stack.png`) and the car from the core example
+(`assets/car_stack.png`) — and packs them into one atlas with
+`SpriteStackAtlas.pack` (plus the footprint masks for the shadows). On the
+picture: **drag to turn or orbit, pinch to scale or zoom**; the app bar has
+reset-view and play/pause, and a segmented button switches between four modes:
 
 - **Sprites** — the house, the robot and the tree on a flat background, with
   sliders for pitch, scale, slice spacing, `sliceStep` and `roll`.
@@ -191,6 +192,12 @@ switches between three modes:
   houses, trees swaying with a `StackMotion`, and the frame stats.
   The masks come from a `SpriteStackFootprintAtlas` built next to the slice
   atlas, so the shadows are the core's footprint (union of every slice).
+- **Drive** — a residential block you drive around: a grid of streets painted
+  into the ground cells (`colorAt`), a house per block, trees in the corners
+  and the car from the core example, with a chase camera
+  (`SpriteStackFollowCamera`), a cutout that follows the car, and a bump
+  against the houses and trees. Arrows / WASD on a keyboard, or the four hold
+  buttons on screen.
 - **Stress** — a crowd of 250–5000 props on an orbit camera, with chips for the
   outline pass, the shadow, the slice LOD and culling, and the frame counters:
   props drawn,

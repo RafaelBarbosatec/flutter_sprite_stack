@@ -21,6 +21,8 @@ const String _kHouseAsset = 'assets/house_stack.png';
 const int _kHouseSlices = 29;
 const String _kTreeAsset = 'assets/tree_stack.png';
 const int _kTreeSlices = 43;
+const String _kCarAsset = 'assets/car_stack.png';
+const int _kCarSlices = 15;
 
 /// Prop counts the stress scene offers.
 const List<int> _kStressCounts = <int>[250, 500, 1000, 2000, 5000];
@@ -32,7 +34,19 @@ const double _kStressSpacing = 12;
 /// hundreds of them at once.
 const double _kStressScale = 0.25;
 
-enum _DemoMode { sprites, scene, stress }
+enum _DemoMode { sprites, scene, stress, drive }
+
+// The residential block the Drive mode drives around: streets on a grid, one
+// house per block and trees in the corners.
+const double _kBlockPitch = 260;
+const double _kRoadHalf = 32;
+const double _kSidewalk = 10;
+const Color _kAsphalt = Color(0xFF34383D);
+const Color _kConcrete = Color(0xFF8C8D88);
+const Color _kGrassA = Color(0xFF33512F);
+const Color _kGrassB = Color(0xFF2E4A2B);
+const Color _kWorldHorizon = Color(0xFF9EC4E2);
+const Color _kWorldBottom = Color(0xFF6B8CA6);
 
 void main() {
   runApp(const GpuExampleApp());
@@ -69,10 +83,13 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStack? _robot;
   SpriteStack? _house;
   SpriteStack? _tree;
+  SpriteStack? _car;
   SpriteStackAtlas? _atlas;
   SpriteStackGpuRenderer? _renderer;
   SpriteStackScene? _diorama;
   SpriteStackScene? _stress;
+  SpriteStackScene? _world;
+  SpriteStackSceneObject? _worldCar;
   Ticker? _ticker;
 
   /// The last frame rendered on the GPU, painted by [_FramePainter].
@@ -106,10 +123,27 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   bool _spinning = true;
   bool _outlines = true;
   bool _shadows = true;
-  bool _cutout = false;
+  bool _cutout = true;
 
   /// The robot the cutout window follows in the Scene mode.
   SpriteStackSceneObject? _cutoutSubject;
+
+  // Drive mode: the car on the grid of streets, and the chase camera.
+  final SpriteStackFollowCamera _follow = SpriteStackFollowCamera(
+    positionRate: 6,
+    yawRate: 3,
+    lookAhead: 40,
+    height: 26,
+  );
+  Offset _carPos = Offset.zero;
+  double _carYaw = 0;
+  double _carSpeed = 0;
+  final List<Rect> _solidRects = <Rect>[];
+  final FocusNode _focusNode = FocusNode();
+  bool _driveUp = false;
+  bool _driveDown = false;
+  bool _driveLeft = false;
+  bool _driveRight = false;
 
   /// Front of the `SliceCut` applied to the houses, in slices.
   double _roof = _kHouseSlices.toDouble();
@@ -142,6 +176,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _robot?.dispose();
     _house?.dispose();
     _tree?.dispose();
+    _car?.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -159,16 +195,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _kTreeAsset,
         sliceCount: _kTreeSlices,
       );
-      final atlas = await SpriteStackAtlas.pack(<SpriteStack>[
-        robot,
-        house,
-        tree,
-      ]);
-      final footprints = SpriteStackFootprintAtlas.pack(<SpriteStack>[
-        robot,
-        house,
-        tree,
-      ]);
+      final car = await SpriteStack.load(_kCarAsset, sliceCount: _kCarSlices);
+      final stacks = <SpriteStack>[robot, house, tree, car];
+      final atlas = await SpriteStackAtlas.pack(stacks);
+      final footprints = SpriteStackFootprintAtlas.pack(stacks);
       final renderer = SpriteStackGpuRenderer(
         atlas: atlas,
         footprints: footprints,
@@ -180,16 +210,19 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         robot.dispose();
         house.dispose();
         tree.dispose();
+        car.dispose();
         return;
       }
       setState(() {
         _robot = robot;
         _house = house;
         _tree = tree;
+        _car = car;
         _atlas = atlas;
         _renderer = renderer;
         _diorama = _buildDiorama();
         _stress = _buildStressScene(_stressCount);
+        _world = _buildWorld();
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
@@ -318,6 +351,227 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     );
   }
 
+  /// A residential block: streets on a grid painted into the ground cells, one
+  /// house per block, trees in the corners. Everything solid goes into
+  /// [_solidRects] so the car can bump into it.
+  SpriteStackScene _buildWorld() {
+    final objects = <SpriteStackSceneObject>[];
+    final random = math.Random(11);
+    for (var i = -3; i < 3; i++) {
+      for (var j = -3; j < 3; j++) {
+        final cx = (i + 0.5) * _kBlockPitch;
+        final cy = (j + 0.5) * _kBlockPitch;
+        final houseScale = 1.2 + random.nextDouble() * 0.3;
+        objects.add(
+          SpriteStackSceneObject(
+            stack: _house!,
+            position: SpriteStackPoint(cx, cy, 0),
+            scale: houseScale,
+            yaw: random.nextInt(4) * math.pi / 2,
+          ),
+        );
+        _solidRects.add(
+          Rect.fromCenter(
+            center: Offset(cx, cy),
+            width: 48 * houseScale * 0.8,
+            height: 48 * houseScale * 0.8,
+          ),
+        );
+        for (var k = 0; k < 3; k++) {
+          final tx = cx + (k.isEven ? 1 : -1) * (62 + random.nextDouble() * 22);
+          final ty = cy + (k == 0 ? 1 : -1) * (56 + random.nextDouble() * 26);
+          final treeScale = 1.0 + random.nextDouble() * 0.4;
+          objects.add(
+            SpriteStackSceneObject(
+              stack: _tree!,
+              position: SpriteStackPoint(tx, ty, 0),
+              scale: treeScale,
+              motion: StackMotion(
+                sway: 1.2,
+                speed: 1.5,
+                wave: 0.6,
+                phase: random.nextDouble() * math.pi * 2,
+              ),
+            ),
+          );
+          _solidRects.add(
+            Rect.fromCenter(
+              center: Offset(tx, ty),
+              width: 10 * treeScale,
+              height: 10 * treeScale,
+            ),
+          );
+        }
+      }
+    }
+    final car = SpriteStackSceneObject(
+      stack: _car!,
+      position: SpriteStackPoint(_carPos.dx, _carPos.dy, 0),
+      yaw: _carYaw,
+      scale: 1,
+    );
+    _worldCar = car;
+    objects.add(car);
+    return SpriteStackScene(
+      camera: SpriteStackCamera.orbit(
+        yaw: _carYaw,
+        pitch: 0.6,
+        distance: 800,
+        target: SpriteStackPoint(_carPos.dx, _carPos.dy, 26),
+      ),
+      zoom: 1.0,
+      sky: const SpriteStackSky(
+        top: Color(0xFF1D3D63),
+        horizon: _kWorldHorizon,
+        bottom: _kWorldBottom,
+      ),
+      ground: SpriteStackGround(
+        extent: 160,
+        step: 0,
+        cellSize: 5,
+        colorAt: _groundAt,
+        fadeColor: _kWorldBottom,
+        fadeDistance: 900,
+        followCamera: true,
+      ),
+      objects: objects,
+    );
+  }
+
+  /// Distance from [v] to the nearest street centre line.
+  double _streetDistance(double v) {
+    final t = v / _kBlockPitch;
+    return (v - t.roundToDouble() * _kBlockPitch).abs();
+  }
+
+  /// The neighbourhood floor: asphalt on the streets, a concrete sidewalk band
+  /// beside them and grass (two tones, in 26-unit patches) inside the blocks.
+  Color _groundAt(double x, double y) {
+    final dx = _streetDistance(x);
+    final dy = _streetDistance(y);
+    if (dx <= _kRoadHalf || dy <= _kRoadHalf) return _kAsphalt;
+    if (dx <= _kRoadHalf + _kSidewalk || dy <= _kRoadHalf + _kSidewalk) {
+      return _kConcrete;
+    }
+    final patch = ((x / 26).floor() + (y / 26).floor()) & 1;
+    return patch == 0 ? _kGrassA : _kGrassB;
+  }
+
+  /// Arcade car physics: throttle / brake, steering that needs speed, and a
+  /// bump against the houses and trees.
+  void _drive(double dt, {required double throttle, required double steer}) {
+    const maxSpeed = 240.0;
+    const reverseMax = 80.0;
+    const accel = 260.0;
+    const brake = 420.0;
+    const drag = 140.0;
+    if (throttle > 0) {
+      _carSpeed += accel * dt;
+    } else if (throttle < 0) {
+      _carSpeed -= brake * dt;
+    } else {
+      final decel = drag * dt;
+      _carSpeed =
+          _carSpeed.abs() <= decel ? 0 : _carSpeed - _carSpeed.sign * decel;
+    }
+    _carSpeed = _carSpeed.clamp(-reverseMax, maxSpeed).toDouble();
+    final grip = (_carSpeed.abs() / maxSpeed).clamp(0.0, 1.0);
+    if (steer != 0 && grip > 0) {
+      _carYaw -= steer * dt * 2.2 * grip * (_carSpeed < 0 ? -1 : 1);
+    }
+    final forward = SpriteStackFollowCamera.forwardOf(_carYaw);
+    _carPos += Offset(forward.x, forward.y) * (_carSpeed * dt);
+    _resolveCollisions();
+  }
+
+  void _resolveCollisions() {
+    const radius = 13.0;
+    final forward = SpriteStackFollowCamera.forwardOf(_carYaw);
+    for (final rect in _solidRects) {
+      for (final along in const <double>[-22, 0, 22]) {
+        final probe = _carPos + Offset(forward.x, forward.y) * along;
+        final nearest = Offset(
+          probe.dx.clamp(rect.left, rect.right).toDouble(),
+          probe.dy.clamp(rect.top, rect.bottom).toDouble(),
+        );
+        final delta = probe - nearest;
+        final distance = delta.distance;
+        if (distance >= radius) continue;
+        if (distance < 1e-4) {
+          // The probe is inside: leave through the closest edge.
+          final left = probe.dx - rect.left;
+          final right = rect.right - probe.dx;
+          final top = probe.dy - rect.top;
+          final bottom = rect.bottom - probe.dy;
+          final smallest = math.min(
+            math.min(left, right),
+            math.min(top, bottom),
+          );
+          if (smallest == left) {
+            _carPos += Offset(-(smallest + radius), 0);
+          } else if (smallest == right) {
+            _carPos += Offset(smallest + radius, 0);
+          } else if (smallest == top) {
+            _carPos += Offset(0, -(smallest + radius));
+          } else {
+            _carPos += Offset(0, smallest + radius);
+          }
+        } else {
+          _carPos += delta / distance * (radius - distance);
+        }
+        _carSpeed *= 0.4;
+        break;
+      }
+    }
+  }
+
+  /// Moves the car object and the chase camera to [_carPos] / [_carYaw].
+  void _syncCar(double dt) {
+    final car = _worldCar;
+    if (car != null) {
+      car.position = SpriteStackPoint(_carPos.dx, _carPos.dy, 0);
+      car.yaw = _carYaw;
+    }
+    final world = _world;
+    if (world != null) {
+      final forward = SpriteStackFollowCamera.forwardOf(_carYaw);
+      _follow.update(
+        world.camera,
+        subject: SpriteStackPoint(_carPos.dx, _carPos.dy, 0),
+        yaw: _carYaw,
+        velocity: forward * _carSpeed,
+        dt: dt,
+      );
+      world.update(dt);
+    }
+  }
+
+  /// Puts the chase camera straight behind the car.
+  void _snapCamera() {
+    final world = _world;
+    if (world == null) return;
+    world.camera
+      ..yaw = _carYaw
+      ..target = SpriteStackPoint(_carPos.dx, _carPos.dy, 26);
+  }
+
+  void _onKey(KeyEvent event) {
+    final down = event is KeyDownEvent || event is KeyRepeatEvent;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
+      _driveUp = down;
+    } else if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.keyS) {
+      _driveDown = down;
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.keyA) {
+      _driveLeft = down;
+    } else if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.keyD) {
+      _driveRight = down;
+    }
+  }
+
   void _onTick(Duration elapsed) {
     final delta = (elapsed - _lastTick).inMicroseconds / 1000000;
     _lastTick = elapsed;
@@ -336,6 +590,13 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         case _DemoMode.stress:
           _stressYaw += delta * 0.35;
           _stress?.update(dt);
+        case _DemoMode.drive:
+          _drive(
+            dt,
+            throttle: (_driveUp ? 1 : 0) - (_driveDown ? 1 : 0),
+            steer: (_driveRight ? 1 : 0) - (_driveLeft ? 1 : 0),
+          );
+          _syncCar(dt);
       }
     }
     _renderOnce();
@@ -393,6 +654,17 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         scene.sliceLod = _sliceLod;
         scene.minimumProjectedPixels = _culling ? 0.5 : 0;
         image = _renderScene(renderer, scene);
+      case _DemoMode.drive:
+        final world = _world!;
+        world.cutout = _cutout
+            ? SpriteStackSceneCutout(
+                subject: _worldCar,
+                radius: 76,
+                feather: 0.4,
+                subjectHeight: 14,
+              )
+            : null;
+        image = _renderScene(renderer, world);
     }
     final previous = _frame;
     setState(() => _frame = image);
@@ -468,6 +740,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
               .toDouble();
           _stressZoom =
               (_pinchZoom * details.scale).clamp(0.15, 2.0).toDouble();
+        case _DemoMode.drive:
+          break;
       }
     });
     _renderOnce();
@@ -476,6 +750,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   void _setMode(_DemoMode mode) {
     if (mode == _mode) return;
     setState(() => _mode = mode);
+    if (mode == _DemoMode.drive) {
+      _syncCar(0);
+      _snapCamera();
+    }
     _renderOnce();
   }
 
@@ -498,6 +776,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _stressYaw = 0.6;
           _stressPitch = 0.62;
           _stressZoom = 1.0;
+        case _DemoMode.drive:
+          _carPos = Offset.zero;
+          _carYaw = 0;
+          _carSpeed = 0;
+          _syncCar(0);
+          _snapCamera();
       }
     });
   }
@@ -543,74 +827,96 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           ),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Center(
-                child: _frame == null
-                    ? const CircularProgressIndicator()
-                    : Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: AspectRatio(
-                          aspectRatio: 1,
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.grab,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onScaleStart: _onScaleStart,
-                              onScaleUpdate: _onScaleUpdate,
-                              child: CustomPaint(
-                                painter: _FramePainter(_frame),
-                                size: Size.infinite,
+      body: KeyboardListener(
+        focusNode: _focusNode,
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: _frame == null
+                      ? const CircularProgressIndicator()
+                      : Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.grab,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onScaleStart: _mode == _DemoMode.drive
+                                    ? null
+                                    : _onScaleStart,
+                                onScaleUpdate: _mode == _DemoMode.drive
+                                    ? null
+                                    : _onScaleUpdate,
+                                child: CustomPaint(
+                                  painter: _FramePainter(_frame),
+                                  size: Size.infinite,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Text(
-                _mode == _DemoMode.sprites
-                    ? 'drag: turn · pinch: scale'
-                    : 'drag: orbit · pinch: zoom',
-                style: Theme.of(context).textTheme.labelSmall,
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Text(
+                  _mode == _DemoMode.sprites
+                      ? 'drag: turn · pinch: scale'
+                      : _mode == _DemoMode.drive
+                          ? 'arrows / WASD, or hold the buttons'
+                          : 'drag: orbit · pinch: zoom',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: SegmentedButton<_DemoMode>(
-                showSelectedIcon: false,
-                segments: const <ButtonSegment<_DemoMode>>[
-                  ButtonSegment<_DemoMode>(
-                    value: _DemoMode.sprites,
-                    label: Text('Sprites'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SegmentedButton<_DemoMode>(
+                  showSelectedIcon: false,
+                  segments: const <ButtonSegment<_DemoMode>>[
+                    ButtonSegment<_DemoMode>(
+                      value: _DemoMode.sprites,
+                      label: Text('Sprites'),
+                    ),
+                    ButtonSegment<_DemoMode>(
+                      value: _DemoMode.scene,
+                      label: Text('Scene'),
+                    ),
+                    ButtonSegment<_DemoMode>(
+                      value: _DemoMode.stress,
+                      label: Text('Stress'),
+                    ),
+                    ButtonSegment<_DemoMode>(
+                      value: _DemoMode.drive,
+                      label: Text('Drive'),
+                    ),
+                  ],
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    padding: WidgetStatePropertyAll<EdgeInsets>(
+                      EdgeInsets.symmetric(horizontal: 8),
+                    ),
                   ),
-                  ButtonSegment<_DemoMode>(
-                    value: _DemoMode.scene,
-                    label: Text('Scene'),
-                  ),
-                  ButtonSegment<_DemoMode>(
-                    value: _DemoMode.stress,
-                    label: Text('Stress'),
-                  ),
-                ],
-                selected: <_DemoMode>{_mode},
-                onSelectionChanged: (selection) => _setMode(selection.first),
+                  selected: <_DemoMode>{_mode},
+                  onSelectionChanged: (selection) => _setMode(selection.first),
+                ),
               ),
-            ),
-            ..._controls(),
-            Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 12),
-              child: Text(
-                _footer(stats),
-                style: Theme.of(context).textTheme.bodySmall,
-                textAlign: TextAlign.center,
+              ..._controls(),
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 12),
+                child: Text(
+                  _footer(stats),
+                  style: Theme.of(context).textTheme.bodySmall,
+                  textAlign: TextAlign.center,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -733,6 +1039,60 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             ),
           ),
         ];
+      case _DemoMode.drive:
+        return <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    _HoldButton(
+                      icon: Icons.chevron_left,
+                      label: 'steer left',
+                      onChanged: (value) => _driveLeft = value,
+                    ),
+                    const SizedBox(width: 8),
+                    _HoldButton(
+                      icon: Icons.chevron_right,
+                      label: 'steer right',
+                      onChanged: (value) => _driveRight = value,
+                    ),
+                  ],
+                ),
+                Row(
+                  children: <Widget>[
+                    _HoldButton(
+                      icon: Icons.keyboard_arrow_down,
+                      label: 'brake / reverse',
+                      onChanged: (value) => _driveDown = value,
+                    ),
+                    const SizedBox(width: 8),
+                    _HoldButton(
+                      icon: Icons.keyboard_arrow_up,
+                      label: 'accelerate',
+                      onChanged: (value) => _driveUp = value,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('cutout'),
+                  selected: _cutout,
+                  onSelected: (value) => _update(() => _cutout = value),
+                ),
+              ],
+            ),
+          ),
+        ];
     }
   }
 
@@ -751,6 +1111,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
             'ink ${stats.inkQuads} quads\n'
             'cpu ${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
+      case _DemoMode.drive:
+        return '${(_carSpeed.abs() * 0.3).round()} km/h · '
+            '${_cpuMs.toStringAsFixed(1)} ms · $fps fps\n${stats ?? ''}';
     }
   }
 
@@ -835,4 +1198,42 @@ class _FramePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FramePainter oldDelegate) => oldDelegate.image != image;
+}
+
+/// A press-and-hold button for the Drive mode: it reports `true` on pointer
+/// down and `false` on up or cancel, so the ticker can read it as an input.
+class _HoldButton extends StatelessWidget {
+  const _HoldButton({
+    required this.icon,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => onChanged(true),
+        onTapUp: (_) => onChanged(false),
+        onTapCancel: () => onChanged(false),
+        child: Container(
+          width: 56,
+          height: 46,
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 26),
+        ),
+      ),
+    );
+  }
 }

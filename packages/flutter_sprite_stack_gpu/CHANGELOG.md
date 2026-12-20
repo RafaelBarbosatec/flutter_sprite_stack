@@ -13,7 +13,11 @@
 - Vertex layout is `r, g, b, a, x, y, u, v, depth, cut` (ten floats, 40 bytes).
   `slice.vert` passes `v_cut` to `slice.frag` and `ink.frag`, which share a
   `Cutout` uniform block (centre, radius, inner edge, fade opacity, mode).
-- `example/`: a `cutout` switch in Scene mode follows the middle robot.
+- `example/`: a `cutout` switch in Scene mode follows the middle robot, and a
+  new **Drive** mode — a car you steer (arrows / WASD or hold buttons) around a
+  residential block: streets painted into the ground cells, a house per block,
+  trees in the corners, a chase camera (`SpriteStackFollowCamera`), a cutout
+  that follows the car and a bump against the houses and trees.
 - Still not drawn: the perspective ground texture.
 
 ## 0.6.0
