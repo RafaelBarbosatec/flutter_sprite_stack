@@ -1,24 +1,31 @@
 # Used instead of .gitignore when publishing (pub ignores .gitignore when this
 # file exists), so keep the entries from .gitignore here.
-.dart_tool/
-.packages
-build/
-.flutter-plugins
-.flutter-plugins-dependencies
+#
+# pub applies ignore files from the git root down, for every package in the
+# repo — so a pattern here also applies when publishing
+# `packages/flutter_sprite_stack_gpu`. Patterns that only make sense for the
+# core package (at the repository root) are anchored with a leading `/`; an
+# unanchored `example` or `docs/` would hide the GPU package's own folders.
+/.dart_tool/
+/.packages
+/build/
+/.flutter-plugins
+/.flutter-plugins-dependencies
 pubspec.lock
-example/pubspec.lock
-.idea/
-.vscode/
+/example/pubspec.lock
+/.idea/
+/.vscode/
 *.iml
 .DS_Store
 
 # docs.page site (requires the top-level `docs/` folder + docs.json); it is not
 # part of the package, so the pub "doc" naming convention does not apply.
-docs/
-docs.json
-example
-awesome/
+/docs/
+/docs.json
+/example
+/awesome/
 
-# The GPU companion package is its own package (publish_to: none, path
-# dependency on this one): it must not ship inside the core's archive.
-packages/
+# NOTE: `packages/` is deliberately NOT ignored here. A rule matching
+# `packages/` would hide `packages/flutter_sprite_stack_gpu` entirely — its
+# pubspec included — when publishing from inside that package. The core's
+# publish workflow exports the tree without `packages/` instead (publish.yml).
