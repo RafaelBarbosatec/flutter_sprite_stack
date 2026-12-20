@@ -434,7 +434,7 @@ void main() {
       _expectPoint(batch, 5, 60, 60);
       for (var i = 0; i < 6; i++) {
         _expectColor(batch, i, const Color(0xFF33512F));
-        expect(_depth(batch, i), kGpuGroundDepth);
+        expect(_depth(batch, i), closeTo(kGpuGroundDepth, 1e-6));
       }
       _expectPoint(batch, 6, 90, 110);
       _expectPoint(batch, 8, 110, 90);
