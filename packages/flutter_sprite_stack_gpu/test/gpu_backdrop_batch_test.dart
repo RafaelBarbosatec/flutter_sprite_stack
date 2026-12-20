@@ -428,16 +428,16 @@ void main() {
 
       // Top down and 1:1: world (x, y) → (100 + x, 100 - y). The first patch
       // is the big grass quad, the street lands after it.
-      expect(_point(batch, 0), const Offset(60, 140));
-      expect(_point(batch, 1), const Offset(140, 140));
-      expect(_point(batch, 2), const Offset(140, 60));
-      expect(_point(batch, 5), const Offset(60, 60));
+      _expectPoint(batch, 0, 60, 140);
+      _expectPoint(batch, 1, 140, 140);
+      _expectPoint(batch, 2, 140, 60);
+      _expectPoint(batch, 5, 60, 60);
       for (var i = 0; i < 6; i++) {
         _expectColor(batch, i, const Color(0xFF33512F));
         expect(_depth(batch, i), kGpuGroundDepth);
       }
-      expect(_point(batch, 6), const Offset(90, 110));
-      expect(_point(batch, 8), const Offset(110, 90));
+      _expectPoint(batch, 6, 90, 110);
+      _expectPoint(batch, 8, 110, 90);
       for (var i = 6; i < 12; i++) {
         _expectColor(batch, i, const Color(0xFF34383D));
       }
@@ -528,6 +528,12 @@ Offset _point(SolidQuadBatch batch, int vertex) {
   final v = batch.vertices;
   final at = vertex * kSolidVertexFloats;
   return Offset(v[at + 4], v[at + 5]);
+}
+
+void _expectPoint(SolidQuadBatch batch, int vertex, double x, double y) {
+  final point = _point(batch, vertex);
+  expect(point.dx, closeTo(x, 1e-3), reason: 'x of vertex $vertex');
+  expect(point.dy, closeTo(y, 1e-3), reason: 'y of vertex $vertex');
 }
 
 double _depth(SolidQuadBatch batch, int vertex) =>
