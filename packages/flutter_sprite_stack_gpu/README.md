@@ -60,6 +60,11 @@ many-props path.
 - **Outline and shadow in the flat path too**: `GpuSpriteStackDraw.outline` /
   `outlineColor` and `shadow` / `shadowColor` (both on by default, like
   `SpriteStack.render`) apply to `render()` as well as to `renderScene`.
+- **`SpriteStackGpuFrame` widget**: paints the frame a renderer returns with
+  nearest filtering (no bilinear blur on the stepped silhouette) and owns the
+  `ui.Image`: the frame it replaces is disposed after the frame that painted
+  it, the last one when it unmounts. Every app needs that swap/free dance; it
+  lives in the package instead of in the example.
 - **Cutout window**: `scene.cutout` (`SpriteStackSceneCutout`) works like the
   core scene's — a prop nearer than the subject whose projected bounds touch the
   window is flagged in its vertices, and the slice and ink shaders punch the
@@ -104,12 +109,17 @@ final image = renderer.render(
   ],
 );
 
-canvas.drawImage(image, ui.Offset.zero, ui.Paint());
+// In a widget: hand the frame over. It paints the image with nearest
+// filtering (one target pixel is one art pixel) and disposes the frame it
+// replaces once that frame has been painted.
+SpriteStackGpuFrame(image: image);
 ```
 
 `initialize()` is asynchronous because `ShaderLibrary.fromAsset` is; after it
 resolves, `render()` is synchronous so it can be called straight from a ticker
-or painter. The returned image is owned by the caller — dispose it when done.
+or painter. Each returned image is a fresh `ui.Image`; `SpriteStackGpuFrame`
+owns the ones it is given (paint, swap, dispose after the old frame is drawn,
+dispose the last on unmount), so nothing else needs to track them.
 
 The geometry half can be reused without the GPU:
 

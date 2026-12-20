@@ -184,7 +184,6 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     HardwareKeyboard.instance.removeHandler(_onKey);
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.dispose();
-    _frame?.dispose();
     _renderer?.dispose();
     _atlas?.dispose();
     _robot?.dispose();
@@ -716,12 +715,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             : null;
         image = _renderScene(renderer, world, ground: _worldPatches);
     }
-    final previous = _frame;
     setState(() => _frame = image);
-    if (previous != null) {
-      // Let one frame finish painting the old image before freeing it.
-      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
-    }
   }
 
   ui.Image _renderScene(
@@ -903,10 +897,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                               onScaleUpdate: _mode == _DemoMode.drive
                                   ? null
                                   : _onScaleUpdate,
-                              child: CustomPaint(
-                                painter: _FramePainter(_frame),
-                                size: Size.infinite,
-                              ),
+                              // The package paints the frame (nearest
+                              // filtering, no AA) and frees the image it
+                              // replaces once that frame is done.
+                              child: SpriteStackGpuFrame(image: _frame),
                             ),
                           ),
                         ),
@@ -1218,35 +1212,6 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       ),
     );
   }
-}
-
-class _FramePainter extends CustomPainter {
-  _FramePainter(this.image);
-
-  final ui.Image? image;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final image = this.image;
-    if (image == null) return;
-    final source = ui.Rect.fromLTWH(
-      0,
-      0,
-      image.width.toDouble(),
-      image.height.toDouble(),
-    );
-    canvas.drawImageRect(
-      image,
-      source,
-      Offset.zero & size,
-      Paint()
-        ..filterQuality = FilterQuality.none
-        ..isAntiAlias = false,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_FramePainter oldDelegate) => oldDelegate.image != image;
 }
 
 /// A press-and-hold button for the Drive mode: it reports `true` on pointer

@@ -30,6 +30,10 @@
   speed instead of 1.7 s), the handling moved to `example/lib/drive_car.dart`
   and `example/test/drive_car_test.dart` pins stop / brake / reverse /
   steering / collision in CI (`gpu` job).
+- **`SpriteStackGpuFrame`**: a widget that paints a rendered frame with nearest
+  filtering and owns the `ui.Image` — the frame it replaces is disposed after
+  the frame that painted it, the last one on unmount. The example uses it
+  instead of its own painter and its swap/dispose block.
 - **Ground patches**: `renderScene(ground: [...])` takes `GpuGroundPatch`
   rectangles (world `Rect` + flat colour) painted after the ground cells and
   under the grid lines, in list order, faded by the depth of their centre;
