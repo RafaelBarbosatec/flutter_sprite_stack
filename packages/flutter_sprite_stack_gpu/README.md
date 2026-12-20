@@ -3,7 +3,7 @@
 A [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md) (`flutter_gpu`)
 renderer for [`flutter_sprite_stack`](https://github.com/RafaelBarbosatec/flutter_sprite_stack).
 It lives in the `packages/` folder of the core repository and depends on the
-core through a path dependency.
+published core (`^0.11.0`).
 
 The core package rasterises every slice on the CPU, pixel by pixel — perfect for a
 handful of props and for the web, but O(props × pixels × slices) in Dart per
@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.8 — groups.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.8.1 — groups, on the published core (`^0.11.0`).** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on

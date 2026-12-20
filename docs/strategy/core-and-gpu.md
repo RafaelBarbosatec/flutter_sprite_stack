@@ -89,7 +89,9 @@ is free. The benchmark numbers stay recorded below.
   package, without `GpuImageSurface` — a render target is presented with
   `Texture.asImage()`.
 - The GPU package lives in `packages/flutter_sprite_stack_gpu/` in this repo
-  (same monorepo, path dependency on the core).
+  (same monorepo). Since core 0.11.0 it depends on the **published** core
+  (`flutter_sprite_stack: ^0.11.0`), not on the path — the CPU half is on
+  pub.dev, so a normal `flutter pub add flutter_sprite_stack` works next to it.
 - The pixel-a-pixel tests live in the core against the software rasterizer; GPU
   parity tests will need a device/Impeller integration test, not plain
   `flutter test`.
