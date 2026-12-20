@@ -8,6 +8,7 @@ import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'drive_car.dart';
+import 'place_board.dart';
 
 /// Side of the GPU render target, in target pixels. One target pixel is one
 /// sprite-stack art pixel, so the result is blown up with nearest filtering
@@ -15,6 +16,13 @@ import 'drive_car.dart';
 const int _kTargetSide = 256;
 
 const Color _kClearColor = Color(0xFF1B2430);
+
+/// The render target's size, in target pixels: the canvas space the scene's
+/// projection maths (`objectAt`, `groundPointAt`, `projectPoint`) works in.
+final Size _kTargetSize = Size(
+  _kTargetSide.toDouble(),
+  _kTargetSide.toDouble(),
+);
 
 /// The three stacks the demo packs into one atlas, with the number of
 /// cross-sections each strip holds.
@@ -63,7 +71,31 @@ const double _kStressSpacing = 12;
 /// hundreds of them at once.
 const double _kStressScale = 0.25;
 
-enum _DemoMode { sprites, scene, stress, drive }
+enum _DemoMode { sprites, scene, stress, drive, place }
+
+// The Place mode: a 5 x 3 snap grid of 40-unit cells, centred so its cell
+// boundaries fall on the ground checker (`cellSize` below), plus the camera
+// it starts with.
+const double _kPlacePitch = 40;
+const int _kPlaceColumns = 5;
+const int _kPlaceRows = 3;
+const SpriteStackPoint _kPlaceCentre = SpriteStackPoint(20, 20, 0);
+const double _kPlaceYaw = 0.35;
+const double _kPlacePitchAngle = 0.88;
+const double _kPlaceZoom = 1.0;
+
+/// Props that start on the Place board: `(column, row, kind)`. The kind is the
+/// `userData` name of the object, and only props carrying one can be dragged.
+const List<(int, int, String)> _kPlaceLayout = <(int, int, String)>[
+  (0, 0, 'tree'),
+  (4, 0, 'tree'),
+  (0, 2, 'tree'),
+  (4, 2, 'tree'),
+  (1, 1, 'robot'),
+  (3, 1, 'robot'),
+  (2, 0, 'house'),
+  (2, 2, 'house'),
+];
 
 // The residential block the Drive mode drives around: streets on a grid, one
 // house per block and trees in the corners.
@@ -128,6 +160,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStackScene? _stress;
   SpriteStackScene? _world;
   SpriteStackSceneObject? _worldCar;
+  SpriteStackScene? _place;
+  PlaceBoard? _placeBoard;
   Ticker? _ticker;
 
   /// The last frame rendered on the GPU, painted by [_FramePainter].
@@ -187,6 +221,21 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   bool _driveDown = false;
   bool _driveLeft = false;
   bool _driveRight = false;
+
+  // Place mode: the orbit camera, what the last tap selected, the prop being
+  // dragged and the cell it would drop on.
+  double _placeYaw = _kPlaceYaw;
+  double _placePitch = _kPlacePitchAngle;
+  double _placeZoom = _kPlaceZoom;
+  SpriteStackSceneObject? _placeSelected;
+  SpriteStackSceneObject? _placeDragging;
+  SpriteStackPoint? _placeTarget;
+  bool _placeTargetFree = true;
+
+  /// World offset between the grabbed ground point and the prop's position,
+  /// so a drag keeps the prop under the same spot of the art instead of
+  /// snapping its centre to the finger.
+  Offset _placeGrab = Offset.zero;
 
   /// Front of the `SliceCut` applied to the houses, in slices.
   double _roof = _kHouseSlices.toDouble();
@@ -355,6 +404,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _diorama = _buildDiorama();
         _stress = _buildStressScene(_stressCount);
         _world = _buildWorld();
+        _place = _buildPlaceScene();
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
@@ -588,6 +638,87 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     );
   }
 
+  /// The Place board: a warm checker floor cut into a 5 x 3 snap grid (one
+  /// ground tile per cell), a row of houses behind it as fixed scenery, and
+  /// eight props to move around.
+  ///
+  /// Every draggable prop carries its kind in `userData`; the fixed houses on
+  /// the back have `userData == null`, which is how the gesture layer tells
+  /// "pick this up" from "drag the camera". The grid and the rules live in
+  /// [PlaceBoard] so they can be tested without a device.
+  SpriteStackScene _buildPlaceScene() {
+    final board = PlaceBoard(
+      pitch: _kPlacePitch,
+      columns: _kPlaceColumns,
+      rows: _kPlaceRows,
+      center: _kPlaceCentre,
+    );
+    _placeBoard = board;
+    final objects = <SpriteStackSceneObject>[];
+    for (var i = 0; i < 4; i++) {
+      objects.add(
+        SpriteStackSceneObject(
+          stack: _house!,
+          position: SpriteStackPoint(-115.0 + i * 75.0, 150, 0),
+          scale: 0.8,
+          yaw: i * 0.1,
+        ),
+      );
+    }
+    for (final (col, row, kind) in _kPlaceLayout) {
+      final stack = switch (kind) {
+        'tree' => _tree!,
+        'robot' => _robot!,
+        _ => _house!,
+      };
+      objects.add(
+        SpriteStackSceneObject(
+          stack: stack,
+          position: board.cellCentre(col, row),
+          scale: kind == 'house' ? 0.75 : 0.9,
+          userData: kind,
+          motion: kind == 'tree'
+              ? StackMotion(
+                  sway: 1.2,
+                  speed: 1.5,
+                  wave: 0.6,
+                  phase: col * 0.6 + row * 0.9,
+                )
+              : null,
+        ),
+      );
+    }
+    _placeSelected = null;
+    _placeDragging = null;
+    _placeTarget = null;
+    _placeTargetFree = true;
+    return SpriteStackScene(
+      camera: SpriteStackCamera.orbit(
+        yaw: _placeYaw,
+        pitch: _placePitch,
+        distance: 900,
+        target: _kPlaceCentre,
+      ),
+      zoom: _placeZoom,
+      sky: const SpriteStackSky(
+        top: Color(0xFF241711),
+        horizon: Color(0xFF4B3222),
+        bottom: Color(0xFF1B1310),
+      ),
+      ground: const SpriteStackGround(
+        extent: 440,
+        step: _kPlacePitch,
+        cellSize: _kPlacePitch,
+        checker: <Color>[Color(0xFF4C3626), Color(0xFF573D2B)],
+        color: Color(0x14000000),
+        axisColor: Color(0x33FFFFFF),
+        fadeColor: Color(0xFF1B1310),
+        fadeDistance: 440,
+      ),
+      objects: objects,
+    );
+  }
+
   /// The neighbourhood floor as world rectangles, in paint order: grass under
   /// everything, then the block lawns (alternating two tones), then the
   /// concrete sidewalks, then the asphalt streets on top.
@@ -778,6 +909,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             steer: (_driveRight ? 1 : 0) - (_driveLeft ? 1 : 0),
           );
           _syncCar(dt);
+        case _DemoMode.place:
+          // No auto-orbit here: a slow spin would fight the finger that is
+          // placing a prop. The trees keep swaying through `update`.
+          _place?.update(dt);
       }
     }
     _renderOnce();
@@ -864,6 +999,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
               )
             : null;
         image = _renderScene(renderer, world, ground: _worldPatches);
+      case _DemoMode.place:
+        final scene = _place!;
+        scene.camera
+          ..yaw = _placeYaw
+          ..pitch = _placePitch;
+        scene.zoom = _placeZoom;
+        scene.drawOutlines = _outlines;
+        scene.drawShadows = _shadows;
+        image = _renderScene(renderer, scene);
     }
     setState(() => _frame = image);
   }
@@ -907,13 +1051,34 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     );
   }
 
-  void _onScaleStart(ScaleStartDetails details) {
+  void _onScaleStart(ScaleStartDetails details, Size box) {
     _pinchScale = _scale;
-    _pinchZoom = _mode == _DemoMode.stress ? _stressZoom : _sceneZoom;
+    _pinchZoom = switch (_mode) {
+      _DemoMode.stress => _stressZoom,
+      _DemoMode.place => _placeZoom,
+      _ => _sceneZoom,
+    };
     if (_spinning) setState(() => _spinning = false);
+    if (_mode == _DemoMode.place) {
+      // A second finger turns the gesture into orbit / zoom: never pick a prop
+      // with it, or a pinch starting on a table would drag the table along.
+      if (details.pointerCount > 1) {
+        _endPlaceDrag();
+      } else {
+        _beginPlaceDrag(details.localFocalPoint, box);
+      }
+    }
   }
 
-  void _onScaleUpdate(ScaleUpdateDetails details) {
+  void _onScaleUpdate(ScaleUpdateDetails details, Size box) {
+    if (_mode == _DemoMode.place) {
+      if (_placeDragging != null) {
+        _dragPlaceObject(details.localFocalPoint, box);
+      } else {
+        _orbitPlace(details.focalPointDelta, details.scale);
+      }
+      return;
+    }
     final dx = details.focalPointDelta.dx;
     final dy = details.focalPointDelta.dy;
     setState(() {
@@ -936,6 +1101,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
               .toDouble();
           _stressZoom =
               (_pinchZoom * details.scale).clamp(0.15, 2.0).toDouble();
+        case _DemoMode.place:
         case _DemoMode.drive:
           break;
       }
@@ -943,9 +1109,96 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _renderOnce();
   }
 
+  /// Maps a pointer position in the frame's box to the render target's pixels.
+  ///
+  /// The frame fills the box (`BoxFit.fill`), so it is a plain scale; the
+  /// scene's projection (`objectAt`, `groundPointAt`, `projectPoint`) works in
+  /// target pixels, never in the widget's.
+  Offset _toScenePixels(Offset local, Size box) =>
+      box.isEmpty ? local : local * (_kTargetSide / box.width);
+
+  /// Picks the prop under [local] and starts a drag when there is one.
+  ///
+  /// A miss clears the selection, so the next move orbits the camera; a hit on
+  /// the fixed houses (`userData == null`) does the same. The grab offset
+  /// keeps the prop under the point of the art that was touched.
+  void _beginPlaceDrag(Offset local, Size box) {
+    final scene = _place;
+    final board = _placeBoard;
+    if (scene == null || board == null) return;
+    final screen = _toScenePixels(local, box);
+    final hit = scene.objectAt(screen, _kTargetSize, padding: 2);
+    final selected = hit != null && hit.userData is String ? hit : null;
+    final ground =
+        selected == null ? null : scene.groundPointAt(screen, _kTargetSize);
+    setState(() {
+      _placeSelected = selected;
+      _placeDragging = null;
+      _placeTarget = null;
+      if (selected != null && ground != null) {
+        _placeDragging = selected;
+        _placeGrab = Offset(
+          selected.position.x - ground.x,
+          selected.position.y - ground.y,
+        );
+        _placeTarget = board.snap(selected.position);
+        _placeTargetFree = true;
+      }
+    });
+  }
+
+  /// Snaps the dragged prop to the cell under the finger and commits it when
+  /// that cell is free — the same query the drop overlay reads.
+  void _dragPlaceObject(Offset local, Size box) {
+    final scene = _place;
+    final board = _placeBoard;
+    final object = _placeDragging;
+    if (scene == null || board == null || object == null) return;
+    final ground =
+        scene.groundPointAt(_toScenePixels(local, box), _kTargetSize);
+    if (ground == null) return;
+    final target = board.snap(
+      SpriteStackPoint(ground.x + _placeGrab.dx, ground.y + _placeGrab.dy, 0),
+    );
+    final free = board.isFree(target, <SpriteStackPoint>[
+      for (final other in scene.objects)
+        if (!identical(other, object)) other.position,
+    ]);
+    setState(() {
+      _placeTarget = target;
+      _placeTargetFree = free;
+      // An occupied cell rejects the drop: the prop stays where it was, so
+      // the red cell reads as "not here" instead of the art jumping around.
+      if (free) object.position = target;
+    });
+    _renderOnce();
+  }
+
+  void _orbitPlace(Offset delta, double scale) {
+    setState(() {
+      _placeYaw += delta.dx * 0.01;
+      _placePitch = (_placePitch + delta.dy * 0.004)
+          .clamp(0.25, SpriteStackCamera.maxPitch)
+          .toDouble();
+      _placeZoom = (_pinchZoom * scale).clamp(0.5, 2.0).toDouble();
+    });
+    _renderOnce();
+  }
+
+  /// Ends a drag, keeping the selection: the prop stays picked so the ring
+  /// marks what a second drag would move.
+  void _endPlaceDrag() {
+    if (_placeDragging == null && _placeTarget == null) return;
+    setState(() {
+      _placeDragging = null;
+      _placeTarget = null;
+    });
+  }
+
   void _setMode(_DemoMode mode) {
     if (mode == _mode) return;
     _clearDriveInput();
+    if (_mode == _DemoMode.place) _endPlaceDrag();
     setState(() => _mode = mode);
     if (mode == _DemoMode.drive) {
       _syncCar(0);
@@ -982,6 +1235,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _clearDriveInput();
           _syncCar(0);
           _snapCamera();
+        case _DemoMode.place:
+          _placeYaw = _kPlaceYaw;
+          _placePitch = _kPlacePitchAngle;
+          _placeZoom = _kPlaceZoom;
+          _place = _buildPlaceScene();
       }
     });
   }
@@ -1041,21 +1299,53 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                         padding: const EdgeInsets.all(12),
                         child: AspectRatio(
                           aspectRatio: 1,
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.grab,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onScaleStart: _mode == _DemoMode.drive
-                                  ? null
-                                  : _onScaleStart,
-                              onScaleUpdate: _mode == _DemoMode.drive
-                                  ? null
-                                  : _onScaleUpdate,
-                              // The package paints the frame (nearest
-                              // filtering, no AA) and frees the image it
-                              // replaces once that frame is done.
-                              child: SpriteStackGpuFrame(image: _frame),
-                            ),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final box = constraints.biggest;
+                              return MouseRegion(
+                                cursor: _mode == _DemoMode.place
+                                    ? SystemMouseCursors.click
+                                    : SystemMouseCursors.grab,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onScaleStart: _mode == _DemoMode.drive
+                                      ? null
+                                      : (details) =>
+                                          _onScaleStart(details, box),
+                                  onScaleUpdate: _mode == _DemoMode.drive
+                                      ? null
+                                      : (details) =>
+                                          _onScaleUpdate(details, box),
+                                  onScaleEnd: _mode == _DemoMode.place
+                                      ? (_) => _endPlaceDrag()
+                                      : null,
+                                  // The package paints the frame (nearest
+                                  // filtering, no AA) and frees the image it
+                                  // replaces once that frame is done.
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: <Widget>[
+                                      SpriteStackGpuFrame(image: _frame),
+                                      if (_mode == _DemoMode.place &&
+                                          _place != null &&
+                                          _placeBoard != null)
+                                        IgnorePointer(
+                                          child: CustomPaint(
+                                            painter: _PlaceOverlayPainter(
+                                              scene: _place!,
+                                              board: _placeBoard!,
+                                              selected: _placeSelected,
+                                              dragging: _placeDragging,
+                                              target: _placeTarget,
+                                              targetFree: _placeTargetFree,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ),
@@ -1064,12 +1354,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Text(
-                _mode == _DemoMode.sprites
-                    ? 'drag: turn · pinch: scale'
-                    : _mode == _DemoMode.drive
-                        ? 'arrows / WASD, or hold the buttons'
-                        : 'drag: orbit · pinch: zoom',
+                switch (_mode) {
+                  _DemoMode.sprites => 'drag: turn · pinch: scale',
+                  _DemoMode.drive => 'arrows / WASD, or hold the buttons',
+                  _DemoMode.place =>
+                    'tap: select · drag: move · drag empty: orbit · pinch: zoom',
+                  _ => 'drag: orbit · pinch: zoom',
+                },
                 style: Theme.of(context).textTheme.labelSmall,
+                textAlign: TextAlign.center,
               ),
             ),
             Padding(
@@ -1092,6 +1385,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   ButtonSegment<_DemoMode>(
                     value: _DemoMode.drive,
                     label: Text('Drive'),
+                  ),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.place,
+                    label: Text('Place'),
                   ),
                 ],
                 style: const ButtonStyle(
@@ -1281,6 +1578,27 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             ),
           ),
         ];
+      case _DemoMode.place:
+        return <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('outline'),
+                  selected: _outlines,
+                  onSelected: (value) => _update(() => _outlines = value),
+                ),
+                FilterChip(
+                  label: const Text('shadow'),
+                  selected: _shadows,
+                  onSelected: (value) => _update(() => _shadows = value),
+                ),
+              ],
+            ),
+          ),
+        ];
       case _DemoMode.drive:
         return <Widget>[
           Padding(
@@ -1355,6 +1673,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             'cpu ${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
       case _DemoMode.drive:
         return '${(_driveCar.speed.abs() * 0.3).round()} km/h · '
+            '${_cpuMs.toStringAsFixed(1)} ms · $fps fps\n${stats ?? ''}';
+      case _DemoMode.place:
+        final kind = _placeSelected?.userData;
+        final name = kind is String ? kind : 'none';
+        final blocked = _placeDragging != null && !_placeTargetFree;
+        return 'selected: $name${blocked ? ' · blocked' : ''} · '
             '${_cpuMs.toStringAsFixed(1)} ms · $fps fps\n${stats ?? ''}';
     }
   }
@@ -1457,4 +1781,110 @@ class _HoldButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Draws the Place demo's selection ring and drop cell over the GPU frame.
+///
+/// Both shapes come from the scene's own projection (`projectObject` and
+/// `projectPoint`) in render-target pixels, then scaled to the widget's box —
+/// the same maths `scene.objectAt` and `scene.groundPointAt` use, so the
+/// highlight lands exactly where the picker says it will.
+class _PlaceOverlayPainter extends CustomPainter {
+  _PlaceOverlayPainter({
+    required this.scene,
+    required this.board,
+    required this.selected,
+    required this.dragging,
+    required this.target,
+    required this.targetFree,
+  });
+
+  final SpriteStackScene scene;
+  final PlaceBoard board;
+  final SpriteStackSceneObject? selected;
+  final SpriteStackSceneObject? dragging;
+  final SpriteStackPoint? target;
+  final bool targetFree;
+
+  static const Color _selectionFill = Color(0x224FC3F7);
+  static const Color _selectionStroke = Color(0xFF4FC3F7);
+  static const Color _freeFill = Color(0x407BE495);
+  static const Color _freeStroke = Color(0xFF7BE495);
+  static const Color _blockedFill = Color(0x40FF6B6B);
+  static const Color _blockedStroke = Color(0xFFFF6B6B);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // The box is square (AspectRatio(1)) and the frame fills it, so one scale
+    // maps render-target pixels to the widget.
+    final pixelsPerTarget = size.width / _kTargetSide;
+
+    final selection = selected;
+    if (selection != null) {
+      final projection = scene.projectObject(selection, _kTargetSize);
+      if (projection != null) {
+        final bounds = projection.bounds;
+        final rect = Rect.fromLTRB(
+          bounds.left * pixelsPerTarget,
+          bounds.top * pixelsPerTarget,
+          bounds.right * pixelsPerTarget,
+          bounds.bottom * pixelsPerTarget,
+        );
+        canvas.drawRect(rect, Paint()..color = _selectionFill);
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = _selectionStroke,
+        );
+      }
+    }
+
+    final drop = target;
+    if (dragging == null || drop == null) return;
+    final index = board.indexAt(drop);
+    if (index == null) return;
+    final (col, row) = board.cellOf(index);
+    final cell = board.cellRect(col, row, inset: 3);
+    final path = Path();
+    var started = false;
+    for (final corner in <Offset>[
+      Offset(cell.left, cell.top),
+      Offset(cell.right, cell.top),
+      Offset(cell.right, cell.bottom),
+      Offset(cell.left, cell.bottom),
+    ]) {
+      final projected = scene.projectPoint(
+        SpriteStackPoint(corner.dx, corner.dy, 0),
+        _kTargetSize,
+      );
+      if (projected == null) continue;
+      final point = projected * pixelsPerTarget;
+      if (started) {
+        path.lineTo(point.dx, point.dy);
+      } else {
+        path.moveTo(point.dx, point.dy);
+        started = true;
+      }
+    }
+    if (!started) return;
+    path.close();
+    canvas.drawPath(
+      path,
+      Paint()..color = targetFree ? _freeFill : _blockedFill,
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = targetFree ? _freeStroke : _blockedStroke,
+    );
+  }
+
+  // The scene moves under the painter every frame (trees sway, the camera
+  // orbits, a drag changes the target), so repainting is the common case.
+  @override
+  bool shouldRepaint(covariant _PlaceOverlayPainter oldDelegate) => true;
 }

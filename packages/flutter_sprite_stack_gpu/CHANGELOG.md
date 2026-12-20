@@ -1,3 +1,17 @@
+## 0.9.1
+
+- `example/`: new **Place** mode — tap to select, drag to move props on a 5×3
+  snap grid, with a projected drop cell that turns green (free) or red (taken,
+  the prop stays put) and orbit/zoom on the empty floor. The grid, clamp and
+  occupancy rules are `example/lib/place_board.dart`
+  (`PlaceBoard`), unit-tested headless by `example/test/place_board_test.dart`.
+- README + docs: a "Picking and dragging" section — `scene.objectAt`,
+  `groundPointAt`, `projectObject`, `projectPoint` and `scene.blocks` — and the
+  pointer-to-target-pixel mapping the example uses.
+- `flutter-sprite-stack-gpu-world` skill: the interaction pattern (picking,
+  drag-to-place, snap/occupancy rules kept testable) and an interactive check
+  in the done list.
+
 ## 0.9.0
 
 First public preview, published next to the core (`flutter_sprite_stack` 0.11.0).

@@ -4,7 +4,7 @@ description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRe
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.0"
+  version: "0.9.1"
 ---
 
 # Sprite-stack GPU runtime

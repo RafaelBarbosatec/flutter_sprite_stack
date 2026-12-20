@@ -155,6 +155,36 @@ renderer reads.
 stream with the core scene's own projection, so the geometry can be unit tested
 without a GPU.
 
+## Picking and dragging
+
+Touch handling is plain Flutter (`GestureDetector` around `SpriteStackGpuFrame`);
+what the package gives you is the picking maths, shared with the core scene
+because `renderScene` projects with the same camera:
+
+```dart
+// `pointer` is in render-target pixels: scale by targetSide / boxSide.
+final size = const Size(256, 256);
+
+// Tap: the prop under the finger (nearest wins), or null for empty floor.
+final hit = scene.objectAt(pointer, size, padding: 2);
+
+// Drag: the ground point under the finger, to place the prop there.
+final ground = scene.groundPointAt(pointer, size);
+if (hit != null && ground != null) {
+  hit.position = SpriteStackPoint(ground.x, ground.y, 0);
+}
+
+// Draw the drop target in the widget's overlay.
+final corner = scene.projectPoint(SpriteStackPoint(x, y, 0), size);
+```
+
+`objectAt` uses the projected bounds (transparent corners count) and returns the
+nearest prop when two overlap; keep a `pickPadding` on small props to widen the
+tap target. `scene.blocks(position, radius: ignore:)` checks a spot against
+collider bodies, or keep a grid — the example's **Place** mode does the latter:
+a 5×3 snap grid, drag-to-move, a projected cell ring that goes green/red for
+free/taken, and `example/test/place_board_test.dart` covering the rules headless.
+
 ## Groups
 
 `SpriteStackGroup` (a parent stack plus children on offsets, sockets, with their
@@ -205,9 +235,9 @@ See [Animation & Cutaways](/guide/animation) for the core API.
 
 ## Running the example
 
-The example is an interactive demo (Sprites, Scene, Stress and Drive modes) on a
-256×256 target. Platform runners are not checked in; generate them once and run
-on a device:
+The example is an interactive demo (Sprites, Scene, Stress, Drive and Place
+modes) on a 256×256 target. Platform runners are not checked in; generate them
+once and run on a device:
 
 ```bash
 cd example
