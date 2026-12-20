@@ -338,7 +338,11 @@ modes:
   sheet (`assets/helicopter_stack.png`, eight frames of one rotor quarter-turn)
   is played through two clips on the same strip, `idle` and `full`, and the
   `rotor` chip switches between them — `scene.update(dt)` steps the clip and
-  the GPU draws `object.frame`.
+  the GPU draws `object.frame`. A hero from the core example's frame atlas
+  (`assets/hero_frames.png`) runs along the front of the diorama with the two
+  clips taken as frame ranges of one stack — `idle` on frames 0–3 and `run` on
+  frames 4–11 — and a `hero: idle/run` chip switches it; it turns at the ends
+  of its line and faces the camera when stopped.
   The masks come from a `SpriteStackFootprintAtlas` built next to the slice
   atlas, so the shadows are the core's footprint (union of every slice).
 - **Drive** — a residential block you drive around: streets, sidewalks and

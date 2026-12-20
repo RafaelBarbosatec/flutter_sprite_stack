@@ -12,6 +12,7 @@ import 'cutout_screen.dart';
 import 'flight_screen.dart';
 import 'group_screen.dart';
 import 'helicopter_screen.dart';
+import 'hero_screen.dart';
 import 'orbit_scene_screen.dart';
 import 'palette_screen.dart';
 import 'stack_metrics.dart';
@@ -39,6 +40,7 @@ const _demos = <_Demo>[
   _Demo(Icons.flight, 'Banked flight (roll)', FlightScreen()),
   _Demo(Icons.airplanemode_active, 'Helicopter demo (animated)',
       HelicopterScreen()),
+  _Demo(Icons.directions_run, 'Hero (idle / run)', HeroScreen()),
   _Demo(Icons.roofing, 'Roof cutaway (SliceCut)', CutawayScreen()),
   _Demo(Icons.palette, 'Palette swap (withPalette)', PaletteScreen()),
   _Demo(Icons.widgets, 'Stack group (children / wheels)', GroupScreen()),

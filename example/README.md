@@ -8,6 +8,7 @@ Demo app for the `flutter_sprite_stack` package.
 | --- | --- |
 | Turntable (`lib/main.dart`) | One prop at a time, drag to rotate, sliders for yaw / pitch / scale / spacing, mobile layout with a scrollable control panel. |
 | Helicopter (`lib/helicopter_screen.dart`) | Animated military helicopter: rotor frame atlas, RPM slider, hover, phone-first layout that auto-fits the prop. |
+| Hero (`lib/hero_screen.dart`) | Animated character on one sheet, two clips: idle (frames 0–3) and run (frames 4–11) played by a `SpriteStackAnimator` with `SpriteStackClip` frame ranges. Runs back and forth along the plate, faces the camera when stopped; drag to orbit. |
 | F1 game (`lib/f1_game/`) | Bonfire-based race using stacked props. |
 | Group screen (`lib/group_screen.dart`) | `SpriteStackGroup`: the F1 chassis with two steerable front-wheel children merged into one strip. |
 
@@ -31,6 +32,7 @@ its yellow band on the outer edge.
 | `spaceship/` | Star-Wars-style starfighter (X-Wing) | 21 | 45×65 |
 | `palmeira/` | Imperial palm (trunk, arching fronds, coconuts) | 26 | 25×25 |
 | `helicopter/` | Animated attack helicopter (main + tail rotors, ordnance) | 24 | 68×76 |
+| `hero/` | Animated hero: 12-frame atlas (4 idle + 8 run frames of one strip) | 30 | 24×24 |
 
 Regenerate a model with:
 
@@ -40,7 +42,15 @@ python3 make_volume.py
 
 cd sprites/helicopter # animated: main + tail rotors, 8-frame atlas
 python3 make_frames.py
+
+cd sprites/hero       # animated: 4 idle + 8 run frames of one strip
+python3 make_frames.py
 ```
+
+`hero/make_frames.py` is self-contained (only Pillow and NumPy): it rigs the
+character from boxes and an ellipsoid, poses the limbs per frame and slices the
+voxels from the ground up, writing `frames.png`, `slices.png` and a
+`preview.png` contact sheet.
 
 Requires Python 3 with Pillow and NumPy. The palm script reads its export
 helpers from `sprites/_stack_export.py`, which in turn uses the slicer helpers
