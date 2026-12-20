@@ -20,12 +20,31 @@ const double kGpuGroundLineDepth = 0.006;
 /// backdrop.
 const double kGpuPropDepthLow = 0.02;
 
+/// Depth the backdrop clips ground geometry at: a hair in front of the camera's
+/// near plane.
+///
+/// Clipping a world polygon exactly at `near` puts a vertex at depth `near`
+/// up to float rounding, and the re-projected depth can land a hair *below* it —
+/// [SpriteStackScene.projectPoint] returns null for that vertex and the whole
+/// polygon is dropped, so the patch blinked out for a frame and the sky showed
+/// through. Measured with the Drive camera on the ±2000 grass patch: one
+/// clipped vertex at depth `0.9999999999996589`.
+double _clipNear(double near) => near + 1e-3;
+
 /// Counters from one [GpuBackdropBatch.addBackdrop] call.
 class GpuBackdropStats {
-  const GpuBackdropStats({this.cells = 0, this.lines = 0, this.sky = false});
+  const GpuBackdropStats({
+    this.cells = 0,
+    this.patches = 0,
+    this.lines = 0,
+    this.sky = false,
+  });
 
   /// Ground cells written.
   final int cells;
+
+  /// Ground patches written (see [GpuGroundPatch]).
+  final int patches;
 
   /// Ground grid-line segments written.
   final int lines;
@@ -34,7 +53,31 @@ class GpuBackdropStats {
   final bool sky;
 
   @override
-  String toString() => 'sky $sky, ground $cells cells, $lines lines';
+  String toString() =>
+      'sky $sky, ground $cells cells, $patches patches, $lines lines';
+}
+
+/// A filled, axis-aligned rectangle on the ground plane (`z = 0`), in world
+/// units: a street, a sidewalk, a lawn.
+///
+/// Painting the floor with a handful of patches is far cheaper than a cell grid
+/// once the camera looks at a large area — a neighbourhood of streets is a few
+/// dozen quads at any distance, while cells would have to be tiny and there
+/// would be tens of thousands of them.
+///
+/// Patches are painted after the ground cells and before the grid lines, in
+/// list order, so a later patch covers an earlier one (base grass, then
+/// sidewalks, then the streets). Like a cell, a patch is faded towards
+/// `ground.fadeColor` by the camera depth of its centre — a big patch fades as
+/// a whole.
+class GpuGroundPatch {
+  const GpuGroundPatch({required this.rect, required this.color});
+
+  /// World rectangle on `z = 0`: `left..right` on x, `top..bottom` on y.
+  final Rect rect;
+
+  /// Flat colour of the patch.
+  final Color color;
 }
 
 /// Emits the backdrop of a core [SpriteStackScene] — the sky gradient (or the
@@ -65,16 +108,18 @@ class GpuBackdropBatch {
   GpuBackdropStats addBackdrop(
     SpriteStackScene scene,
     Size size,
-    SolidQuadBatch batch,
-  ) {
+    SolidQuadBatch batch, {
+    List<GpuGroundPatch>? patches,
+  }) {
     if (size.width <= 0 || size.height <= 0) {
       return const GpuBackdropStats();
     }
     final sky = _addSky(scene, size, batch);
-    final ground = _addGround(scene, size, batch);
+    final ground = _addGround(scene, size, batch, patches: patches);
     return GpuBackdropStats(
       cells: ground.$1,
-      lines: ground.$2,
+      patches: ground.$2,
+      lines: ground.$3,
       sky: sky,
     );
   }
@@ -131,14 +176,16 @@ class GpuBackdropBatch {
     return false;
   }
 
-  /// Paints the ground cells and grid lines. Returns `(cells, lines)`.
-  (int, int) _addGround(
+  /// Paints the ground cells, the explicit [patches] and the grid lines.
+  /// Returns `(cells, patches, lines)`.
+  (int, int, int) _addGround(
     SpriteStackScene scene,
     Size size,
-    SolidQuadBatch batch,
-  ) {
+    SolidQuadBatch batch, {
+    List<GpuGroundPatch>? patches,
+  }) {
     final ground = scene.ground;
-    if (ground == null || ground.extent <= 0) return (0, 0);
+    if (ground == null || ground.extent <= 0) return (0, 0, 0);
 
     final basis = scene.camera.basis;
     final eye = basis.eye;
@@ -217,6 +264,39 @@ class GpuBackdropBatch {
       }
     }
 
+    // Explicit patches (streets, sidewalks, lawns): world rectangles emitted
+    // as projected polygons, after the cells they cover and before the grid
+    // lines. Reuses the cell clipping, so a patch that crosses the near plane
+    // or the viewport is cut the same way.
+    var patchCount = 0;
+    if (patches != null && patches.isNotEmpty) {
+      final clipRect = Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1);
+      final fadeColor = ground.fadeColor;
+      final fadeDistance = ground.fadeDistance;
+      for (final patch in patches) {
+        final rect = patch.rect;
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        var color = patch.color;
+        if (fadeColor != null && fadeDistance > 0) {
+          final depth = basis.depthOf(
+            SpriteStackPoint(rect.center.dx, rect.center.dy, 0),
+          );
+          final t = (depth / fadeDistance).clamp(0.0, 1.0).toDouble();
+          if (t > 0) color = Color.lerp(color, fadeColor, t)!;
+        }
+        final corners = <SpriteStackPoint>[
+          SpriteStackPoint(rect.left, rect.top, 0),
+          SpriteStackPoint(rect.right, rect.top, 0),
+          SpriteStackPoint(rect.right, rect.bottom, 0),
+          SpriteStackPoint(rect.left, rect.bottom, 0),
+        ];
+        final polygon = _projectGroundPolygon(scene, corners, size, clipRect);
+        if (polygon.length < 3) continue;
+        batch.addPolygon(polygon, color, depth: kGpuGroundDepth);
+        patchCount++;
+      }
+    }
+
     var lines = 0;
     final step = ground.step;
     final strokeWidth = ground.strokeWidth;
@@ -262,7 +342,7 @@ class GpuBackdropBatch {
       }
     }
 
-    return (cells, lines);
+    return (cells, patchCount, lines);
   }
 
   /// Clips a ground polygon to the near plane, projects it and clips it to the
@@ -277,7 +357,7 @@ class GpuBackdropBatch {
     Rect clipRect,
   ) {
     final basis = scene.camera.basis;
-    final near = scene.camera.near;
+    final near = _clipNear(scene.camera.near);
     final clipped = <SpriteStackPoint>[];
     for (var i = 0; i < corners.length; i++) {
       final current = corners[i];
@@ -315,7 +395,7 @@ class GpuBackdropBatch {
     double strokeWidth,
   ) {
     final basis = scene.camera.basis;
-    final near = scene.camera.near;
+    final near = _clipNear(scene.camera.near);
     var start = from;
     var end = to;
     final startDepth = basis.depthOf(start);

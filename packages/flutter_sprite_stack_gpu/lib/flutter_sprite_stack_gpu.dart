@@ -10,6 +10,7 @@ library;
 
 export 'src/footprint_atlas.dart';
 export 'src/gpu_backdrop_batch.dart';
+export 'src/gpu_frame.dart';
 export 'src/gpu_scene_batch.dart';
 export 'src/slice_quad_builder.dart';
 export 'src/solid_quad_batch.dart';

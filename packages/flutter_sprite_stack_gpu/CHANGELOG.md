@@ -1,3 +1,58 @@
+## 0.7.0
+
+- **Cutout window**: `renderScene` honours `scene.cutout`
+  (`SpriteStackSceneCutout`). The window is resolved once per frame and a prop
+  nearer than the subject whose projected bounds touch it — never the subject
+  itself — is flagged in its vertices (a tenth vertex float, `cut`), so the
+  slice and ink shaders punch the feathered disc out of it (mode `hole`) or
+  fade it (mode `fade`). The body, the outline and the ground shadow are all
+  cut, as in the CPU's `saveLayer` + `dstOut`; the pixels dropped by the punch
+  show what was already painted behind the prop.
+- `SliceQuadBatch.addStack` / `addInk` / `addFootprint` take `cutout:`;
+  `GpuSceneStats` gained `cutouts`.
+- Vertex layout is `r, g, b, a, x, y, u, v, depth, cut` (ten floats, 40 bytes).
+  `slice.vert` passes `v_cut` to `slice.frag` and `ink.frag`, which share a
+  `Cutout` uniform block (centre, radius, inner edge, fade opacity, mode).
+- `example/`: a `cutout` switch in Scene mode follows the middle robot, and a
+  new **Drive** mode — a car you steer (arrows / WASD or hold buttons) around a
+  residential block: streets painted into the ground cells, a house per block,
+  trees in the corners, a chase camera (`SpriteStackFollowCamera`), a cutout
+  that follows the car and a bump against the houses and trees.
+- **Fixed in the Drive example**: the throttle no longer sticks. The keys were
+  read through a focused `KeyboardListener`, and Flutter's default arrow-key
+  shortcut (`DirectionalFocusIntent`) moved focus to the nearest control on the
+  first key-down, so the key-up was delivered elsewhere — the car would not
+  stop and pressing down cancelled out against the stuck up (no reverse). The
+  example now reads `HardwareKeyboard` globally (consuming the arrows only
+  while driving), drops held inputs on a mode switch, on pause and when the app
+  leaves the foreground, and the hold buttons use a raw `Listener` instead of a
+  tap gesture. Coasting is stronger (`DriveCar.coast`, 300 u/s²: 0.8 s from top
+  speed instead of 1.7 s), the handling moved to `example/lib/drive_car.dart`
+  and `example/test/drive_car_test.dart` pins stop / brake / reverse /
+  steering / collision in CI (`gpu` job).
+- **`SpriteStackGpuFrame`**: a widget that paints a rendered frame with nearest
+  filtering and owns the `ui.Image` — the frame it replaces is disposed after
+  the frame that painted it, the last one on unmount. The example uses it
+  instead of its own painter and its swap/dispose block.
+- **Ground patches**: `renderScene(ground: [...])` takes `GpuGroundPatch`
+  rectangles (world `Rect` + flat colour) painted after the ground cells and
+  under the grid lines, in list order, faded by the depth of their centre;
+  `GpuBackdropStats.patches` / `GpuSceneStats.groundPatches` count them. Needed
+  by the Drive neighbourhood: a cell grid fine enough for a 64-wide street is
+  ~200k quads over this view, the street grid is 63 patches. (The old cells were
+  also clipped away: `extent: 160` around the eye never reached the car at 800.)
+  `example/`: the Drive world paints base grass, block lawns, sidewalks and
+  streets as patches.
+- Still not drawn: the perspective ground texture.
+- **Fixed on GLES devices**: `slice.frag` kept the 4x4 Bayer dither table as a
+  `const int[16]`, which GLSL ES 1.00 — the dialect Impeller's GLES backend
+  recompiles the bundle to at runtime — rejects ("array constructors
+  forbidden"), so the fragment shader failed to compile, the pipeline never
+  linked and the first draw threw `Failed to append draw`. The matrix is now
+  computed with float arithmetic (`bayer2` / `bayerThreshold`), the same 16
+  values. `test/shader_source_test.dart` fails if an array constructor or a
+  bitwise operator creeps back into `shaders/`.
+
 ## 0.6.0
 
 - **`StackMotion` on the GPU**: `SliceQuadBatch.addStack` / `addInk` and

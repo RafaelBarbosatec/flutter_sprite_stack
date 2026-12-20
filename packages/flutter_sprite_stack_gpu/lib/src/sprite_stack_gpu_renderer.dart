@@ -21,6 +21,7 @@ const String _kSolidVertexShaderName = 'SolidVertex';
 const String _kSolidFragmentShaderName = 'SolidFragment';
 const String _kFrameInfoUniform = 'FrameInfo';
 const String _kTextureUniform = 'tex';
+const String _kCutoutUniform = 'Cutout';
 
 /// One stack to draw in a [SpriteStackGpuRenderer.render] call.
 ///
@@ -300,15 +301,27 @@ class SpriteStackGpuRenderer {
   /// when [footprints] holds its stack and the scene / prop flags ask for it)
   /// and its outline (ink quads), before the bodies — so a shadow lies on the
   /// floor, the ring sits under the art it belongs to and over the props
-  /// behind it. Cutout, roll, cut and motion passes are not drawn yet.
+  /// behind it.
+  ///
+  /// `scene.cutout` works too: the window is resolved from the scene, a prop
+  /// nearer than the subject whose bounds touch it is flagged in its vertices,
+  /// and the shaders punch the disc (or fade the prop) for that prop only —
+  /// revealing what the painter already drew behind it, like the CPU's
+  /// `saveLayer` + `dstOut`.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
   /// owned by the caller, dispose it when done.
+  ///
+  /// [ground] paints extra floor rectangles on top of the scene's own ground
+  /// cells (streets, sidewalks, lawns — see [GpuGroundPatch]). They need a
+  /// `scene.ground` with a positive `extent` to be emitted; the scene's grid
+  /// lines stay above them.
   ui.Image renderScene({
     required SpriteStackScene scene,
     required int width,
     required int height,
     ui.Color clearColor = const ui.Color(0x00000000),
+    List<GpuGroundPatch>? ground,
   }) {
     _requireInitialized();
     final batch = SliceQuadBatch(atlas);
@@ -323,7 +336,12 @@ class SpriteStackGpuRenderer {
       shadows: shadows,
     );
     final backdrop = SolidQuadBatch();
-    final backdropStats = backdropBatch.addBackdrop(scene, size, backdrop);
+    final backdropStats = backdropBatch.addBackdrop(
+      scene,
+      size,
+      backdrop,
+      patches: ground,
+    );
     lastSceneStats = stats.withBackdrop(backdropStats);
     return _submit(
       batch: batch,
@@ -333,6 +351,8 @@ class SpriteStackGpuRenderer {
       width: width,
       height: height,
       clearColor: clearColor,
+      cutoutWindow: scene.cutout?.resolve(scene, size),
+      cutout: scene.cutout,
     );
   }
 
@@ -352,8 +372,11 @@ class SpriteStackGpuRenderer {
     required int width,
     required int height,
     required ui.Color clearColor,
+    SpriteStackCutoutWindow? cutoutWindow,
+    SpriteStackSceneCutout? cutout,
   }) {
     final context = gpu.gpuContext;
+    final cutoutBytes = _cutoutBytes(cutoutWindow, cutout);
     final hasBackdrop = backdrop != null && !backdrop.isEmpty;
     final hasInk = ink != null && !ink.isEmpty;
     final hasShadows =
@@ -451,11 +474,16 @@ class SpriteStackGpuRenderer {
           ),
         );
         final frameInfo = host.emplace(viewportBytes);
+        final cutoutView = host.emplace(cutoutBytes);
         pass.bindPipeline(_inkPipeline!);
         pass.bindVertexBuffer(shadowView);
         pass.bindUniform(
           _vertexShader!.getUniformSlot(_kFrameInfoUniform),
           frameInfo,
+        );
+        pass.bindUniform(
+          _inkFragmentShader!.getUniformSlot(_kCutoutUniform),
+          cutoutView,
         );
         pass.bindTexture(
           _inkFragmentShader!.getUniformSlot(_kTextureUniform),
@@ -475,11 +503,16 @@ class SpriteStackGpuRenderer {
               .asByteData(inkStream.offsetInBytes, inkStream.lengthInBytes),
         );
         final frameInfo = host.emplace(viewportBytes);
+        final cutoutView = host.emplace(cutoutBytes);
         pass.bindPipeline(_inkPipeline!);
         pass.bindVertexBuffer(inkView);
         pass.bindUniform(
           _vertexShader!.getUniformSlot(_kFrameInfoUniform),
           frameInfo,
+        );
+        pass.bindUniform(
+          _inkFragmentShader!.getUniformSlot(_kCutoutUniform),
+          cutoutView,
         );
         pass.bindTexture(
           _inkFragmentShader!.getUniformSlot(_kTextureUniform),
@@ -494,11 +527,16 @@ class SpriteStackGpuRenderer {
           stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
         );
         final frameInfo = host.emplace(viewportBytes);
+        final cutoutView = host.emplace(cutoutBytes);
         pass.bindPipeline(_pipeline!);
         pass.bindVertexBuffer(vertexView);
         pass.bindUniform(
           _vertexShader!.getUniformSlot(_kFrameInfoUniform),
           frameInfo,
+        );
+        pass.bindUniform(
+          _fragmentShader!.getUniformSlot(_kCutoutUniform),
+          cutoutView,
         );
         pass.bindTexture(
           _fragmentShader!.getUniformSlot(_kTextureUniform),
@@ -510,6 +548,29 @@ class SpriteStackGpuRenderer {
 
     commands.submit();
     return target.asImage();
+  }
+
+  /// The `Cutout` uniform block of a pass: centre, radius, the inner edge of
+  /// the feather (1 - `feather`), the fade opacity and the mode (0 hole, 1
+  /// fade). Neutral when the pass has no cutout, although no vertex carries
+  /// the flag then anyway.
+  ByteData _cutoutBytes(
+    SpriteStackCutoutWindow? window,
+    SpriteStackSceneCutout? cutout,
+  ) {
+    final center = window?.center ?? ui.Offset.zero;
+    final radius = window?.radius ?? 1.0;
+    final inner = cutout == null ? 1.0 : 1.0 - cutout.feather;
+    final fade = cutout?.fadeOpacity ?? 1.0;
+    final mode = cutout?.mode == SpriteStackCutoutMode.fade ? 1.0 : 0.0;
+    return Float32List.fromList(<double>[
+      center.dx,
+      center.dy,
+      radius,
+      inner,
+      fade,
+      mode,
+    ]).buffer.asByteData();
   }
 
   /// Sorts the draws back to front and gives each one a depth band: band `i`

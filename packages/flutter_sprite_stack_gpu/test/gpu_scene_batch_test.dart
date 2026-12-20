@@ -618,6 +618,115 @@ void main() {
           0);
     });
 
+    test('the cutout flags the prop in front of the subject', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      const size = ui.Size(200, 200);
+      final subject =
+          SpriteStackSceneObject(stack: stack, position: SpriteStackPoint.zero);
+
+      int flagged(SliceQuadBatch batch) {
+        var count = 0;
+        for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
+          if (batch.vertices[vertex * kSpriteStackVertexFloats + 9] != 0) {
+            count++;
+          }
+        }
+        return count;
+      }
+
+      // The eye sits 100 units behind the target, so -forward * 40 is 60 units
+      // from the eye: nearer than the subject and on the view ray, which puts
+      // its ground point in the middle of the window.
+      final blocker = SpriteStackSceneObject(
+        stack: stack,
+        position: _camera.basis.forward * -40,
+      );
+      final scene = SpriteStackScene(
+        camera: _camera,
+        objects: [blocker],
+        cutout: SpriteStackSceneCutout(subject: subject, radius: 84),
+      );
+
+      final batch = SliceQuadBatch(atlas);
+      final ink = SliceQuadBatch(atlas);
+      final shadows = SliceQuadBatch(atlas);
+      final stats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+        scene,
+        size,
+        batch,
+        ink: ink,
+        shadows: shadows,
+      );
+      expect(stats.cutouts, 1);
+      // The whole prop is flagged: body, outline and shadow.
+      expect(batch.vertexCount, greaterThan(0));
+      expect(flagged(batch), batch.vertexCount);
+      expect(flagged(ink), ink.vertexCount);
+      expect(flagged(shadows), shadows.vertexCount);
+
+      // A prop behind the subject is never cut.
+      final behind = SpriteStackSceneObject(
+        stack: stack,
+        position: _camera.basis.forward * 40,
+      );
+      final behindScene = SpriteStackScene(
+        camera: _camera,
+        objects: [behind],
+        cutout: SpriteStackSceneCutout(subject: subject, radius: 84),
+      );
+      final behindBatch = SliceQuadBatch(atlas);
+      expect(
+        GpuSceneBatch(atlas).addScene(behindScene, size, behindBatch).cutouts,
+        0,
+      );
+      expect(flagged(behindBatch), 0);
+
+      // The subject itself is never cut, even when it sits in its own window.
+      final subjectScene = SpriteStackScene(
+        camera: _camera,
+        objects: [subject],
+        cutout: SpriteStackSceneCutout(subject: subject, radius: 84),
+      );
+      final subjectBatch = SliceQuadBatch(atlas);
+      expect(
+        GpuSceneBatch(atlas).addScene(subjectScene, size, subjectBatch).cutouts,
+        0,
+      );
+      expect(flagged(subjectBatch), 0);
+
+      // Disabled, the cutout resolves to nothing and flags nothing.
+      scene.cutout!.enabled = false;
+      final offBatch = SliceQuadBatch(atlas);
+      expect(
+        GpuSceneBatch(atlas).addScene(scene, size, offBatch).cutouts,
+        0,
+      );
+      expect(flagged(offBatch), 0);
+
+      // A window that does not reach the prop flags nothing.
+      final farSubject = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(4000, 0, 0),
+      );
+      final missScene = SpriteStackScene(
+        camera: _camera,
+        objects: [blocker],
+        cutout: SpriteStackSceneCutout(subject: farSubject, radius: 4),
+      );
+      final missBatch = SliceQuadBatch(atlas);
+      expect(
+        GpuSceneBatch(atlas).addScene(missScene, size, missBatch).cutouts,
+        0,
+      );
+      expect(flagged(missBatch), 0);
+    });
+
     test('motion, cut and roll reach the quads and the counters', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);

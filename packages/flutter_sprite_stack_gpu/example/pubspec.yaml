@@ -16,6 +16,8 @@ dependencies:
     path: ../
 
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   flutter_lints: '>=4.0.0 <7.0.0'
 
 flutter:
@@ -24,3 +26,4 @@ flutter:
     - assets/robot_stack.png
     - assets/house_stack.png
     - assets/tree_stack.png
+    - assets/car_stack.png

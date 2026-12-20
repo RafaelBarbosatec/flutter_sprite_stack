@@ -381,11 +381,152 @@ void main() {
       expect(batch.isEmpty, isTrue);
     });
 
-    test('the backdrop depths stay under the prop bands', () {
-      expect(kGpuSkyDepth, lessThan(kGpuGroundDepth));
-      expect(kGpuGroundDepth, lessThan(kGpuGroundLineDepth));
-      expect(kGpuGroundLineDepth, lessThan(kGpuPropDepthLow));
+    test('patches need a ground to land on', () {
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-40, -40, 40, 40),
+            color: Color(0xFF33512F),
+          ),
+        ],
+      );
+      expect(stats.patches, 0);
+      expect(batch.isEmpty, isTrue);
     });
+  });
+
+  group('GpuBackdropBatch ground patches', () {
+    const ground = SpriteStackGround(extent: 100, step: 0, cellSize: 0);
+
+    test('a patch becomes a screen quad at the ground depth, in list order',
+        () {
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(ground: ground),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-40, -40, 40, 40),
+            color: Color(0xFF33512F),
+          ),
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-10, -10, 10, 10),
+            color: Color(0xFF34383D),
+          ),
+        ],
+      );
+
+      expect(stats.patches, 2);
+      // Two quads, a fan of two triangles each.
+      expect(stats.cells, 0);
+      expect(batch.vertexCount, 12);
+
+      // Top down and 1:1: world (x, y) → (100 + x, 100 - y). The first patch
+      // is the big grass quad, the street lands after it.
+      _expectPoint(batch, 0, 60, 140);
+      _expectPoint(batch, 1, 140, 140);
+      _expectPoint(batch, 2, 140, 60);
+      _expectPoint(batch, 5, 60, 60);
+      for (var i = 0; i < 6; i++) {
+        _expectColor(batch, i, const Color(0xFF33512F));
+        expect(_depth(batch, i), closeTo(kGpuGroundDepth, 1e-6));
+      }
+      _expectPoint(batch, 6, 90, 110);
+      _expectPoint(batch, 8, 110, 90);
+      for (var i = 6; i < 12; i++) {
+        _expectColor(batch, i, const Color(0xFF34383D));
+      }
+    });
+
+    test('a patch is faded by the depth of its centre', () {
+      final scene = _scene(ground: ground);
+      final depth = scene.camera.basis.depthOf(SpriteStackPoint.zero);
+      const base = Color(0xFF33512F);
+      const fade = Color(0xFF6B8CA6);
+      final batch = SolidQuadBatch();
+      const GpuBackdropBatch().addBackdrop(
+        _scene(
+          ground: const SpriteStackGround(
+            extent: 100,
+            step: 0,
+            cellSize: 0,
+            fadeColor: fade,
+            fadeDistance: 600,
+          ),
+        ),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-10, -10, 10, 10),
+            color: base,
+          ),
+        ],
+      );
+      final t = (depth / 600).clamp(0.0, 1.0);
+      _expectColor(batch, 0, Color.lerp(base, fade, t)!);
+    });
+
+    test('a patch straddling the near plane still lands on screen', () {
+      // The Drive camera over the ±2000 grass patch: clipping at exactly `near`
+      // left a vertex at depth 0.9999999999996589, projectPoint returned null
+      // and the whole patch was dropped — the ground blinked out, sky showing.
+      final scene = _scene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0,
+          pitch: 0.6,
+          distance: 800,
+          target: SpriteStackPoint(0, 0, 26),
+        ),
+        ground: const SpriteStackGround(extent: 2000, step: 0, cellSize: 0),
+      );
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        scene,
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-2000, -2000, 2000, 2000),
+            color: Color(0xFF2E4A2B),
+          ),
+        ],
+      );
+      expect(stats.patches, 1);
+      expect(batch.vertexCount, greaterThan(0));
+    });
+
+    test('a patch outside the viewport is dropped', () {
+      final batch = SolidQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(ground: ground),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(5000, 5000, 5100, 5100),
+            color: Color(0xFF33512F),
+          ),
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(10, 10, 10, 30),
+            color: Color(0xFF33512F),
+          ),
+        ],
+      );
+      expect(stats.patches, 0);
+      expect(batch.isEmpty, isTrue);
+    });
+  });
+
+  test('the backdrop depths stay under the prop bands', () {
+    expect(kGpuSkyDepth, lessThan(kGpuGroundDepth));
+    expect(kGpuGroundDepth, lessThan(kGpuGroundLineDepth));
+    expect(kGpuGroundLineDepth, lessThan(kGpuPropDepthLow));
   });
 }
 
@@ -416,6 +557,13 @@ Offset _point(SolidQuadBatch batch, int vertex) {
   final v = batch.vertices;
   final at = vertex * kSolidVertexFloats;
   return Offset(v[at + 4], v[at + 5]);
+}
+
+void _expectPoint(SolidQuadBatch batch, int vertex, double x, double y) {
+  // The stream is Float32, so let the vertices breathe a little.
+  final point = _point(batch, vertex);
+  expect(point.dx, closeTo(x, 1e-2), reason: 'x of vertex $vertex');
+  expect(point.dy, closeTo(y, 1e-2), reason: 'y of vertex $vertex');
 }
 
 double _depth(SolidQuadBatch batch, int vertex) =>

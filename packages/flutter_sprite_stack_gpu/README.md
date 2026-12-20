@@ -11,7 +11,7 @@ frame. This package is the other half of the split described in
 [the strategy doc](../../docs/strategy/core-and-gpu.md): the 3D scene and the
 many-props path.
 
-> **Status: 0.6 — roll, motion and cut.** `flutter_gpu` is an early preview (Impeller
+> **Status: 0.7 — cutout window, drive demo.** `flutter_gpu` is an early preview (Impeller
 > only, no web, unstable API), so this package is 0.x too. The CPU geometry half
 > is unit tested headless; the GPU half compiles against the Flutter 3.47+
 > `flutter_gpu` API but has **not been measured on a device in CI** — run it on
@@ -45,6 +45,11 @@ many-props path.
   are emitted by `GpuBackdropBatch` into a `SolidQuadBatch` (flat-coloured
   quads, second pipeline) and painted in the same render pass, under every
   prop.
+- **Ground patches**: `renderScene(ground: [...])` paints extra floor
+  rectangles (a `GpuGroundPatch` is a world `Rect` + flat colour) over the
+  cells and under the grid lines, in list order. Cheaper than cells for a
+  large area: a neighbourhood of streets is a few dozen quads at any camera
+  distance, where a cell grid would need tens of thousands of tiny cells.
 - **Ground shadow**: the stack's footprint (the union of every slice's alpha)
   as one flat, masked quad under the prop, offset (+2, +3) art pixels from the
   ground slice centre like the core rasteriser. `scene.drawShadows`,
@@ -55,6 +60,18 @@ many-props path.
 - **Outline and shadow in the flat path too**: `GpuSpriteStackDraw.outline` /
   `outlineColor` and `shadow` / `shadowColor` (both on by default, like
   `SpriteStack.render`) apply to `render()` as well as to `renderScene`.
+- **`SpriteStackGpuFrame` widget**: paints the frame a renderer returns with
+  nearest filtering (no bilinear blur on the stepped silhouette) and owns the
+  `ui.Image`: the frame it replaces is disposed after the frame that painted
+  it, the last one when it unmounts. Every app needs that swap/free dance; it
+  lives in the package instead of in the example.
+- **Cutout window**: `scene.cutout` (`SpriteStackSceneCutout`) works like the
+  core scene's — a prop nearer than the subject whose projected bounds touch the
+  window is flagged in its vertices, and the slice and ink shaders punch the
+  disc (mode `hole`, with `feather`) or fade the prop (mode `fade`) out of the
+  body, the outline and the shadow. The pixels discarded by the punch show what
+  the painter already drew behind the prop, which is exactly what the CPU's
+  `saveLayer` + `dstOut` leaves visible.
 - **Per-prop draw effects**, on both paths: `StackMotion` (the sway / lean that
   bends a tall stack slice by slice, with the same quadratic falloff and the
   same rounded art-pixel offset as the CPU), `SliceCut` (a cutaway roof: the
@@ -92,12 +109,17 @@ final image = renderer.render(
   ],
 );
 
-canvas.drawImage(image, ui.Offset.zero, ui.Paint());
+// In a widget: hand the frame over. It paints the image with nearest
+// filtering (one target pixel is one art pixel) and disposes the frame it
+// replaces once that frame has been painted.
+SpriteStackGpuFrame(image: image);
 ```
 
 `initialize()` is asynchronous because `ShaderLibrary.fromAsset` is; after it
 resolves, `render()` is synchronous so it can be called straight from a ticker
-or painter. The returned image is owned by the caller — dispose it when done.
+or painter. Each returned image is a fresh `ui.Image`; `SpriteStackGpuFrame`
+owns the ones it is given (paint, swap, dispose after the old frame is drawn,
+dispose the last on unmount), so nothing else needs to track them.
 
 The geometry half can be reused without the GPU:
 
@@ -154,9 +176,9 @@ depth slot reserved under the body slices — so ink covers the props behind,
 is covered by its own art, and the counters show up as
 `renderer.lastSceneStats.outlined` / `inkQuads`.
 
-Not drawn yet in scene mode: the cutout window and the perspective ground
-texture (`SpriteStackGroundTextureMode.perspective`) — cells still take the
-texture's mosaic colours. The CPU scene remains the reference for those passes.
+Not drawn yet in scene mode: the perspective ground texture
+(`SpriteStackGroundTextureMode.perspective`) — cells still take the texture's
+mosaic colours. The CPU scene remains the reference for that pass.
 
 ## Requirements
 
@@ -165,24 +187,38 @@ texture's mosaic colours. The CPU scene remains the reference for those passes.
 - Shaders are compiled by a native-assets build hook
   (`hook/build.dart` + `flutter_gpu_shaders`), producing
   `build/shaderbundles/sprite_stack.shaderbundle`, listed under `flutter.assets`.
+- Shader sources must stay **GLSL ES 1.00-friendly**: on a GLES device
+  Impeller recompiles the bundle to GLSL ES 1.00 at runtime, which has no array
+  constructors and no bitwise operators (`const int[16] = int[16](…)` compiles
+  fine for the host and for Metal, but kills the pipeline on GLES with
+  `Failed to append draw`). `test/shader_source_test.dart` guards this.
 
 ## Example
 
-`example/` is an interactive demo on a 256×256 target. It loads three stacks —
-robot (`assets/robot_stack.png`), house (`assets/house_stack.png`) and tree
-(`assets/tree_stack.png`) — and packs them into one atlas with
-`SpriteStackAtlas.pack`. On the picture: **drag to turn or orbit, pinch to scale
-or zoom**; the app bar has reset-view and play/pause, and a segmented button
-switches between three modes:
+`example/` is an interactive demo on a 256×256 target. It loads four stacks —
+robot (`assets/robot_stack.png`), house (`assets/house_stack.png`), tree
+(`assets/tree_stack.png`) and the car from the core example
+(`assets/car_stack.png`) — and packs them into one atlas with
+`SpriteStackAtlas.pack` (plus the footprint masks for the shadows). On the
+picture: **drag to turn or orbit, pinch to scale or zoom**; the app bar has
+reset-view and play/pause, and a segmented button switches between four modes:
 
 - **Sprites** — the house, the robot and the tree on a flat background, with
   sliders for pitch, scale, slice spacing, `sliceStep` and `roll`.
 - **Scene** — a diorama (houses at the back, trees in the middle, robots in
   front) on a checker floor under a gradient sky, with the outline and shadow
-  switches, a `roof` slider that drives a `SliceCut` over the houses, trees
-  swaying with a `StackMotion`, and the frame stats.
+  switches, a `cutout` switch that follows the middle robot with a
+  `SpriteStackSceneCutout`, a `roof` slider that drives a `SliceCut` over the
+  houses, trees swaying with a `StackMotion`, and the frame stats.
   The masks come from a `SpriteStackFootprintAtlas` built next to the slice
   atlas, so the shadows are the core's footprint (union of every slice).
+- **Drive** — a residential block you drive around: streets, sidewalks and
+  lawns painted as ground patches (`GpuGroundPatch`), a house per block,
+  trees in the corners
+  and the car from the core example, with a chase camera
+  (`SpriteStackFollowCamera`), a cutout that follows the car, and a bump
+  against the houses and trees. Arrows / WASD on a keyboard, or the four hold
+  buttons on screen.
 - **Stress** — a crowd of 250–5000 props on an orbit camera, with chips for the
   outline pass, the shadow, the slice LOD and culling, and the frame counters:
   props drawn,
@@ -206,6 +242,5 @@ flutter run -d macos   # or an iOS/Android device
 `SpriteStackGroup` parts and multi-frame animation are not drawn; the slice LOD
 (`sliceStep`) is, in both modes, and so are the outline, the ground shadow (it
 needs a `SpriteStackFootprintAtlas`), `StackMotion`, `SliceCut` and `roll`. In
-scene mode the cutout window and the perspective ground texture are still
-missing too. Those passes are the next milestones, together with a device
-benchmark of the stress scene.
+scene mode the perspective ground texture is still missing too. That pass is
+the next milestone, together with a device benchmark of the stress scene.
