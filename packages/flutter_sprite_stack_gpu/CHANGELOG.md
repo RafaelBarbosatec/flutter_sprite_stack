@@ -21,6 +21,14 @@ First public preview, published next to the core (`flutter_sprite_stack` 0.11.0)
   no reason not to publish — the same setup ships in `flame_3d`,
   `flutter_scene` and `liquid_glass_renderer`), and the package is now 0.9.0.
   No code changed in this release besides the example demo.
+- **Agent skills** (the Dart package-skills convention): three skills ship in
+  `skills/`, validated by `skills_lint` (`dart run skills_lint`, also a test) —
+  `flutter-sprite-stack-gpu-runtime` (the renderer API and device
+  troubleshooting), `flutter-sprite-stack-gpu-world` (building complex
+  games/scenarios, with `scripts/scene_budget.py` to plan a scene) and
+  `flutter-sprite-stack-gpu-sprites` (authoring sprite-stack art, with
+  `scripts/validate_stack.py` and `scripts/make_frame_atlas.py`). Install with
+  `dart run skills@ get -p flutter_sprite_stack_gpu`.
 
 ## 0.8.1
 

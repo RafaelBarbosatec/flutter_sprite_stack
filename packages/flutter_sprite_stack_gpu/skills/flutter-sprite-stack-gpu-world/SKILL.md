@@ -1,0 +1,153 @@
+---
+name: flutter-sprite-stack-gpu-world
+description: Build complex games and scenarios with flutter_sprite_stack_gpu — data-driven worlds, ground patches, chase/orbit cameras, collision, cutout, entity/view separation, frame budgets, scene planning with the scene_budget.py script and the on-device validation checklist. Use when asked for a game, level, city, diorama or a large scene on the GPU sprite-stack renderer.
+license: MIT
+metadata:
+  package: flutter_sprite_stack_gpu
+  version: "0.9.0"
+---
+
+# Building worlds and games on the GPU renderer
+
+The GPU renderer draws a `SpriteStackScene`: props with camera, ground, sky,
+culling and slice LOD. A game around it is three things kept apart:
+
+1. **The simulation** — plain Dart: positions, movement, physics, rules, AI,
+   input state. No Flutter widgets, no GPU types; unit-testable headless.
+2. **The world data** — where the props are, what they are, how the ground is
+   painted. Built **once** (or when the level changes), not every tick.
+3. **The view** — `SpriteStackScene` + `SpriteStackSceneObject`s whose fields
+   are copied from the simulation each tick, rendered with `renderScene`.
+
+Keep the simulation testable: it is the only part CI can run (`flutter test` has
+no GPU context). The view is verified on a device.
+
+## Workflow
+
+1. **Plan the scene before writing it.** Describe the camera, the stacks
+   (`slices`, `sliceWidth`, `sliceHeight`, `frames`) and the props in a JSON and
+   run the budget script:
+
+   ```bash
+   python3 scripts/scene_budget.py scene.json
+   ```
+
+   It reports drawn / culled / behind / too small props, slices before and after
+   LOD, total quads, atlas estimates, and errors like a stack missing from the
+   atlas or an atlas over 4096 px. Iterate on the JSON until the numbers look
+   sane (see `references/architecture.md` for the sample file and the budgets).
+
+2. **Author the assets** with the `flutter-sprite-stack-gpu-sprites` skill and
+   validate every strip with its `validate_stack.py` (for example
+   `python3 validate_stack.py assets/house_stack.png --slices 29`).
+
+3. **Build the world data** as const tables/generators (block layout, prop
+   lists, `GpuGroundPatch` list, `StackMotion` phases, sockets). One function
+   that turns the data into `SpriteStackSceneObject`s and patches, called once.
+
+4. **Write the simulation loop** in plain Dart; step it with a fixed or
+   clamped `dt` (the example clamps to 0.1 s so a stalled frame cannot
+   teleport the car).
+
+5. **Sync and render** in the ticker, in this order:
+
+   ```dart
+   input → simulate(dt) → copy entity state into scene objects → scene.update(dt)
+   → camera (follow/orbit) → renderScene → setState(() => frame = image)
+   ```
+
+   `scene.update(dt)` advances `StackMotion` and `object.animation`; do not
+   also advance `object.time` yourself. The camera update goes **after** the
+   sync when the follow camera reads the subject's new position/yaw.
+
+6. **Validate on a device** (there is no other way to see the frame):
+   `flutter run -d <device>` with Impeller on, check fps and stats, then tune
+   LOD / thresholds (see the checklists below).
+
+## World patterns that scale
+
+- **Data-driven props.** A `WorldProp` record (stack id, position, scale, yaw,
+  motion phase, collider size) → build objects in a loop. Adding a town is
+  editing a list, not writing code.
+- **Ground: patches, not cells.** A cell grid costs one quad per cell: fine
+  for a small checker diorama, fatal for a neighbourhood. Streets, sidewalks
+  and lawns are a few dozen `GpuGroundPatch` rectangles over a ground with
+  `step: 0, cellSize: 0`. Build the patch list once.
+- **Reuse one scene, move objects.** Do not rebuild `SpriteStackScene` every
+  frame: keep the objects and change `position`, `yaw`, `frame`, `scale`.
+  Rebuild only when the level changes.
+- **Spatial buckets for logic.** Keep simulation entities in a grid keyed by
+  block/chunk if you need collisions or culling beyond what the renderer
+  does (the renderer only culls off-screen / behind camera / sub-pixel).
+- **Camera as a state machine.** Orbit (diorama), chase (`SpriteStackFollowCamera`
+  on the core, rates + `lookAhead`), cinematic (lerp between poses). Drive the
+  core `SpriteStackCamera` fields — `yaw`, `pitch`, `distance`, `target`.
+- **Cutout follows the hero.** `scene.cutout = SpriteStackSceneCutout(subject:,
+  radius:, feather:)` set on the scene object that represents the player; switch
+  `subject` when the controlled entity changes, set `null` for a free view.
+- **Groups for articulated props.** A car's steering wheels, a turret, a
+  windmill rotor are `SpriteStackGroup`s on the **flat path**; the scene path
+  takes one stack per prop. Use the scene for the world and a flat overlay pass
+  only if you really need an articulated prop inside it (the core scene cannot
+  host a group).
+
+## Budgets (starting points, measure on device)
+
+| Quantity | Comfortable | Notes |
+| --- | --- | --- |
+| props drawn per frame | ≤ 150–300 | quads = slices drawn each |
+| slices drawn per frame | ≤ 8 000–15 000 | `lastSceneStats.slicesDrawn` |
+| quads per frame (with ink) | ≤ 40 000–70 000 | ink is ×4 every slice |
+| atlas side | ≤ 2048 (≤ 4096) | one texture, `SpriteStackAtlas.pack` |
+| target side | 128–384 | art pixels; `SpriteStackGpuFrame` scales |
+| frames per strip | 2–8 | memory × frames; animate only what changes |
+
+If the scene is over budget: raise `minimumProjectedPixels` (drop specks), keep
+`scene.sliceLod = true` (`sliceLodPixels` 1.0), lower the outline
+`outlineMinimumPixels`, cut frames, or split the world into chunks and show one.
+
+## Rules
+
+1. **The editor/renderer path is not the game loop.** No game logic inside
+   `build`, `paint` or the painter; one ticker drives simulation + render.
+2. **Own the resources once**: stacks, atlas, footprint atlas, renderer are
+   created in `initState` and disposed in `dispose`. Never in `build`.
+3. **Hand every frame to `SpriteStackGpuFrame`** (it owns `ui.Image`) or
+   dispose the previous image yourself; leaking images kills a long-running
+   game fast.
+4. **Clamp `dt`** (e.g. `dt.clamp(0, 0.1)`) in the ticker; the first tick's
+   `elapsed` is large and a resume from background can skip seconds.
+5. **Stats on screen while developing**: `renderer.lastSceneStats` + a
+   `Stopwatch` around `renderScene` in a small footer. `drawn / culled /
+   slicesDrawn / slicesTotal / inkQuads` tell you which knob to turn.
+6. **Every stack in the atlas** incl. animation frames and group children;
+   footprint atlas for shadows (groups passed via `groups:`).
+7. **No web.** For a web build use the core `SpriteStackScene` (Canvas). If the
+   game must run on both, put the renderer behind an interface and select at
+   runtime with `kIsWeb`.
+
+## Validate before calling it done
+
+- `flutter analyze` clean; simulation classes have unit tests (`flutter test`
+  runs them headless — geometry batches too: `SliceQuadBatch` / `GpuSceneBatch`
+  give vertex counts to assert on).
+- `scene_budget.py` on the planned scene: no errors, slices/quads in budget.
+- `validate_stack.py --strict` on every asset (no gaps, no pivot drift, hard
+  alpha, slice 0 not empty).
+- On device, with the on-screen stats: fps holds (60 on the example's Drive
+  mode), `drawn` ≈ what you placed, `slicesDrawn < slicesTotal` when LOD is on,
+  no startup error, rotation/orbit smooth, cutout follows the player, shadows
+  present (footprint atlas passed), outline on.
+- Rotate the camera through a full turn: no prop wobbles (that is a bad stack),
+  no shimmer in the silhouette (render target is art-sized and the widget uses
+  nearest filtering).
+
+## More
+
+- `references/architecture.md` — module layout, tick order in code, world data
+  schema, the sample `scene.json`, tuning table, testing headless.
+- The `flutter-sprite-stack-gpu-runtime` skill — renderer/API recipes and the
+  device troubleshooting table.
+- The `flutter-sprite-stack-gpu-sprites` skill — authoring and validating the
+  strips.
+- `scripts/scene_budget.py` — the planning/validation tool.
