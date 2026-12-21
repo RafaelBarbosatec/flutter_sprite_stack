@@ -7,7 +7,6 @@ void main(List<String> args) async {
       buildInput: input,
       buildOutput: output,
       manifestFileName: 'shaders/sprite_stack.shaderbundle.json',
-      assetMode: ShaderBundleAssetMode.dataAssetsRequired,
     );
   });
 }

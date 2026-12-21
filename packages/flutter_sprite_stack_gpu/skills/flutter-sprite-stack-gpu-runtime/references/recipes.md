@@ -1,6 +1,6 @@
 # Recipes — flutter_sprite_stack_gpu
 
-Every recipe assumes the requirements in `SKILL.md` (Flutter 3.47.6+, Impeller
+Every recipe assumes the requirements in `SKILL.md` (Flutter 3.47+, Impeller
 on, not web) and the golden path: one renderer, one atlas, `initialize()`
 awaited, render from a ticker into a small target, show with
 `SpriteStackGpuFrame`.

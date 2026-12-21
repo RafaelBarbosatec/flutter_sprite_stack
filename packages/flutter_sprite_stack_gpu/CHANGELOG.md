@@ -3,11 +3,6 @@
 - Declared Android, iOS and desktop platform support explicitly (Flutter GPU is
   not available on the web), so package analysis can recognize the supported
   native targets.
-- The shader build hook now registers its output as a required Flutter
-  DataAsset (`ShaderBundleAssetMode.dataAssetsRequired`) instead of referencing
-  a generated file that does not exist during static package analysis. The
-  bundle is loaded from `flutter_gpu_shaders/shaderbundles/sprite_stack.shaderbundle`
-  and the minimum Flutter version is now 3.47.6.
 
 ## 0.9.4
 

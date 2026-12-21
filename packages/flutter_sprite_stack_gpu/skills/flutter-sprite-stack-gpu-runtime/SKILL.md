@@ -21,10 +21,10 @@ a scene path.
 
 | Requirement | Detail |
 | --- | --- |
-| Flutter **3.47.6+** (stable) | `flutter_gpu` is an SDK package (`flutter_gpu: {sdk: flutter}`, already a dependency of this package). 3.47 is also where Impeller became the default on macOS, Windows and Linux. |
+| Flutter **3.47+** (stable) | `flutter_gpu` is an SDK package (`flutter_gpu: {sdk: flutter}`, already a dependency of this package). 3.47 is also where Impeller became the default on macOS, Windows and Linux. |
 | **Impeller on** | Default on iOS, Android API 29+ (Vulkan), macOS/Windows/Linux 3.47+. Android < 29 or no Vulkan falls back to OpenGL ES — the shaders are kept GLSL ES 1.00-safe for that. |
 | **Not web** | `flutter_gpu` is a `dart:ffi` API. A web build does not compile — guard it (`kIsWeb`) or pick the core Canvas renderer for the web target. |
-| **Shaders** | Nothing to do by hand: `hook/build.dart` compiles `shaders/` and registers the bundle as a Flutter DataAsset. |
+| **Shaders** | Nothing to do by hand: `hook/build.dart` compiles `shaders/` into `build/shaderbundles/sprite_stack.shaderbundle` with Dart native assets. |
 
 If the app disables Impeller (`--no-enable-impeller`, `EnableImpeller=false` in
 `AndroidManifest.xml`, `FLTEnableImpeller=false` in `Info.plist`), the renderer
@@ -139,7 +139,7 @@ stack.
 | What you see | What it means |
 | --- | --- |
 | `The GPU renderer failed to start:` + `Failed to append draw` / `Could not link pipeline program: Failed to compile fragment shader` | shader bundle failed to compile for the device dialect — on a GLES device that means GLSL ES 1.00: no array constructors, no bitwise operators. `test/shader_source_test.dart` guards the sources. Also check Impeller is on. |
-| `The GPU renderer failed to start:` + missing `...shaderbundle` asset | the build hook did not run — Flutter 3.47.6+ with native assets (default on stable); `flutter clean && flutter pub get` and rebuild. |
+| `The GPU renderer failed to start:` + missing `...shaderbundle` asset | the build hook did not run — Flutter 3.47+ with native assets (default on stable); `flutter clean && flutter pub get` and rebuild. |
 | `ArgumentError` about a stack not in the atlas | the stack (or a child/frame of it) was not passed to `SpriteStackAtlas.pack`. |
 | nothing drawn but no error | props behind the camera / outside the canvas (`lastSceneStats.behindCamera`, `.culled`), below `minimumProjectedPixels`, or `clearColor`/sky the same colour. |
 | test fails to initialise the renderer | expected headless — there is no Impeller context; test geometry only. |

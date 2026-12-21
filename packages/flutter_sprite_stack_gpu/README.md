@@ -52,10 +52,10 @@ Flutter SDK** and draws through **Impeller**, so both have to be on.
 
 | requirement | what it means for you |
 | --- | --- |
-| **Flutter 3.47.6+** (stable) | `flutter_gpu` is an SDK package (`flutter_gpu: {sdk: flutter}`), declared by this package — nothing to add on your side. 3.47 is also the release where Impeller became the default on macOS, Windows and Linux. |
+| **Flutter 3.47+** (stable) | `flutter_gpu` is an SDK package (`flutter_gpu: {sdk: flutter}`), declared by this package — nothing to add on your side. 3.47 is also the release where Impeller became the default on macOS, Windows and Linux. |
 | **Impeller enabled** | the default on iOS (the only renderer), on Android API 29+ (Vulkan), and on macOS, Windows and Linux since Flutter 3.47. On Android below API 29, or a device without Vulkan, Impeller falls back to OpenGL ES — the renderer still works there: the shaders are kept GLSL ES 1.00-friendly for exactly that. |
 | **not web** | `flutter_gpu` is a `dart:ffi` API and Impeller does not target the web. A project that imports this package does not compile for web. |
-| **shader build** | no manual step: `hook/build.dart` compiles `shaders/` and registers the bundle as a Flutter DataAsset. No generated asset path needs to be added to your `pubspec.yaml`. |
+| **shader build** | no manual step: `hook/build.dart` (`flutter_gpu_shaders` + Dart native assets, on by default on stable since Flutter 3.47) compiles `shaders/` into `build/shaderbundles/sprite_stack.shaderbundle` at build time. |
 
 `flutter run --enable-impeller` forces it while debugging. Make sure nothing
 turns it off: no `--no-enable-impeller`, no
@@ -416,7 +416,7 @@ can only be exercised on a device.
 | what you see | what it means |
 | --- | --- |
 | `The GPU renderer failed to start:` + `Failed to append draw` / `Could not link pipeline program: Failed to compile fragment shader` | the shader bundle did not compile into the device's shader dialect — on a GLES device that is almost always GLSL ES 1.00 (no array constructors, no bitwise operators) in a shader. `test/shader_source_test.dart` guards the sources on CI. Also check the Impeller switch above. |
-| the app fails to load the shader bundle (`...shaderbundle`) | the build hook did not run: use Flutter 3.47.6+ with native assets enabled (default on stable), `flutter clean && flutter pub get`, then rebuild. |
+| the app fails to load the shader bundle (`...shaderbundle`) | the build hook did not run: use Flutter 3.47+ with native assets enabled (default on stable), `flutter clean && flutter pub get`, then rebuild. |
 | `flutter test` fails to initialize the renderer | expected: there is no Impeller context in a headless test. Test the geometry batches there and render on a device. |
 
 ## Not aligned with the core yet
