@@ -41,6 +41,29 @@ void main() {
       expect(vertices[6 * kSpriteStackVertexFloats + 8], closeTo(0.75, 1e-6));
     });
 
+    test('clear keeps the backing buffer, so a reused batch stops allocating',
+        () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      final batch = SliceQuadBatch(atlas);
+      batch.addStack(stack, position: const ui.Offset(100, 200));
+      final buffer = batch.vertices.buffer;
+      final length = batch.vertices.length;
+
+      // The renderer clears the batch and refills it every frame; the point of
+      // `clear()` is that the growable list it grows on the first frame is
+      // still there on the next one.
+      batch.clear();
+      batch.addStack(stack, position: const ui.Offset(100, 200));
+      expect(identical(batch.vertices.buffer, buffer), isTrue);
+      expect(batch.vertices.length, length);
+    });
+
     test('rotates the slice corners around the slice centre', () async {
       final stack = await _stack([0xFFFF0000]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);

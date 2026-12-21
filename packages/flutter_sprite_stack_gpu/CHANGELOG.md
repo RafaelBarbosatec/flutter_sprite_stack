@@ -1,3 +1,19 @@
+## 0.9.6
+
+- **The frame's vertex streams are reused.** The quad batches (body, ink,
+  shadows, backdrop, perspective floor) now live on the renderer and are
+  cleared with `clear()` on each `render()` / `renderScene()`, so the growable
+  float buffer is grown once instead of re-allocating every frame; and the
+  upload goes into a single `HostBuffer` kept across frames, reset at the start
+  of each submit (its own ring of four frames of device buffers). Before, every
+  frame created a new host buffer — four 1 MB device buffers — plus the batch
+  objects.
+- The command buffer stays per frame: `CommandBuffer.submit()` throws on a
+  second call and the API has no reset. Noted in the class docs and the
+  roadmap.
+- Roadmap: item 3's host-buffer box and item 2's batch-reuse box checked;
+  tests assert `clear()` keeps the backing buffer.
+
 ## 0.9.5
 
 - Declared Android, iOS and desktop platform support explicitly (Flutter GPU is
