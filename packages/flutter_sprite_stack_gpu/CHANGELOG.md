@@ -1,5 +1,12 @@
 ## 0.9.1
 
+- Declared Android, iOS and desktop platform support explicitly (Flutter GPU is
+  not available on the web), so package analysis can recognize the supported
+  native targets.
+- The shader build hook now registers its output as a required Flutter
+  DataAsset instead of referencing a generated file that does not exist during
+  static package analysis; the minimum Flutter version is now 3.47.6 for this
+  asset-bundling support.
 - `example/`: the Scene diorama now has an animated **hero** running along its
   front. Its sheet (`assets/hero_frames.png`, 30 slices of 24×24, 12 frames)
   holds both clips as frame ranges of one stack — `idle` on frames 0–3 and

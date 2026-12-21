@@ -13,11 +13,19 @@ topics:
   - rendering
   - pixel-art
 
+# Flutter GPU is available on native Impeller targets, but not on the web.
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  windows:
+
 environment:
   # pub.dev requires a Dart >= 3.6.0 lower bound for packages that ship a
   # `hook/build.dart` (native-assets build hook — the shader bundle).
   sdk: '>=3.6.0 <4.0.0'
-  flutter: '>=3.47.0'
+  flutter: '>=3.47.6'
 
 dependencies:
   flutter:
@@ -27,8 +35,7 @@ dependencies:
   # The core: strip geometry, bounds, pixel access and the atlas packer. The
   # published package — the GPU renders both components from this repository.
   flutter_sprite_stack: ^0.11.0
-  # Build hook that compiles shaders/sprite_stack_bundle.shaderbundle.json
-  # into the bundle listed under `flutter.assets`.
+  # Build hook that compiles and registers the generated shader bundle.
   flutter_gpu_shaders: ^0.5.3
   hooks: ^2.0.0
   vector_math: ^2.1.4
@@ -39,7 +46,3 @@ dev_dependencies:
   flutter_lints: '>=4.0.0 <7.0.0'
   # Validates the agent skills shipped in skills/ (see skills_lint.yaml).
   skills_lint: ^0.5.2
-
-flutter:
-  assets:
-    - build/shaderbundles/sprite_stack.shaderbundle

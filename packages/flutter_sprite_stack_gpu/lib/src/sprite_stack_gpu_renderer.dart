@@ -12,7 +12,7 @@ import 'slice_quad_builder.dart';
 import 'solid_quad_batch.dart';
 
 const String _kShaderBundleAsset =
-    'build/shaderbundles/sprite_stack.shaderbundle';
+    'flutter_gpu_shaders/shaderbundles/sprite_stack.shaderbundle';
 const String _kPackageName = 'flutter_sprite_stack_gpu';
 const String _kVertexShaderName = 'SliceVertex';
 const String _kFragmentShaderName = 'SliceFragment';
@@ -144,8 +144,8 @@ class GpuSpriteStackDraw {
 /// comes from the depth buffer (slice lift, then the draw order) instead of a
 /// per-pixel loop in Dart.
 ///
-/// The shader bundle is loaded from the asset the build hook produces
-/// (`build/shaderbundles/sprite_stack.shaderbundle`), so the package needs
+/// The shader bundle is registered as a Flutter DataAsset by the build hook
+/// (`flutter_gpu_shaders/shaderbundles/sprite_stack.shaderbundle`), so it needs
 /// Flutter GPU enabled (Impeller) and a device/desktop target — not web.
 ///
 /// `await initialize()` once before the first [render] (loading the bundle is
