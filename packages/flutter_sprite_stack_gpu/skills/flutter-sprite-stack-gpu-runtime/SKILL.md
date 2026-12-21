@@ -4,7 +4,7 @@ description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRe
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.2"
+  version: "0.9.3"
 ---
 
 # Sprite-stack GPU runtime
@@ -88,6 +88,7 @@ State machine that most bugs come from:
 | geometry only / headless tests / own submission | `SliceQuadBatch`, `GpuSceneBatch`, `GpuBackdropBatch` + `SolidQuadBatch` |
 | multi-part prop (chassis + steering wheels) | `GpuSpriteStackDraw(group: ...)` (flat path only) |
 | flat floor without a cell grid (streets, lawns) | `renderScene(ground: [GpuGroundPatch(rect:, color:)])` |
+| a textured floor (grass, asphalt, tiled map) | `ground.texture` + `textureMode: perspective`, then `await renderer.prepareGroundTexture(image)` once before the first frame |
 | cut-away around the player | `scene.cutout = SpriteStackSceneCutout(subject:, radius:, feather:)` |
 | see stats per frame | `renderer.lastSceneStats` |
 

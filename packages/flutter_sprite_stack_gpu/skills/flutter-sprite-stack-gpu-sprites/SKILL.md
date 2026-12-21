@@ -4,7 +4,7 @@ description: Create sprite-stack art for flutter_sprite_stack_gpu — turn four 
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.2"
+  version: "0.9.3"
 ---
 
 # Sprite-stack art

@@ -18,5 +18,13 @@
     "SolidFragment": {
         "type": "fragment",
         "file": "shaders/solid.frag"
+    },
+    "GroundVertex": {
+        "type": "vertex",
+        "file": "shaders/ground.vert"
+    },
+    "GroundFragment": {
+        "type": "fragment",
+        "file": "shaders/ground.frag"
     }
 }

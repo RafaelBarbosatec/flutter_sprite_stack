@@ -4,7 +4,7 @@ description: Build complex games and scenarios with flutter_sprite_stack_gpu —
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.2"
+  version: "0.9.3"
 ---
 
 # Building worlds and games on the GPU renderer
@@ -73,6 +73,15 @@ no GPU context). The view is verified on a device.
   for a small checker diorama, fatal for a neighbourhood. Streets, sidewalks
   and lawns are a few dozen `GpuGroundPatch` rectangles over a ground with
   `step: 0, cellSize: 0`. Build the patch list once.
+- **A textured floor is a perspective texture, not a grid of cells.** Set
+  `ground.texture = SpriteStackGroundTexture.image(image, tileSize: ...)` with
+  `textureMode: SpriteStackGroundTextureMode.perspective`, and upload the image
+  once: `await renderer.prepareGroundTexture(image)` before the first frame
+  (`renderScene` throws otherwise). One tile every `tileSize` world units;
+  keep `cellSize: 0` (or any value — the mode ignores cells, it is the fill and
+  the patches that still matter) and scatter small sprite-stack props (grass
+  tufts) on top with a `StackMotion` whose `phase` comes from the world
+  position so the wind travels instead of moving everything in lockstep.
 - **Reuse one scene, move objects.** Do not rebuild `SpriteStackScene` every
   frame: keep the objects and change `position`, `yaw`, `frame`, `scale`.
   Rebuild only when the level changes.

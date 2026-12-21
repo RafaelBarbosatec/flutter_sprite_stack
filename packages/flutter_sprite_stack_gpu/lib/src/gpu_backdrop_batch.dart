@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
+import 'ground_quad_batch.dart';
 import 'solid_quad_batch.dart';
 
 /// Depth of the sky (and flat background) quad. The depth buffer is cleared to
@@ -12,6 +14,14 @@ const double kGpuSkyDepth = 0.0;
 
 /// Depth of the painted ground cells.
 const double kGpuGroundDepth = 0.004;
+
+/// Depth of the perspective ground texture mesh, just above the cells (and the
+/// flat fill it sits on).
+const double kGpuGroundTextureDepth = 0.005;
+
+/// Depth of the explicit ground patches ([GpuGroundPatch]): streets, sidewalks
+/// and lawns paint over both the cells and the textured floor.
+const double kGpuGroundPatchDepth = 0.0055;
 
 /// Depth of the ground grid lines, just above the cells.
 const double kGpuGroundLineDepth = 0.006;
@@ -35,6 +45,7 @@ double _clipNear(double near) => near + 1e-3;
 class GpuBackdropStats {
   const GpuBackdropStats({
     this.cells = 0,
+    this.textured = 0,
     this.patches = 0,
     this.lines = 0,
     this.sky = false,
@@ -42,6 +53,10 @@ class GpuBackdropStats {
 
   /// Ground cells written.
   final int cells;
+
+  /// Quads of the perspective ground texture written (zero unless the scene's
+  /// ground is in [SpriteStackGroundTextureMode.perspective]).
+  final int textured;
 
   /// Ground patches written (see [GpuGroundPatch]).
   final int patches;
@@ -54,7 +69,8 @@ class GpuBackdropStats {
 
   @override
   String toString() =>
-      'sky $sky, ground $cells cells, $patches patches, $lines lines';
+      'sky $sky, ground $cells cells, $textured textured quads, '
+      '$patches patches, $lines lines';
 }
 
 /// A filled, axis-aligned rectangle on the ground plane (`z = 0`), in world
@@ -94,32 +110,52 @@ class GpuGroundPatch {
 /// [SpriteStackScene.projectPoint], so the floor lands where the CPU scene
 /// paints it.
 ///
-/// Not supported yet: the perspective ground texture
-/// ([SpriteStackGroundTextureMode.perspective]) and its single stretched quad —
-/// cells are still drawn with the texture's mosaic colours, and the floor's
-/// own fill/checker carries the rest.
+/// The perspective ground texture
+/// ([SpriteStackGroundTextureMode.perspective], with a decoded image) is drawn
+/// the way the core scene draws it: instead of cells, a screen-space mesh of
+/// [GpuBackdropBatch.cell]-pixel quads whose corners were ray-cast onto the
+/// plane, each carrying the texture coordinate of the world point under it.
+/// The quads land in a [GroundQuadBatch] (textured) rather than in the solid
+/// batch; the flat `fill` of the floor still lands in the solid batch below
+/// them, and `GpuGroundPatch`es and the grid lines stay above.
 class GpuBackdropBatch {
   const GpuBackdropBatch();
+
+  /// Side of one cell of the perspective floor mesh, in target pixels.
+  ///
+  /// The core scene uses the same size: the mesh exists because a textured
+  /// quad interpolates its coordinates *affinely* on screen, and the error
+  /// inside a cell grows with its size on screen. Equal cells keep the error
+  /// sub-pixel at any distance. Keeping the constant identical is what makes
+  /// the GPU floor match the CPU reference.
+  static const double cell = 48;
 
   /// Appends the backdrop of [scene] for a [size] viewport to [batch].
   ///
   /// Nothing is written when the scene has neither a sky, a background nor a
   /// ground, so the caller's clear colour shows through as before.
+  ///
+  /// When the ground uses the perspective texture mode, the textured floor
+  /// mesh goes to [floor] (leave it `null` to skip the texture and keep only
+  /// the flat fill, the patches and the grid) — see [GpuBackdropStats.textured].
   GpuBackdropStats addBackdrop(
     SpriteStackScene scene,
     Size size,
     SolidQuadBatch batch, {
     List<GpuGroundPatch>? patches,
+    GroundQuadBatch? floor,
   }) {
     if (size.width <= 0 || size.height <= 0) {
       return const GpuBackdropStats();
     }
     final sky = _addSky(scene, size, batch);
-    final ground = _addGround(scene, size, batch, patches: patches);
+    final ground =
+        _addGround(scene, size, batch, patches: patches, floor: floor);
     return GpuBackdropStats(
       cells: ground.$1,
       patches: ground.$2,
       lines: ground.$3,
+      textured: ground.$4,
       sky: sky,
     );
   }
@@ -176,23 +212,33 @@ class GpuBackdropBatch {
     return false;
   }
 
-  /// Paints the ground cells, the explicit [patches] and the grid lines.
-  /// Returns `(cells, patches, lines)`.
-  (int, int, int) _addGround(
+  /// Paints the ground cells (or the perspective texture mesh), the explicit
+  /// [patches] and the grid lines. Returns `(cells, patches, lines, textured)`.
+  (int, int, int, int) _addGround(
     SpriteStackScene scene,
     Size size,
     SolidQuadBatch batch, {
     List<GpuGroundPatch>? patches,
+    GroundQuadBatch? floor,
   }) {
     final ground = scene.ground;
-    if (ground == null || ground.extent <= 0) return (0, 0, 0);
+    if (ground == null || ground.extent <= 0) return (0, 0, 0, 0);
 
     final basis = scene.camera.basis;
     final eye = basis.eye;
     final extent = ground.extent;
 
     var cells = 0;
+    var textured = 0;
     final cellSize = ground.cellSize;
+    // The perspective mode replaces the cells, exactly like the core scene:
+    // it needs the decoded image (a texture built from raw bytes only has the
+    // mosaic), and the texture upload is the renderer's business — this pass
+    // just builds the mesh and its texture coordinates.
+    final perspective =
+        ground.textureMode == SpriteStackGroundTextureMode.perspective &&
+            ground.texture?.image != null &&
+            ground.texture!.tileSize > 0;
 
     // The painted window: anchored at the origin, or snapped to the cell grid
     // around the eye with `followCamera` (the same snap the core scene uses, so
@@ -208,7 +254,31 @@ class GpuBackdropBatch {
       parityY = (originY / cellSize).round();
     }
 
-    if (ground.paintsFloor && cellSize > 0) {
+    if (ground.paintsFloor && perspective) {
+      // The clipped ground window, filled flat under the texture.
+      final fill = ground.fill;
+      if (fill != null) {
+        final left = ground.followCamera ? eye.x - extent : -extent;
+        final top = ground.followCamera ? eye.y - extent : -extent;
+        final polygon = _projectGroundPolygon(
+          scene,
+          <SpriteStackPoint>[
+            SpriteStackPoint(left, top, 0),
+            SpriteStackPoint(left + extent * 2, top, 0),
+            SpriteStackPoint(left + extent * 2, top + extent * 2, 0),
+            SpriteStackPoint(left, top + extent * 2, 0),
+          ],
+          size,
+          Rect.fromLTRB(-1, -1, size.width + 1, size.height + 1),
+        );
+        if (polygon.length >= 3) {
+          batch.addPolygon(polygon, fill, depth: kGpuGroundDepth);
+        }
+      }
+      if (floor != null) {
+        textured = _addGroundTexture(scene, size, ground, floor);
+      }
+    } else if (ground.paintsFloor && cellSize > 0) {
       final count = (extent * 2 / cellSize).ceil();
       if (count > 0) {
         final farX = originX + extent * 2;
@@ -292,7 +362,7 @@ class GpuBackdropBatch {
         ];
         final polygon = _projectGroundPolygon(scene, corners, size, clipRect);
         if (polygon.length < 3) continue;
-        batch.addPolygon(polygon, color, depth: kGpuGroundDepth);
+        batch.addPolygon(polygon, color, depth: kGpuGroundPatchDepth);
         patchCount++;
       }
     }
@@ -342,7 +412,109 @@ class GpuBackdropBatch {
       }
     }
 
-    return (cells, patchCount, lines);
+    return (cells, patchCount, lines, textured);
+  }
+
+  /// Emits the perspective ground mesh — one quad per screen-space cell whose
+  /// four corners all hit the plane in front of the camera — into [floor].
+  ///
+  /// Mirrors `SpriteStackScene._paintGroundPerspective`: the same
+  /// [GpuBackdropBatch.cell] grid, the same ray cast per grid vertex (cast once
+  /// and shared by the four cells that meet there), and the same texture
+  /// coordinate: `(world - texture.offset) / texture.tileSize`, in tile units.
+  /// The UV is the world position, not the texel index, so the sampler's
+  /// address mode decides what happens past one tile — repeat, or decal.
+  ///
+  /// Returns the number of quads written.
+  int _addGroundTexture(
+    SpriteStackScene scene,
+    Size size,
+    SpriteStackGround ground,
+    GroundQuadBatch floor,
+  ) {
+    final texture = ground.texture;
+    if (texture == null || texture.image == null || texture.tileSize <= 0) {
+      return 0;
+    }
+    final basis = scene.camera.basis;
+    final focal = scene.zoom * scene.camera.distance;
+    if (!(focal > 0)) return 0;
+    final eye = basis.eye;
+    final forward = basis.forward;
+    final axisRight = basis.right;
+    final axisUp = basis.up;
+    final halfWidth = size.width / 2;
+    final halfHeight = size.height / 2;
+    final cols = (size.width / cell).ceil();
+    final rows = (size.height / cell).ceil();
+    if (cols <= 0 || rows <= 0) return 0;
+
+    final gridCols = cols + 1;
+    final gridRows = rows + 1;
+    final gridCount = gridCols * gridRows;
+    final texels = Float32List(gridCount * 2);
+    final valid = Uint8List(gridCount);
+    final invTile = 1 / texture.tileSize;
+    final offX = texture.offset.dx;
+    final offY = texture.offset.dy;
+
+    for (var r = 0; r <= rows; r++) {
+      final sy = math.min(r * cell, size.height);
+      final alongUp = (halfHeight - sy) / focal;
+      final baseX = forward.x + axisUp.x * alongUp;
+      final baseY = forward.y + axisUp.y * alongUp;
+      final baseZ = forward.z + axisUp.z * alongUp;
+      final rowBase = r * gridCols;
+      for (var c = 0; c <= cols; c++) {
+        final sx = math.min(c * cell, size.width);
+        final alongRight = (sx - halfWidth) / focal;
+        final dz = baseZ + axisRight.z * alongRight;
+        final index = rowBase + c;
+        if (dz.abs() < 1e-9) continue;
+        final distance = -eye.z / dz;
+        if (!(distance > 0)) continue;
+        final wx = eye.x + (baseX + axisRight.x * alongRight) * distance;
+        final wy = eye.y + (baseY + axisRight.y * alongRight) * distance;
+        valid[index] = 1;
+        texels[index * 2] = (wx - offX) * invTile;
+        texels[index * 2 + 1] = (wy - offY) * invTile;
+      }
+    }
+
+    var quads = 0;
+    for (var r = 0; r < rows; r++) {
+      final y0 = r * cell;
+      final y1 = math.min(y0 + cell, size.height);
+      final row0 = r * gridCols;
+      final row1 = row0 + gridCols;
+      for (var c = 0; c < cols; c++) {
+        final i00 = row0 + c;
+        final i10 = i00 + 1;
+        final i01 = row1 + c;
+        final i11 = i01 + 1;
+        if (valid[i00] == 0 ||
+            valid[i10] == 0 ||
+            valid[i11] == 0 ||
+            valid[i01] == 0) {
+          continue;
+        }
+        final x0 = c * cell;
+        final x1 = math.min(x0 + cell, size.width);
+        floor.addQuad(
+          Offset(x0, y0),
+          Offset(x1, y0),
+          Offset(x1, y1),
+          Offset(x0, y1),
+          Offset(texels[i00 * 2], texels[i00 * 2 + 1]),
+          Offset(texels[i10 * 2], texels[i10 * 2 + 1]),
+          Offset(texels[i11 * 2], texels[i11 * 2 + 1]),
+          Offset(texels[i01 * 2], texels[i01 * 2 + 1]),
+          depth: kGpuGroundTextureDepth,
+        );
+        quads++;
+      }
+    }
+    return quads;
   }
 
   /// Clips a ground polygon to the near plane, projects it and clips it to the
