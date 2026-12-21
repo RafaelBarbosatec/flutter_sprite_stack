@@ -392,4 +392,7 @@ time). The slice LOD (`sliceStep`) works in both modes, and so do the outline,
 the ground shadow (it needs a `SpriteStackFootprintAtlas`), `StackMotion`,
 `SliceCut`, `roll` and the cutout window. In scene mode the perspective ground
 texture is still missing too. That pass is the next milestone, together with a
-device benchmark of the stress scene.
+device benchmark of the stress scene. The queue for what comes after (per-frame
+allocation reuse, static/dynamic batching, instancing, the animation state
+machine, entities, then 1.0) is the
+[ROADMAP](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/packages/flutter_sprite_stack_gpu/ROADMAP.md).
