@@ -140,6 +140,15 @@ wanders sideways (wobble), frame-to-frame pivot drift (jitter), semi-transparent
 edges (halo). Exit code 0 = usable, 1 = errors. Fix errors before touching
 Flutter.
 
+One warning an animated clip is allowed to keep: **headroom**. A bounce or jump
+leaves the top slices empty on the frames where the body sits low, and
+`--strict` flags that ("harmless but wasted memory"). It is real headroom when
+the clip moves the body vertically — the example's hero does this (the run
+drops onto the planted foot) — so check that the *lowest* frame still fills the
+canvas, run the validator without `--strict` for those assets and say why in
+the PR. The other warnings (empty bottom slices = the prop floats, pivot drift,
+semi-transparent edges) are always errors to fix.
+
 ### 5. Animate (frame atlas)
 
 Render every frame on the **same canvas with the same pivot** — a smaller frame

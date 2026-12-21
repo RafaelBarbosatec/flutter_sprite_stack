@@ -1,5 +1,11 @@
 ## 0.9.1
 
+- `example/`: the Scene diorama now has an animated **hero** running along its
+  front. Its sheet (`assets/hero_frames.png`, 30 slices of 24×24, 12 frames)
+  holds both clips as frame ranges of one stack — `idle` on frames 0–3 and
+  `run` on frames 4–11 — played by a `SpriteStackAnimator` assigned to
+  `object.animation`, with a `hero: idle/run` chip; the hero turns around at
+  the ends of its line and faces the camera when stopped.
 - `example/`: new **Place** mode — tap to select, drag to move props on a 5×3
   snap grid, with a projected drop cell that turns green (free) or red (taken,
   the prop stays put) and orbit/zoom on the empty floor. The grid, clamp and

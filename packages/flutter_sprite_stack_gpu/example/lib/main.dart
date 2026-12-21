@@ -54,6 +54,21 @@ const int _kHelicopterFrames = 8;
 const double _kRotorIdleFrame = 0.26;
 const double _kRotorFullFrame = 0.055;
 
+/// The hero that runs across the front of the Scene diorama. Its sheet holds
+/// two clips as frame ranges of one strip (30 slices per frame): `idle` on
+/// frames 0–3 and `run` on frames 4–11.
+const String _kHeroAsset = 'assets/hero_frames.png';
+const int _kHeroSlices = 30;
+const int _kHeroFrames = 12;
+const double _kHeroIdleFrame = 0.16;
+const double _kHeroRunFrame = 0.07;
+
+/// The hero's line across the diorama: depth, half-length and speed (world
+/// units per second).
+const double _kHeroY = -50;
+const double _kHeroPath = 55;
+const double _kHeroSpeed = 72;
+
 /// Attach points on the chassis, in its art pixels from the centre of its
 /// ground slice — the same numbers the tyres were cut from.
 const Map<String, SpriteStackSocket> _kCarSockets = <String, SpriteStackSocket>{
@@ -151,6 +166,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStack? _helicopter;
   SpriteStackAnimator? _rotor;
   SpriteStackSceneObject? _helicopterObject;
+  SpriteStack? _hero;
+  SpriteStackAnimator? _heroAnimation;
+  SpriteStackSceneObject? _heroObject;
+  String _heroClip = 'run';
+  double _heroDirection = 1;
   SpriteStackGroup? _carGroup;
   SpriteStackChild? _wheelFL;
   SpriteStackChild? _wheelFR;
@@ -286,6 +306,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _wheelLeft?.dispose();
     _wheelRight?.dispose();
     _helicopter?.dispose();
+    _hero?.dispose();
     super.dispose();
   }
 
@@ -321,6 +342,28 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         sliceCount: _kHelicopterSlices,
         frameCount: _kHelicopterFrames,
       );
+      final heroStack = await SpriteStack.load(
+        _kHeroAsset,
+        sliceCount: _kHeroSlices,
+        frameCount: _kHeroFrames,
+      );
+      // One sheet, two clips: the frames are ranges of the same strip, so the
+      // animator only swaps the frame it reports — `scene.update` copies it
+      // into the prop and the GPU draws whichever frame is current.
+      final heroAnimation = SpriteStackAnimator(<String, SpriteStackClip>{
+        'idle': SpriteStackClip(
+          heroStack,
+          firstFrame: 0,
+          frameCount: 4,
+          frameDuration: _kHeroIdleFrame,
+        ),
+        'run': SpriteStackClip(
+          heroStack,
+          firstFrame: 4,
+          frameCount: 8,
+          frameDuration: _kHeroRunFrame,
+        ),
+      }, clip: _heroClip);
       // One animator, two clips on the same strip. The sheet holds a single
       // quarter-turn of the rotor in eight frames, so a shorter frame range
       // would jump back at the loop; `idle` and `full` differ in frame
@@ -362,6 +405,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         wheelLeft,
         wheelRight,
         helicopter,
+        heroStack,
       ];
       final atlas = await SpriteStackAtlas.pack(stacks);
       final footprints = SpriteStackFootprintAtlas.pack(
@@ -384,6 +428,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         wheelLeft.dispose();
         wheelRight.dispose();
         helicopter.dispose();
+        heroStack.dispose();
         return;
       }
       setState(() {
@@ -396,6 +441,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _wheelRight = wheelRight;
         _helicopter = helicopter;
         _rotor = rotor;
+        _hero = heroStack;
+        _heroAnimation = heroAnimation;
         _carGroup = carGroup;
         _wheelFL = wheelFL;
         _wheelFR = wheelFR;
@@ -464,6 +511,18 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     );
     _helicopterObject = helicopter;
     objects.add(helicopter);
+    // The hero runs along a line in front of the diorama on its animator:
+    // `scene.update(dt)` steps the active clip and copies the frame into the
+    // object, and the GPU draws that frame from the same atlas.
+    final hero = SpriteStackSceneObject(
+      stack: _hero!,
+      position: const SpriteStackPoint(-_kHeroPath, _kHeroY, 0),
+      scale: 0.85,
+      yaw: -math.pi / 2,
+      animation: _heroAnimation,
+    );
+    _heroObject = hero;
+    objects.add(hero);
     return SpriteStackScene(
       camera: SpriteStackCamera.orbit(
         yaw: _sceneYaw,
@@ -829,6 +888,30 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     }
   }
 
+  /// Runs the hero back and forth across the front of the diorama, switching
+  /// its clip and turning it to face the way it travels.
+  void _moveHero(double dt) {
+    final hero = _heroObject;
+    final animation = _heroAnimation;
+    if (hero == null || animation == null) return;
+    if (_heroClip != 'run') {
+      animation.play('idle');
+      // The art faces +y at yaw 0: stand facing the camera while stopped.
+      hero.yaw = math.pi + _sceneYaw;
+      return;
+    }
+    animation.play('run');
+    var x = hero.position.x + _heroDirection * _kHeroSpeed * dt;
+    if (x.abs() > _kHeroPath) {
+      x = x.sign * _kHeroPath;
+      _heroDirection = -_heroDirection;
+    }
+    hero
+      ..position = SpriteStackPoint(x, _kHeroY, 0)
+      // A quarter turn makes the +y-facing art face +-x.
+      ..yaw = _heroDirection > 0 ? -math.pi / 2 : math.pi / 2;
+  }
+
   /// Puts the chase camera straight behind the car.
   void _snapCamera() {
     final world = _world;
@@ -898,6 +981,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _yaw += delta * 1.1;
         case _DemoMode.scene:
           _sceneYaw += delta * 0.35;
+          _moveHero(dt);
           _diorama?.update(dt);
         case _DemoMode.stress:
           _stressYaw += delta * 0.35;
@@ -1226,6 +1310,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _rotorClip = 'idle';
           _rotor?.play('idle', restart: true);
           _helicopterObject?.frame = 0;
+          _heroClip = 'run';
+          _heroDirection = 1;
+          _heroObject
+            ?..position = const SpriteStackPoint(-_kHeroPath, _kHeroY, 0)
+            ..yaw = -math.pi / 2;
         case _DemoMode.stress:
           _stressYaw = 0.6;
           _stressPitch = 0.62;
@@ -1503,6 +1592,21 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                     final rotor = _rotor;
                     if (helicopter != null && rotor != null) {
                       helicopter.frame = rotor.frame;
+                    }
+                  }),
+                ),
+                FilterChip(
+                  label: Text('hero: $_heroClip'),
+                  selected: _heroClip == 'run',
+                  onSelected: (value) => _update(() {
+                    _heroClip = _heroClip == 'idle' ? 'run' : 'idle';
+                    _heroAnimation?.play(_heroClip);
+                    // Both clips share one strip, so only the frame changes —
+                    // show the new clip's first frame before the next tick.
+                    final hero = _heroObject;
+                    final animation = _heroAnimation;
+                    if (hero != null && animation != null) {
+                      hero.frame = animation.frame;
                     }
                   }),
                 ),
