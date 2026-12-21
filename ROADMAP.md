@@ -13,6 +13,10 @@ raster, groups, turntables — what the race game uses); the 3D scene and the
 mass-props path move to a separate `flutter_gpu` package. See
 [docs/strategy/core-and-gpu.md](docs/strategy/core-and-gpu.md).
 
+The GPU package has its own queue (batch/render-target reuse, static geometry,
+instancing, animation state machine, entities in the core, 1.0 closeout) in
+[packages/flutter_sprite_stack_gpu/ROADMAP.md](packages/flutter_sprite_stack_gpu/ROADMAP.md).
+
 ## Ordem de trabalho (dez/2026)
 
 Prioridade acordada, do que mais destrava jogo para o que é polimento caro. Os
