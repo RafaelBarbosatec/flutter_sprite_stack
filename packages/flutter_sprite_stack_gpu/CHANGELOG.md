@@ -1,3 +1,9 @@
+## 0.9.5
+
+- Declared Android, iOS and desktop platform support explicitly (Flutter GPU is
+  not available on the web), so package analysis can recognize the supported
+  native targets.
+
 ## 0.9.4
 
 - **Fix: a perspective ground texture no longer tints the props.** Each draw

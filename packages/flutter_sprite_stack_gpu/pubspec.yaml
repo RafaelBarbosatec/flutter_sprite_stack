@@ -3,7 +3,7 @@ description: >-
   A Flutter GPU renderer for flutter_sprite_stack: every cross-section is a
   textured quad in one vertex buffer, occluded by depth instead of a per-pixel
   loop in Dart.
-version: 0.9.4
+version: 0.9.5
 homepage: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 repository: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 topics:
@@ -12,6 +12,14 @@ topics:
   - impeller
   - rendering
   - pixel-art
+
+# Flutter GPU is available on native Impeller targets, but not on the web.
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  windows:
 
 environment:
   # pub.dev requires a Dart >= 3.6.0 lower bound for packages that ship a
