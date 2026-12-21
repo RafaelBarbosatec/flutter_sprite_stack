@@ -193,6 +193,34 @@ Properties are anchored on their footprint centre
 (`SpriteStackAnchor.footprintCentre`), like the CPU scene, and
 `scene.objectAt(screen, size)` picks them because the projection is shared.
 
+### Picking and dragging
+
+The package has no gesture layer — that is ordinary Flutter around the frame —
+but the scene's picking maths works on the GPU path because `renderScene`
+projects with the same camera:
+
+| you want | call |
+| --- | --- |
+| the prop under a pointer | `scene.objectAt(screen, size, padding: 2)` |
+| the ground point under a pointer | `scene.groundPointAt(screen, size)` |
+| where a prop is drawn (for a ring/overlay) | `scene.projectObject(object, size).bounds` |
+| a ground cell as a quad (drop target) | `scene.projectPoint(...)` on its four corners |
+| to keep a prop off another one | `scene.blocks(position, radius:, ignore:)` or your own grid |
+
+`screen` is in **render-target pixels** — the `width` / `height` given to
+`renderScene` — so scale the pointer by `targetSide / boxSide` when the frame
+is stretched by `SpriteStackGpuFrame`. `objectAt` picks by the projected
+bounds (transparent corners count), returns the nearest prop when two overlap,
+and knows nothing about the renderer's culling: filter with
+`scene.projectObject(object, size) != null` and your own visibility rule if the
+scene culls pixels.
+
+The example's **Place** mode is a working version of it: a 5×3 snap grid, a
+prop picked with `objectAt`, dragged through `groundPointAt` → `position` →
+`renderScene`, a cell ring projected with `projectPoint`, and a drop rejected
+when the cell is occupied. The grid rules live in
+`example/lib/place_board.dart` and are unit-tested headless.
+
 The backdrop rides the same pass: `sky` (a two-stop gradient anchored to the
 horizon, plus the colour below it), `background` when there is no sky, and
 `ground` (cells and grid lines, clipped at the near plane and to the
@@ -293,7 +321,7 @@ flutter run -d macos      # or an iOS / Android / desktop device
 ```
 
 On the picture: **drag to turn or orbit, pinch to scale or zoom**; the app bar
-has reset-view and play/pause, and a segmented button switches between four
+has reset-view and play/pause, and a segmented button switches between five
 modes:
 
 - **Sprites** — the house, the robot and the tree on a flat background, with
@@ -310,7 +338,11 @@ modes:
   sheet (`assets/helicopter_stack.png`, eight frames of one rotor quarter-turn)
   is played through two clips on the same strip, `idle` and `full`, and the
   `rotor` chip switches between them — `scene.update(dt)` steps the clip and
-  the GPU draws `object.frame`.
+  the GPU draws `object.frame`. A hero from the core example's frame atlas
+  (`assets/hero_frames.png`) runs along the front of the diorama with the two
+  clips taken as frame ranges of one stack — `idle` on frames 0–3 and `run` on
+  frames 4–11 — and a `hero: idle/run` chip switches it; it turns at the ends
+  of its line and faces the camera when stopped.
   The masks come from a `SpriteStackFootprintAtlas` built next to the slice
   atlas, so the shadows are the core's footprint (union of every slice).
 - **Drive** — a residential block you drive around: streets, sidewalks and
@@ -320,6 +352,14 @@ modes:
   (`SpriteStackFollowCamera`), a cutout that follows the car, and a bump
   against the houses and trees. Arrows / WASD on a keyboard, or the four hold
   buttons on screen.
+- **Place** — the picking and drag-to-move recipe: a 5×3 snap grid on a tile
+  floor (one ground cell per tile), trees, robots and small houses to arrange,
+  and a row of fixed houses behind them. **Tap** a prop to select it, **drag**
+  it to move it: the drop cell is projected with `scene.projectPoint` and turns
+  green when free or red when another prop holds it (then the prop stays where
+  it was), and dragging empty floor or pinching orbits and zooms the camera.
+  The grid rules are `PlaceBoard` (`example/lib/place_board.dart`), tested
+  headless by `example/test/place_board_test.dart`.
 - **Stress** — a crowd of 250–5000 props on an orbit camera, with chips for the
   outline pass, the shadow, the slice LOD and culling, and the frame counters:
   props drawn,

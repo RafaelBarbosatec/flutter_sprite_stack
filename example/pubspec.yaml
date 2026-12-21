@@ -31,4 +31,5 @@ flutter:
     - sprites/spaceship/slices.png
     - sprites/palmeira/slices.png
     - sprites/helicopter/frames.png
+    - sprites/hero/frames.png
     - sprites/helicopter/slices.png

@@ -4,7 +4,7 @@ description: Build complex games and scenarios with flutter_sprite_stack_gpu —
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.0"
+  version: "0.9.1"
 ---
 
 # Building worlds and games on the GPU renderer
@@ -85,6 +85,20 @@ no GPU context). The view is verified on a device.
 - **Cutout follows the hero.** `scene.cutout = SpriteStackSceneCutout(subject:,
   radius:, feather:)` set on the scene object that represents the player; switch
   `subject` when the controlled entity changes, set `null` for a free view.
+- **Interaction is Flutter + scene picking.** Gestures are ordinary Flutter
+  (`GestureDetector` around `SpriteStackGpuFrame`); the picking is the core
+  scene's and matches the GPU pixels because the projection is shared:
+  `scene.objectAt(pointer, size, padding:)` → prop under the finger (bounds,
+  nearest wins), `scene.groundPointAt(pointer, size)` → the ground point to
+  move it to, `scene.projectObject(object, size).bounds` and
+  `scene.projectPoint(...)` → overlay ring and drop-cell quad. Pointer
+  coordinates are **render-target pixels**: scale by `targetSide / boxSide`,
+  and remember the frame fills the box (`BoxFit.fill`) — with `contain`/`cover`
+  subtract the letterbox. For a "place furniture" game keep the snap/occupancy
+  rules in a plain Dart class (the example's `PlaceBoard`) and unit-test them:
+  tap selects, drag commits only to a free cell, a rejected drop leaves the prop
+  where it was. `objectAt` ignores culling, so check your own visibility rule
+  (or keep `minimumProjectedPixels` low in build/move modes).
 - **Groups for articulated props.** A car's steering wheels, a turret, a
   windmill rotor are `SpriteStackGroup`s on the **flat path**; the scene path
   takes one stack per prop. Use the scene for the world and a flat overlay pass
@@ -133,7 +147,13 @@ If the scene is over budget: raise `minimumProjectedPixels` (drop specks), keep
   give vertex counts to assert on).
 - `scene_budget.py` on the planned scene: no errors, slices/quads in budget.
 - `validate_stack.py --strict` on every asset (no gaps, no pivot drift, hard
-  alpha, slice 0 not empty).
+  alpha, slice 0 not empty). A clip that bounces or jumps keeps headroom: its
+  low frames leave top slices empty, which `--strict` flags — validate those
+  without it and note the reason.
+- If the game is interactive: the picking/placement rules have headless tests
+  (which cell a pointer maps to, blocked drops), and the drag was tried on a
+  device — `objectAt` is bounds-based, so check that the tap target feels right
+  with `pickPadding` and that the overlay ring lands on the art.
 - On device, with the on-screen stats: fps holds (60 on the example's Drive
   mode), `drawn` ≈ what you placed, `slicesDrawn < slicesTotal` when LOD is on,
   no startup error, rotation/orbit smooth, cutout follows the player, shadows

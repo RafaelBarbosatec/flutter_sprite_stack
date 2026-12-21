@@ -1,3 +1,23 @@
+## 0.9.1
+
+- `example/`: the Scene diorama now has an animated **hero** running along its
+  front. Its sheet (`assets/hero_frames.png`, 30 slices of 24×24, 12 frames)
+  holds both clips as frame ranges of one stack — `idle` on frames 0–3 and
+  `run` on frames 4–11 — played by a `SpriteStackAnimator` assigned to
+  `object.animation`, with a `hero: idle/run` chip; the hero turns around at
+  the ends of its line and faces the camera when stopped.
+- `example/`: new **Place** mode — tap to select, drag to move props on a 5×3
+  snap grid, with a projected drop cell that turns green (free) or red (taken,
+  the prop stays put) and orbit/zoom on the empty floor. The grid, clamp and
+  occupancy rules are `example/lib/place_board.dart`
+  (`PlaceBoard`), unit-tested headless by `example/test/place_board_test.dart`.
+- README + docs: a "Picking and dragging" section — `scene.objectAt`,
+  `groundPointAt`, `projectObject`, `projectPoint` and `scene.blocks` — and the
+  pointer-to-target-pixel mapping the example uses.
+- `flutter-sprite-stack-gpu-world` skill: the interaction pattern (picking,
+  drag-to-place, snap/occupancy rules kept testable) and an interactive check
+  in the done list.
+
 ## 0.9.0
 
 First public preview, published next to the core (`flutter_sprite_stack` 0.11.0).
