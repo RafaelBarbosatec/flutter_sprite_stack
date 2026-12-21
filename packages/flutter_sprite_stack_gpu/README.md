@@ -152,6 +152,12 @@ or painter. Each returned image is a fresh `ui.Image`; `SpriteStackGpuFrame`
 owns the ones it is given (paint, swap, dispose after the old frame is drawn,
 dispose the last on unmount), so nothing else needs to track them.
 
+What is **not** allocated per frame is the render target: the colour and depth
+textures come from a reusable ring of two per viewport size, cycled so the
+frame being drawn never reuses the texture the previous frame's image may still
+be compositing from. A steady frame rate allocates the target once; a resize
+retires the ring and builds a new one lazily (one target per frame).
+
 The geometry half can be reused without the GPU:
 
 ```dart
