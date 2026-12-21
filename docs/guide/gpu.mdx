@@ -112,6 +112,12 @@ SpriteStackGpuFrame(image: image);
 Render to a small target (the example uses 256×256) and let the widget scale it
 up. That is what keeps the silhouette stepped instead of anti-aliased.
 
+The render target itself is reused: the renderer keeps a ring of two colour +
+depth texture pairs per viewport size and cycles them, so a steady frame rate
+allocates no textures — only the command buffer, the vertex upload and the
+`ui.Image` handle per frame. The ring is why a frame can be drawn while the
+previous one is still travelling through the raster thread.
+
 ## Scenes on the GPU
 
 `renderScene` takes a core `SpriteStackScene` as it is — same camera,

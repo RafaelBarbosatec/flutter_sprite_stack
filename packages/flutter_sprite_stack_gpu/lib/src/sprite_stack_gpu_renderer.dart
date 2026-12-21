@@ -23,6 +23,16 @@ const String _kFrameInfoUniform = 'FrameInfo';
 const String _kTextureUniform = 'tex';
 const String _kCutoutUniform = 'Cutout';
 
+/// How many render targets the renderer cycles through (per viewport size).
+///
+/// Two, so a frame is never drawn into the texture whose image the framework
+/// may still be compositing from the previous frame: frame N goes into target
+/// A and is handed out as an image, frame N+1 draws into B while A travels
+/// through the raster thread, frame N+2 reuses A after the widget has already
+/// freed the old image. One target would both save a texture and risk tearing
+/// or a read-after-write on the device; the pool is here to be measured.
+const int _kTargetRing = 2;
+
 /// One stack to draw in a [SpriteStackGpuRenderer.render] call.
 ///
 /// The fields mirror the arguments of [SpriteStack.render]: the pose and
@@ -151,6 +161,13 @@ class GpuSpriteStackDraw {
 /// `await initialize()` once before the first [render] (loading the bundle is
 /// asynchronous); after that [render] is synchronous so it can be called from
 /// a frame callback.
+///
+/// The render targets (colour + depth) are reused: a ring of two per viewport
+/// size is allocated once and cycled, so a steady frame rate creates no
+/// textures — only the command buffer, the vertex upload and the `ui.Image`
+/// handle per frame. Two targets, not one, because the previous frame's image
+/// may still be on its way through the raster thread when the next frame
+/// starts drawing.
 class SpriteStackGpuRenderer {
   SpriteStackGpuRenderer({required this.atlas, this.footprints})
       : sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
@@ -185,6 +202,12 @@ class SpriteStackGpuRenderer {
   gpu.Texture? _atlasTexture;
   gpu.Texture? _footprintTexture;
   Future<void>? _initializing;
+
+  /// Reusable render targets, cycled per frame (see [_acquireTarget]).
+  final List<_GpuTarget> _targets = <_GpuTarget>[];
+  int _targetWidth = 0;
+  int _targetHeight = 0;
+  int _nextTarget = 0;
 
   /// The shader library loaded by [initialize]. Kept alive because the library
   /// owns the wrapped shaders.
@@ -289,7 +312,11 @@ class SpriteStackGpuRenderer {
   /// [draws] are painted in ascending [GpuSpriteStackDraw.depth], and inside a
   /// stack higher slices are in front of lower ones.
   ///
-  /// The returned image is owned by the caller: dispose it when done.
+  /// The returned image is owned by the caller: dispose it when done. The
+  /// colour and depth targets are reused (a ring of two per viewport size), so
+  /// the image is a fresh handle over a recycled texture — finish with it
+  /// before the same target comes round again, which is what
+  /// `SpriteStackGpuFrame`'s one-frame disposal deferral buys.
   ui.Image render({
     required int width,
     required int height,
@@ -334,7 +361,9 @@ class SpriteStackGpuRenderer {
   /// `saveLayer` + `dstOut`.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
-  /// owned by the caller, dispose it when done.
+  /// owned by the caller, dispose it when done — it wraps a target from the
+  /// renderer's reusable ring (see the class docs), not a texture allocated
+  /// for this frame.
   ///
   /// [ground] paints extra floor rectangles on top of the scene's own ground
   /// cells (streets, sidewalks, lawns — see [GpuGroundPatch]). They need a
@@ -406,26 +435,14 @@ class SpriteStackGpuRenderer {
     final hasShadows =
         shadows != null && !shadows.isEmpty && _footprintTexture != null;
 
-    final target = context.createTexture(
-      gpu.StorageMode.devicePrivate,
-      width,
-      height,
-      enableRenderTargetUsage: true,
-      enableShaderReadUsage: true,
-    );
-    final depthTexture = context.createTexture(
-      gpu.StorageMode.deviceTransient,
-      width,
-      height,
-      format: context.defaultDepthStencilFormat,
-      enableRenderTargetUsage: true,
-    );
+    final target = _acquireTarget(width, height);
+    final depthTexture = target.depth;
 
     final commands = context.createCommandBuffer();
     final pass = commands.createRenderPass(
       gpu.RenderTarget.singleColor(
         gpu.ColorAttachment(
-          texture: target,
+          texture: target.color,
           loadAction: gpu.LoadAction.clear,
           storeAction: gpu.StoreAction.store,
           clearValue: vm.Vector4(
@@ -571,7 +588,46 @@ class SpriteStackGpuRenderer {
     }
 
     commands.submit();
-    return target.asImage();
+    return target.color.asImage();
+  }
+
+  /// Picks the render target for the next frame, allocating the ring on first
+  /// use or after a size change.
+  ///
+  /// A viewport change retires the whole ring (the old textures are dropped and
+  /// collected); its replacement is filled lazily, one target per frame until
+  /// [_kTargetRing] is reached, so a resize costs a single allocation.
+  _GpuTarget _acquireTarget(int width, int height) {
+    final context = gpu.gpuContext;
+    if (width != _targetWidth || height != _targetHeight) {
+      _targets.clear();
+      _targetWidth = width;
+      _targetHeight = height;
+      _nextTarget = 0;
+    }
+    while (_targets.length < _kTargetRing) {
+      _targets.add(
+        _GpuTarget(
+          color: context.createTexture(
+            gpu.StorageMode.devicePrivate,
+            width,
+            height,
+            enableRenderTargetUsage: true,
+            enableShaderReadUsage: true,
+          ),
+          depth: context.createTexture(
+            gpu.StorageMode.deviceTransient,
+            width,
+            height,
+            format: context.defaultDepthStencilFormat,
+            enableRenderTargetUsage: true,
+          ),
+        ),
+      );
+    }
+    final target = _targets[_nextTarget % _targets.length];
+    _nextTarget++;
+    return target;
   }
 
   /// The `Cutout` uniform block of a pass: centre, radius, the inner edge of
@@ -743,6 +799,10 @@ class SpriteStackGpuRenderer {
   void dispose() {
     _atlasTexture = null;
     _footprintTexture = null;
+    _targets.clear();
+    _targetWidth = 0;
+    _targetHeight = 0;
+    _nextTarget = 0;
     _pipeline = null;
     _inkPipeline = null;
     _solidPipeline = null;
@@ -753,4 +813,13 @@ class SpriteStackGpuRenderer {
     _solidVertexShader = null;
     _library = null;
   }
+}
+
+/// One reusable render target: the colour texture a frame is drawn into and
+/// the depth texture that resolves its slices, allocated together.
+class _GpuTarget {
+  _GpuTarget({required this.color, required this.depth});
+
+  final gpu.Texture color;
+  final gpu.Texture depth;
 }
