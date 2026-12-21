@@ -592,6 +592,16 @@ class SpriteStackGpuRenderer {
       // The backdrop first: sky at depth 0 and the ground at 0.004..0.006, so
       // every prop (0.02 and up) paints over it.
       if (hasBackdrop) {
+        // Every block starts from a clean binding state. `flutter_gpu`'s pass
+        // keeps every texture binding it was handed (keyed by the shader's
+        // own binding, in an unordered_map) and re-posts all of them on each
+        // draw, so two shaders that sample a `tex` at the same descriptor slot
+        // collide and the map's iteration order decides the winner. Clearing
+        // here and re-binding what the block needs keeps each draw
+        // self-contained: without it the body pass sampled the ground's
+        // texture instead of the atlas (props came out as green silhouettes
+        // with only the ink outline showing).
+        pass.clearBindings();
         final solidStream = backdrop.vertices;
         final solidView = host.emplace(
           solidStream.buffer
@@ -613,6 +623,7 @@ class SpriteStackGpuRenderer {
       // and the patches and grid lines above, so the order the solid batch was
       // drawn in does not matter: the depth test keeps the patches on top.
       if (hasFloor) {
+        pass.clearBindings();
         final floorMesh = floor;
         final floorGpuTexture = floorTexture;
         final textureSettings = groundTexture;
@@ -646,6 +657,7 @@ class SpriteStackGpuRenderer {
       // the shadow colour and the mask's alpha is the coverage. They sit at
       // the bottom of each prop's band, under its outline and its body.
       if (hasShadows) {
+        pass.clearBindings();
         final shadowStream = shadows.vertices;
         final shadowView = host.emplace(
           shadowStream.buffer.asByteData(
@@ -677,6 +689,7 @@ class SpriteStackGpuRenderer {
       // sits between the body slices of the props behind and the ones they
       // belong to.
       if (hasInk) {
+        pass.clearBindings();
         final inkStream = ink.vertices;
         final inkView = host.emplace(
           inkStream.buffer
@@ -702,6 +715,7 @@ class SpriteStackGpuRenderer {
       }
 
       if (!batch.isEmpty) {
+        pass.clearBindings();
         final stream = batch.vertices;
         final vertexView = host.emplace(
           stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),

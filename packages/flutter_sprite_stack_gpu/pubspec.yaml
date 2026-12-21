@@ -3,7 +3,7 @@ description: >-
   A Flutter GPU renderer for flutter_sprite_stack: every cross-section is a
   textured quad in one vertex buffer, occluded by depth instead of a per-pixel
   loop in Dart.
-version: 0.9.3
+version: 0.9.4
 homepage: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 repository: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 topics:

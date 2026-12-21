@@ -1,3 +1,17 @@
+## 0.9.4
+
+- **Fix: a perspective ground texture no longer tints the props.** Each draw
+  block now starts from a clean binding state (`RenderPass.clearBindings()`)
+  and re-binds the vertex buffer, uniforms and texture it needs. `flutter_gpu`
+  keeps every texture binding a pass was handed — keyed by the shader's own
+  binding, in an unordered map — and re-posts all of them on every draw, so
+  two fragment shaders with a `tex` at the same descriptor slot collide and the
+  map's iteration order picks the winner. Adding the ground shader put a second
+  `tex` at slot 0: the body pass could then sample the grass image instead of
+  the atlas, and the props came out as flat green silhouettes with only the ink
+  outline showing. Scenes without a textured floor were unaffected because ink
+  and body bound the same atlas at that slot.
+
 ## 0.9.3
 
 - **Perspective ground texture in scene mode.** A `ground` whose `textureMode`
