@@ -21,6 +21,7 @@ class GpuSceneStats {
     this.shadowed = 0,
     this.cutouts = 0,
     this.groundCells = 0,
+    this.groundTextured = 0,
     this.groundPatches = 0,
     this.groundLines = 0,
     this.sky = false,
@@ -59,6 +60,10 @@ class GpuSceneStats {
   /// Ground cells the backdrop pass wrote.
   final int groundCells;
 
+  /// Quads of the perspective ground texture the backdrop pass wrote (zero
+  /// unless the scene's ground is in `SpriteStackGroundTextureMode.perspective`).
+  final int groundTextured;
+
   /// Ground patches the backdrop pass wrote (`renderScene(ground: ...)`).
   final int groundPatches;
 
@@ -86,6 +91,7 @@ class GpuSceneStats {
         shadowed: shadowed,
         cutouts: cutouts,
         groundCells: backdrop.cells,
+        groundTextured: backdrop.textured,
         groundPatches: backdrop.patches,
         groundLines: backdrop.lines,
         sky: backdrop.sky,
@@ -96,7 +102,8 @@ class GpuSceneStats {
       'behind $behindCamera, too small $tooSmall, '
       'slices $slicesDrawn/$slicesTotal, ink $outlined props/$inkQuads quads, '
       'shadow $shadowed props, cut $cutouts, '
-      'ground $groundCells cells + $groundPatches patches + $groundLines lines'
+      'ground $groundCells cells + $groundTextured textured quads + '
+      '$groundPatches patches + $groundLines lines'
       '${sky ? ', sky' : ''}';
 }
 

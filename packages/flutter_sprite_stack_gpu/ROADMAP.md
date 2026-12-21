@@ -11,18 +11,18 @@ the core (`flutter_sprite_stack`); this package owns the GPU paint and its
 performance path. The flat path and the scene path must keep the staircase
 silhouette.
 
-## Where we are (0.9.1)
+## Where we are (0.9.3)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
   `StackMotion`, `SliceCut`, `roll`, frames, outline, shadow.
 - **Scene path** — `renderScene(scene:)` on a core `SpriteStackScene`: sky,
-  ground (cells, checker, `colorAt`, mosaic texture, `GpuGroundPatch`), ground
-  shadows, ink outline, cutout window, slice LOD, culling, slice/footprint
-  atlases. Projection, picking and LOD decisions come from the core scene.
-- **Known gaps** — perspective ground texture and groups in `renderScene`;
-  every frame rebuilds its batches and allocates a target, a depth texture, a
-  host buffer and a command buffer; no device benchmark numbers are recorded
-  yet.
+  ground (cells, checker, `colorAt`, mosaic texture, perspective texture mesh,
+  `GpuGroundPatch`), ground shadows, ink outline, cutout window, slice LOD,
+  culling, slice/footprint atlases. Projection, picking and LOD decisions come
+  from the core scene. The render targets are a reusable ring (0.9.2, item 3).
+- **Known gaps** — groups in `renderScene`; every frame still rebuilds its
+  batches, allocates a host buffer, a command buffer and the `ui.Image` handle;
+  no device benchmark numbers are recorded yet.
 
 ## Measure first
 
@@ -99,12 +99,13 @@ share of unchanged props; moving camera → no regression; vertex counts identic
 
 ### 3. Reusable render target (proposal 4.6)
 
-- [ ] **Per-frame allocations in `_submit`.** Every call creates a colour
-      texture (render target + shader read), a depth texture, a command buffer
-      and a host buffer, then returns `target.asImage()`. The widget frees the
-      image one frame later. Keep a `GpuRenderTarget` (colour + depth + command
-      buffer + host buffer) owned by the caller and reused across frames,
-      sized to the largest viewport asked for.
+- [x] **Reuse the colour and depth textures** (0.9.2) — a ring of two targets
+      per viewport size, cycled per frame (the framework may still be
+      compositing the previous frame's image when the next one starts). Still
+      created per frame: the command buffer, the vertex host buffer and the
+      `ui.Image` handle.
+- [ ] **Reuse the command buffer and host buffer** — the other two per-frame
+      allocations; the ring currently recycles the textures only.
 - [ ] **Design the image contract.** `SpriteStackGpuFrame` currently *owns*
       the `ui.Image` it is handed (it disposes the previous frame). A reused
       target cannot be disposed by the widget: either the frame stays owned by
@@ -116,8 +117,6 @@ share of unchanged props; moving camera → no regression; vertex counts identic
 - [ ] **Measure**: allocations/GC pauses and memory during a 10 s run, plus
       frame time; if the API does not allow a persistent target, document the
       limitation and keep the current path.
-
-Estimativa: **M** (small code, device spike). First in the wave.
 
 ### 4. Entities and collisions (proposal 3.1, 3.3)
 
@@ -183,12 +182,11 @@ hero demo drives `idle`/`run` through the state machine instead of calling
 
 ## Then — 1.0 closeout
 
-- [ ] **Perspective ground texture in scene mode**
-      (`SpriteStackGroundTextureMode.perspective`) — the last core backdrop
-      feature the GPU path does not draw; the CPU scene stays the reference.
-      A new textured-ground pipeline samples `ground.texture.image` on one quad
-      using the core's `groundHomography`. This is also what a textured grass
-      field needs (`docs/guide/gpu.mdx`, "Not drawn yet").
+- [x] **Perspective ground texture in scene mode** (0.9.3) — a 48 px
+      screen-space mesh built like the CPU scene's (ray-cast corners, world uv),
+      `GroundQuadBatch`, `ground.vert`/`ground.frag`, and
+      `prepareGroundTexture(image)` for the async upload. The example's **Field**
+      mode is the acceptance demo.
 - [ ] **Groups in `renderScene`** — a scene object currently takes one stack
       (`object.stack` is mutable, the scene still draws one strip per prop);
       the flat path already merges a `SpriteStackGroup`.
@@ -202,11 +200,10 @@ hero demo drives `idle`/`run` through the state machine instead of calling
 - [ ] **Publish workflow** (`gpu-v*`) with trusted publishing, now that the
       package exists on pub.dev.
 
-Demo that proves the two scene gaps at once: a **grass field** — perspective
-grass texture on the floor, many small grass-tuft stacks swaying with
-`StackMotion` (wind phase from the tuft's world position), the hero from the
-core example running through it. The tufts themselves need no renderer code
-today; the textured floor is the piece being built.
+Demo that proved the textured floor: the example's **Field** mode — a grass
+tile under a perspective floor, 48 grass-tuft stacks swaying with `StackMotion`
+(wind phase from the tuft's world position) and the hero from the core example
+running through it.
 
 ## Later
 

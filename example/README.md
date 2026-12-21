@@ -33,6 +33,7 @@ its yellow band on the outer edge.
 | `palmeira/` | Imperial palm (trunk, arching fronds, coconuts) | 26 | 25×25 |
 | `helicopter/` | Animated attack helicopter (main + tail rotors, ordnance) | 24 | 68×76 |
 | `hero/` | Animated hero: 12-frame atlas (4 idle + 8 run frames of one strip) | 30 | 24×24 |
+| `field/` | Grass floor: tileable 64×64 grass tile + 8-slice grass tuft (for the GPU example's Field mode) | 8 | 16×16 |
 
 Regenerate a model with:
 
@@ -45,12 +46,20 @@ python3 make_frames.py
 
 cd sprites/hero       # animated: 4 idle + 8 run frames of one strip
 python3 make_frames.py
+
+cd sprites/field      # tileable grass tile + grass tuft strip (GPU example)
+python3 make_field.py
 ```
 
 `hero/make_frames.py` is self-contained (only Pillow and NumPy): it rigs the
 character from boxes and an ellipsoid, poses the limbs per frame and slices the
 voxels from the ground up, writing `frames.png`, `slices.png` and a
 `preview.png` contact sheet.
+
+`field/make_field.py` writes `grass_tile.png` (seamless: whole-frequency
+sinusoid noise plus blade strokes that wrap with modulo) and `tuft_stack.png`
+(7 thin blades over a small dark clump at ground level). Copy both into
+`packages/flutter_sprite_stack_gpu/example/assets/` after regenerating.
 
 Requires Python 3 with Pillow and NumPy. The palm script reads its export
 helpers from `sprites/_stack_export.py`, which in turn uses the slicer helpers

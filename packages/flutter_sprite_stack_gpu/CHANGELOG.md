@@ -1,3 +1,34 @@
+## 0.9.3
+
+- **Perspective ground texture in scene mode.** A `ground` whose `textureMode`
+  is `SpriteStackGroundTextureMode.perspective` now draws on the GPU the way
+  the CPU scene draws it: instead of cells, a screen-space mesh of 48 px quads
+  whose corners are ray-cast onto the plane, each carrying the world point
+  under it as its texture coordinate (`GpuBackdropBatch.addBackdrop(floor:)` +
+  the new `GroundQuadBatch`, `shaders/ground.vert` / `ground.frag`). The
+  flat `fill` still paints under the mesh; `GpuGroundPatch`es and the grid
+  lines stay above it (depths: `kGpuGroundDepth` < `kGpuGroundTextureDepth` <
+  `kGpuGroundPatchDepth` < `kGpuGroundLineDepth`). Scenes without an image, or
+  in the mosaic mode, keep the cells as before.
+- **`SpriteStackGpuRenderer.prepareGroundTexture(image)`** uploads the decoded
+  `ui.Image` to a GPU texture once (cached by the image's identity,
+  straight-alpha pixels); `hasGroundTexture(image)` reports it. `renderScene`
+  throws with an actionable message when a perspective floor's image was never
+  uploaded. The sampler follows the texture: `repeat` (tile vs decal) and
+  `filterQuality` (nearest vs bilinear — the upload has no mipmaps, so
+  `medium` is bilinear).
+- **Stats**: `GpuBackdropStats.textured` and `GpuSceneStats.groundTextured`
+  count the floor mesh quads.
+- **Example: Field mode** — a grass field: a tileable 64×64 grass tile
+  (`assets/grass_tile.png`) sampled by the perspective floor, 48 grass tufts
+  (`assets/tuft_stack.png`, an eight-slice sprite stack) swaying with
+  `StackMotion` (phase from the world position, so the wind travels) and the
+  hero running through it, with the horizon on screen. Both assets come from
+  `example/sprites/field/make_field.py`. The mode selector scrolls
+  horizontally now that there are six modes.
+- Docs: README and the GPU guide gained a "Textured ground" section; the
+  runtime/world skills cover the upload; the GPU roadmap checks the item off.
+
 ## 0.9.2
 
 - **Reusable render targets.** `SpriteStackGpuRenderer` no longer creates a

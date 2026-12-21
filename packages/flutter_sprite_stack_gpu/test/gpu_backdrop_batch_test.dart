@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
@@ -434,7 +436,7 @@ void main() {
       _expectPoint(batch, 5, 60, 60);
       for (var i = 0; i < 6; i++) {
         _expectColor(batch, i, const Color(0xFF33512F));
-        expect(_depth(batch, i), closeTo(kGpuGroundDepth, 1e-6));
+        expect(_depth(batch, i), closeTo(kGpuGroundPatchDepth, 1e-6));
       }
       _expectPoint(batch, 6, 90, 110);
       _expectPoint(batch, 8, 110, 90);
@@ -523,11 +525,250 @@ void main() {
     });
   });
 
-  test('the backdrop depths stay under the prop bands', () {
+  group('GpuBackdropBatch perspective ground', () {
+    test('the mesh covers the floor and every corner carries its world uv',
+        () async {
+      final texture = SpriteStackGroundTexture.image(
+        await _image(),
+        tileSize: 100,
+      );
+      final scene = _scene(
+        ground: SpriteStackGround(
+          extent: 100,
+          step: 0,
+          cellSize: 0,
+          texture: texture,
+          textureMode: SpriteStackGroundTextureMode.perspective,
+        ),
+      );
+      final batch = SolidQuadBatch();
+      final floor = GroundQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        scene,
+        _size,
+        batch,
+        floor: floor,
+      );
+
+      // 200 px / 48 px = 5 cells across, 5 down, all facing the camera.
+      expect(stats.textured, 25);
+      expect(floor.vertexCount, 25 * 6);
+      // The cells were replaced by the mesh, as in the core scene.
+      expect(stats.cells, 0);
+      expect(batch.isEmpty, isTrue);
+
+      // The top-left cell: screen (0, 0) is world (-100, 100) on this 1:1
+      // top-down camera, so its uv is world / tileSize.
+      _expectGround(floor, 0, 0, 0, -1, 1);
+      _expectGround(floor, 1, 48, 0, -0.52, 1);
+      _expectGround(floor, 2, 48, 48, -0.52, 0.52);
+      _expectGround(floor, 3, 0, 0, -1, 1);
+      _expectGround(floor, 4, 48, 48, -0.52, 0.52);
+      _expectGround(floor, 5, 0, 48, -1, 0.52);
+      for (var i = 0; i < floor.vertexCount; i++) {
+        expect(
+          floor.vertices[i * kGroundVertexFloats + 8],
+          closeTo(kGpuGroundTextureDepth, 1e-6),
+        );
+      }
+    });
+
+    test('a texture offset shifts the uv, not the mesh', () async {
+      final texture = SpriteStackGroundTexture.image(
+        await _image(),
+        tileSize: 100,
+        offset: const Offset(40, -20),
+      );
+      final floor = GroundQuadBatch();
+      const GpuBackdropBatch().addBackdrop(
+        _scene(
+          ground: SpriteStackGround(
+            extent: 100,
+            step: 0,
+            cellSize: 0,
+            texture: texture,
+            textureMode: SpriteStackGroundTextureMode.perspective,
+          ),
+        ),
+        _size,
+        SolidQuadBatch(),
+        floor: floor,
+      );
+      // Vertex 0 is world (-100, 100): uv = ((-100 - 40)/100, (100 + 20)/100).
+      _expectGroundUv(floor, 0, -1.4, 1.2);
+    });
+
+    test('cells stay when the texture has no image to sample', () async {
+      final texture = SpriteStackGroundTexture(
+        width: 1,
+        height: 1,
+        rgba: Uint8List.fromList(const <int>[255, 0, 0, 255]),
+        tileSize: 100,
+      );
+      final batch = SolidQuadBatch();
+      final floor = GroundQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(
+          ground: SpriteStackGround(
+            extent: 100,
+            step: 0,
+            cellSize: 50,
+            texture: texture,
+            textureMode: SpriteStackGroundTextureMode.perspective,
+          ),
+        ),
+        _size,
+        batch,
+        floor: floor,
+      );
+      expect(stats.textured, 0);
+      expect(floor.isEmpty, isTrue);
+      expect(stats.cells, 16);
+    });
+
+    test('the floor fill lands under the mesh at the cell depth', () async {
+      final texture = SpriteStackGroundTexture.image(
+        await _image(),
+        tileSize: 100,
+      );
+      final batch = SolidQuadBatch();
+      final floor = GroundQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(
+          ground: SpriteStackGround(
+            extent: 100,
+            step: 0,
+            cellSize: 0,
+            fill: const Color(0xFF203A1A),
+            texture: texture,
+            textureMode: SpriteStackGroundTextureMode.perspective,
+          ),
+        ),
+        _size,
+        batch,
+        floor: floor,
+      );
+      expect(stats.textured, greaterThan(0));
+      expect(batch.isEmpty, isFalse);
+      for (var i = 0; i < batch.vertexCount; i++) {
+        expect(_depth(batch, i), closeTo(kGpuGroundDepth, 1e-6));
+        _expectColor(batch, i, const Color(0xFF203A1A));
+      }
+    });
+
+    test('the mesh stops at the horizon', () async {
+      final texture = SpriteStackGroundTexture.image(
+        await _image(),
+        tileSize: 100,
+      );
+      final scene = _scene(
+        // Shallow enough that the horizon sits inside the viewport.
+        camera: SpriteStackCamera.orbit(yaw: 0, pitch: 0.25, distance: 300),
+        ground: SpriteStackGround(
+          extent: 100,
+          step: 0,
+          cellSize: 0,
+          texture: texture,
+          textureMode: SpriteStackGroundTextureMode.perspective,
+        ),
+      );
+      final floor = GroundQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        scene,
+        _size,
+        SolidQuadBatch(),
+        floor: floor,
+      );
+      // A tilted camera sees the sky: cells whose corners miss the plane are
+      // dropped, so the mesh covers less than the whole viewport and never
+      // reaches above the horizon.
+      expect(stats.textured, greaterThan(0));
+      expect(stats.textured, lessThan(25));
+      final horizon = scene.horizonY(_size);
+      var minY = double.infinity;
+      for (var i = 0; i < floor.vertexCount; i++) {
+        final y = floor.vertices[i * kGroundVertexFloats + 5];
+        if (y < minY) minY = y;
+      }
+      expect(minY, greaterThanOrEqualTo(horizon - 1e-6));
+    });
+
+    test('grid lines and patches keep their own depths above the mesh',
+        () async {
+      final texture = SpriteStackGroundTexture.image(
+        await _image(),
+        tileSize: 100,
+      );
+      final batch = SolidQuadBatch();
+      final floor = GroundQuadBatch();
+      final stats = const GpuBackdropBatch().addBackdrop(
+        _scene(
+          ground: SpriteStackGround(
+            extent: 100,
+            step: 50,
+            cellSize: 0,
+            texture: texture,
+            textureMode: SpriteStackGroundTextureMode.perspective,
+          ),
+        ),
+        _size,
+        batch,
+        patches: const <GpuGroundPatch>[
+          GpuGroundPatch(
+            rect: Rect.fromLTRB(-10, -10, 10, 10),
+            color: Color(0xFF33512F),
+          ),
+        ],
+        floor: floor,
+      );
+      expect(stats.textured, greaterThan(0));
+      expect(stats.patches, 1);
+      expect(stats.lines, greaterThan(0));
+    });
+  });
+
+  test('the backdrop depths stay ordered and under the prop bands', () {
     expect(kGpuSkyDepth, lessThan(kGpuGroundDepth));
-    expect(kGpuGroundDepth, lessThan(kGpuGroundLineDepth));
+    expect(kGpuGroundDepth, lessThan(kGpuGroundTextureDepth));
+    expect(kGpuGroundTextureDepth, lessThan(kGpuGroundPatchDepth));
+    expect(kGpuGroundPatchDepth, lessThan(kGpuGroundLineDepth));
     expect(kGpuGroundLineDepth, lessThan(kGpuPropDepthLow));
   });
+}
+
+Future<Image> _image() {
+  final completer = Completer<Image>();
+  decodeImageFromPixels(
+    Uint8List.fromList(const <int>[255, 255, 255, 255]),
+    1,
+    1,
+    PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
+}
+
+void _expectGround(
+  GroundQuadBatch batch,
+  int vertex,
+  double x,
+  double y,
+  double u,
+  double v,
+) {
+  final data = batch.vertices;
+  final at = vertex * kGroundVertexFloats;
+  expect(data[at + 4], closeTo(x, 0.05), reason: 'x of vertex $vertex');
+  expect(data[at + 5], closeTo(y, 0.05), reason: 'y of vertex $vertex');
+  expect(data[at + 6], closeTo(u, 0.01), reason: 'u of vertex $vertex');
+  expect(data[at + 7], closeTo(v, 0.01), reason: 'v of vertex $vertex');
+}
+
+void _expectGroundUv(GroundQuadBatch batch, int vertex, double u, double v) {
+  final data = batch.vertices;
+  final at = vertex * kGroundVertexFloats;
+  expect(data[at + 6], closeTo(u, 0.01), reason: 'u of vertex $vertex');
+  expect(data[at + 7], closeTo(v, 0.01), reason: 'v of vertex $vertex');
 }
 
 SpriteStackScene _scene({
