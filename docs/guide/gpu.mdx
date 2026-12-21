@@ -112,6 +112,12 @@ SpriteStackGpuFrame(image: image);
 Render to a small target (the example uses 256×256) and let the widget scale it
 up. That is what keeps the silhouette stepped instead of anti-aliased.
 
+The render target itself is reused: the renderer keeps a ring of two colour +
+depth texture pairs per viewport size and cycles them, so a steady frame rate
+allocates no textures — only the command buffer, the vertex upload and the
+`ui.Image` handle per frame. The ring is why a frame can be drawn while the
+previous one is still travelling through the raster thread.
+
 ## Scenes on the GPU
 
 `renderScene` takes a core `SpriteStackScene` as it is — same camera,
@@ -154,6 +160,41 @@ renderer reads.
 `GpuSceneBatch` is the headless half — it turns `scene.objects` into the vertex
 stream with the core scene's own projection, so the geometry can be unit tested
 without a GPU.
+
+### Textured ground
+
+The perspective ground texture (`SpriteStackGroundTextureMode.perspective`)
+samples one image over the floor instead of per-cell colours. On the GPU it is
+the same construction as the CPU reference: a screen-space mesh of 48 px quads
+whose corners are ray-cast onto the plane, each carrying the world point under
+it as its texture coordinate, so the mapping is exact without a cell grid.
+
+The image has to be uploaded once (a `ui.Image` hands out its pixels
+asynchronously) and then the scene's ground simply points at the texture:
+
+```dart
+final texture = SpriteStackGroundTexture.image(grassImage, tileSize: 64);
+await renderer.prepareGroundTexture(grassImage);
+
+scene.ground = SpriteStackGround(
+  extent: 700,
+  step: 0,
+  cellSize: 64,
+  fill: const Color(0xFF3B6A30),
+  texture: texture,
+  textureMode: SpriteStackGroundTextureMode.perspective,
+);
+```
+
+`renderScene` throws if a perspective ground's image was never uploaded; the
+upload is keyed by the image's identity, so calling it again is free.
+`texture.repeat` selects tiling or a decal (outside one tile the floor is left
+untouched), `texture.filterQuality` picks nearest or bilinear (the upload has no
+mipmaps, so `medium` is bilinear here), and `texture.tileSize` / `texture.offset`
+place the tile in world units. The floor's flat `fill` still paints under the
+mesh, ground patches and grid lines stay above it, and the quad count lands in
+`lastSceneStats.groundTextured`. The example's **Field** mode is the whole
+recipe: a grass tile, swaying tufts and the hero.
 
 ## Picking and dragging
 
@@ -235,8 +276,8 @@ See [Animation & Cutaways](/guide/animation) for the core API.
 
 ## Running the example
 
-The example is an interactive demo (Sprites, Scene, Stress, Drive and Place
-modes) on a 256×256 target. Platform runners are not checked in; generate them
+The example is an interactive demo (Sprites, Scene, Stress, Drive, Place and
+Field modes) on a 256×256 target. Platform runners are not checked in; generate them
 once and run on a device:
 
 ```bash
@@ -251,8 +292,6 @@ no Impeller context, so the renderer itself only runs on a device.
 
 ## Not drawn yet
 
-- **The perspective ground texture** (`SpriteStackGroundTextureMode.perspective`)
-  in scene mode — cells still take the texture's mosaic colours.
 - **Groups in the scene path** — groups are a flat-path draw.
 
 The rest of the core's feature set (outline, shadow, `StackMotion`, `SliceCut`,

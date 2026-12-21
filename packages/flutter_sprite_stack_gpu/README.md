@@ -152,6 +152,12 @@ or painter. Each returned image is a fresh `ui.Image`; `SpriteStackGpuFrame`
 owns the ones it is given (paint, swap, dispose after the old frame is drawn,
 dispose the last on unmount), so nothing else needs to track them.
 
+What is **not** allocated per frame is the render target: the colour and depth
+textures come from a reusable ring of two per viewport size, cycled so the
+frame being drawn never reuses the texture the previous frame's image may still
+be compositing from. A steady frame rate allocates the target once; a resize
+retires the ring and builds a new one lazily (one target per frame).
+
 The geometry half can be reused without the GPU:
 
 ```dart
@@ -235,9 +241,32 @@ depth slot reserved under the body slices — so ink covers the props behind,
 is covered by its own art, and the counters show up as
 `renderer.lastSceneStats.outlined` / `inkQuads`.
 
-Not drawn yet in scene mode: the perspective ground texture
-(`SpriteStackGroundTextureMode.perspective`) — cells still take the texture's
-mosaic colours. The CPU scene remains the reference for that pass.
+The perspective ground texture (`SpriteStackGroundTextureMode.perspective`) is
+drawn the way the core scene draws it: instead of cells, `GpuBackdropBatch`
+builds a screen-space mesh of 48-pixel quads whose corners were ray-cast onto
+the plane, each carrying the world coordinate of the point under it as its
+texture coordinate (`GroundQuadBatch`, `kGpuGroundTextureDepth`). The texture
+samples a GPU texture uploaded once with `await renderer.prepareGroundTexture(image)`
+— without that upload `renderScene` throws, because a frame without its pixels
+is a bug in the call order — and the quad count lands in
+`renderer.lastSceneStats.groundTextured`. The floor's flat `fill` still sits
+under the mesh, while `GpuGroundPatch`es and the grid lines stay above it. The
+texture's `repeat` and `filterQuality` drive the sampler (`true` → repeat, else
+a decal that discards outside the tile); there are no mipmaps in the upload, so
+`FilterQuality.medium` is bilinear here.
+
+```dart
+final texture = SpriteStackGroundTexture.image(grassImage, tileSize: 64);
+await renderer.prepareGroundTexture(grassImage); // once, when loading
+scene.ground = SpriteStackGround(
+  extent: 700,
+  step: 0,
+  cellSize: 64,
+  fill: const Color(0xFF3B6A30),
+  texture: texture,
+  textureMode: SpriteStackGroundTextureMode.perspective,
+);
+```
 
 ## Groups
 
@@ -321,7 +350,7 @@ flutter run -d macos      # or an iOS / Android / desktop device
 ```
 
 On the picture: **drag to turn or orbit, pinch to scale or zoom**; the app bar
-has reset-view and play/pause, and a segmented button switches between five
+has reset-view and play/pause, and a segmented button switches between six
 modes:
 
 - **Sprites** — the house, the robot and the tree on a flat background, with
@@ -360,6 +389,14 @@ modes:
   it was), and dragging empty floor or pinching orbits and zooms the camera.
   The grid rules are `PlaceBoard` (`example/lib/place_board.dart`), tested
   headless by `example/test/place_board_test.dart`.
+- **Field** — the perspective grass floor: a tileable 64×64 grass texture
+  (`assets/grass_tile.png`) under the scene, one tile per 64 world units, over
+  a sky whose horizon is on screen. The hero runs through it and a scatter of
+  grass tufts (`assets/tuft_stack.png`, an eight-slice sprite stack) sways with
+  `StackMotion`, each tuft's `phase` taken from its world position so the sway
+  reads as a wind wave. The image is uploaded once with
+  `renderer.prepareGroundTexture` before the first frame. Both assets come
+  from `example/sprites/field/make_field.py`.
 - **Stress** — a crowd of 250–5000 props on an orbit camera, with chips for the
   outline pass, the shadow, the slice LOD and culling, and the frame counters:
   props drawn,
@@ -391,5 +428,8 @@ the core animator landed, but the scene still draws one strip per prop at a
 time). The slice LOD (`sliceStep`) works in both modes, and so do the outline,
 the ground shadow (it needs a `SpriteStackFootprintAtlas`), `StackMotion`,
 `SliceCut`, `roll` and the cutout window. In scene mode the perspective ground
-texture is still missing too. That pass is the next milestone, together with a
-device benchmark of the stress scene.
+texture landed too (see above, `Field` mode in the example). What is left is a
+device benchmark of the stress scene and groups in `renderScene`. The queue
+for what comes after (per-frame allocation reuse, static/dynamic batching,
+instancing, the animation state machine, entities, then 1.0) is the
+[ROADMAP](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/packages/flutter_sprite_stack_gpu/ROADMAP.md).

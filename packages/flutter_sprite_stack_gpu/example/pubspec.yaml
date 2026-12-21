@@ -31,3 +31,5 @@ flutter:
     - assets/wheel_right_stack.png
     - assets/helicopter_stack.png
     - assets/hero_frames.png
+    - assets/grass_tile.png
+    - assets/tuft_stack.png

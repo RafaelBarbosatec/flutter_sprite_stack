@@ -12,6 +12,8 @@ The core types (`SpriteStack`, `SpriteStackGroup`, `SpriteStackScene`,
 ```dart
 SpriteStackGpuRenderer({required SpriteStackAtlas atlas, SpriteStackFootprintAtlas? footprints})
 Future<void> initialize()                      // idempotent; await before the first render
+Future<void> prepareGroundTexture(ui.Image image) // once, for a perspective ground
+bool hasGroundTexture(ui.Image image)
 bool get isInitialized
 gpu.ShaderLibrary? get shaderLibrary
 GpuSceneStats get lastSceneStats               // set by the last renderScene
@@ -30,6 +32,15 @@ void dispose()
 `render` and `renderScene` **throw** if `initialize()` has not completed. Both
 return a fresh `ui.Image` owned by the caller. `renderScene` also paints the
 scene's `sky`/`background`, `ground` cells + grid lines and `ground:` patches.
+
+A `ground` in `SpriteStackGroundTextureMode.perspective` is drawn as the CPU
+scene draws it: a 48 px screen-space mesh whose corners are ray-cast onto the
+plane, sampling one image. The image must be uploaded first with
+`await renderer.prepareGroundTexture(ground.texture.image)` — the upload is
+asynchronous, cached by the image's identity, and `renderScene` **throws** if
+the scene's perspective ground has no uploaded image. The texture's `repeat`
+(tile vs decal), `filterQuality` (nearest vs bilinear; there are no mipmaps)
+and `tileSize`/`offset` (world units) drive the sampler and the uv mapping.
 
 `renderScene` consumes the scene as-is: camera, `zoom`, `objects`, culling
 (`minimumProjectedPixels`), `sliceLod` / `sliceLodPixels`, `drawOutlines`,
@@ -136,20 +147,31 @@ sorts back to front by depth and assigns each prop a depth band.
 ### `GpuSceneStats`
 
 `drawn`, `culled`, `behindCamera`, `tooSmall`, `slicesDrawn`, `slicesTotal`,
-`outlined`, `inkQuads`, `shadowed`, `cutouts`, `groundCells`, `groundPatches`,
-`groundLines`, `sky`.
+`outlined`, `inkQuads`, `shadowed`, `cutouts`, `groundCells`, `groundTextured`,
+`groundPatches`, `groundLines`, `sky`.
 
 ### `GpuBackdropBatch` / `SolidQuadBatch`
 
 ```dart
 const GpuBackdropBatch()
 GpuBackdropStats addBackdrop(SpriteStackScene scene, Size size, SolidQuadBatch batch,
-                             {List<GpuGroundPatch>? patches})
+                             {List<GpuGroundPatch>? patches,
+                              GroundQuadBatch? floor})
 ```
 
 `SolidQuadBatch`: `addTriangle` / `addQuad` helpers, `vertexCount`,
 `triangleCount`, `vertices` (`kSolidVertexFloats` floats each), `isEmpty`,
 `clear()`.
+
+`GroundQuadBatch` is the textured floor stream of that pass (`addQuad` takes
+the four screen corners and their four uv corners, in tile units; tint white by
+default): `vertexCount`, `triangleCount`, `vertices` (`kGroundVertexFloats == 9`
+floats each: r, g, b, a, x, y, u, v, depth), `isEmpty`, `clear()`.
+`GpuBackdropStats` counts the mesh quads in `textured`.
+
+Backdrop depths: `kGpuSkyDepth` < `kGpuGroundDepth` (cells and the floor fill)
+< `kGpuGroundTextureDepth` (perspective mesh) < `kGpuGroundPatchDepth`
+(`GpuGroundPatch`) < `kGpuGroundLineDepth` < `kGpuPropDepthLow`.
 
 ## Atlases
 

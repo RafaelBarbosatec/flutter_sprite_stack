@@ -1,0 +1,246 @@
+# Roadmap — `flutter_sprite_stack_gpu`
+
+Where the GPU renderer goes next, in build order. The input is the proposal in
+[Proposta_Evolucao_flutter_sprite_stack_gpu.md](Proposta_Evolucao_flutter_sprite_stack_gpu.md);
+it was audited against the code (0.9.x) and the items the code already covers
+are not repeated here — the adjustments are noted inline.
+
+Guiding constraint: this is a **2.5D sprite-stack renderer**, not an engine.
+The scene model, gameplay helpers and everything both renderers share live in
+the core (`flutter_sprite_stack`); this package owns the GPU paint and its
+performance path. The flat path and the scene path must keep the staircase
+silhouette.
+
+## Where we are (0.9.3)
+
+- **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
+  `StackMotion`, `SliceCut`, `roll`, frames, outline, shadow.
+- **Scene path** — `renderScene(scene:)` on a core `SpriteStackScene`: sky,
+  ground (cells, checker, `colorAt`, mosaic texture, perspective texture mesh,
+  `GpuGroundPatch`), ground shadows, ink outline, cutout window, slice LOD,
+  culling, slice/footprint atlases. Projection, picking and LOD decisions come
+  from the core scene. The render targets are a reusable ring (0.9.2, item 3).
+- **Known gaps** — groups in `renderScene`; every frame still rebuilds its
+  batches, allocates a host buffer, a command buffer and the `ui.Image` handle;
+  no device benchmark numbers are recorded yet.
+
+## Measure first
+
+No optimisation lands without a before/after on a device.
+
+- [ ] **Device baseline** — run the example's Stress presets (250–5000 props)
+      and Scene/Drive in release/profile on at least one Android device and
+      record in this file: fps, Dart time of `renderScene` (`_cpuMs`), drawn /
+      culled / slicesDrawn / slicesTotal / inkQuads, and peak memory. The
+      proposal's scenarios A–D (5 000 repeated trees, 500 animated characters,
+      10 000 mixed props, 2 000 particles) become presets as the features that
+      need them land.
+- [ ] **Benchmark harness in the example** — a "Bench" preset set that runs a
+      fixed camera path for N frames and prints a single line per run, so two
+      builds can be compared without reading a live fps counter.
+
+## Now — the five items
+
+The five from the proposal's conclusion, re-checked against the code. They are
+listed in the proposal's order; the recommended attack order is
+**3 → 2 → 5 → 4 → 1** (per-frame allocations first because they are cheap to
+fix and they pollute every measurement; then static geometry; the state machine
+and the entity layer are core-side, independent of the renderer; instancing
+last, once the numbers say CPU vertex build is what is left).
+
+### 1. GPU instancing (proposal 4.3)
+
+The renderer already submits **one draw call per pass** (backdrop, shadows, ink,
+body) for the whole scene: the win here is not fewer draw calls, it is not
+*generating* a slice's vertices per prop on the CPU.
+
+Audit: the projection is baked on the CPU — `GpuSceneBatch` / `SliceQuadBatch`
+write screen-space quads for every slice of every prop every frame, and
+`slice.vert` consumes positions that are already in target pixels. Two
+consequences:
+
+- Instancing only pays if the vertex shader takes over the projection
+  (per-frame view/projection uniform + per-instance transform and slice
+  params), so a stack's slice geometry is built once and reused.
+- Per-prop yaw/pitch/scale/spacing and the slice LOD step vary per instance,
+  so the per-instance record needs those (or a per-LOD mesh), and the ink and
+  shadow passes are separate instances again.
+
+Open question before any code: does the `flutter_gpu` API of the supported
+Flutter (3.47+) expose an instance count / per-instance vertex stream in
+`RenderPass.draw`? Check the SDK on a device first; if it does not, the same
+CPU saving is still reachable by caching per-stack vertex data and applying
+transforms in the vertex shader in one big buffer — measure both.
+
+Estimativa: **L** (shader + batch + atlas record redesign). Last in the wave.
+
+### 2. Static/dynamic batching (proposal 4.1, 4.2)
+
+- [ ] **Reuse the batch backing buffers.** `render()` / `renderScene()` create
+      fresh `SliceQuadBatch` / `SolidQuadBatch` objects each call, so the
+      growable `Float32List` starts at zero and re-allocates every frame
+      (`SliceQuadBatch.clear()` already keeps the buffer — the renderer just
+      never uses it). Keep the batches on the renderer and `clear()` them.
+- [ ] **Cache static geometry.** A prop whose stack, frame, slice step, cut,
+      motion phase-independent pose and camera projection did not change
+      produces the same quads. With a still camera (paused orbit, decoration
+      mode, the Place mode while dragging one prop) that is most of the scene.
+      Key each prop's slice range by a hash of the inputs it depends on
+      (camera basis is part of it), rebuild only the dirty ranges, and flag
+      what changed for the upload.
+- [ ] **Projection in the shader is the enabler.** While the camera projection
+      is baked into the vertices, a moving orbit camera invalidates every prop
+      every frame, so "static" only helps a still camera. Moving the camera
+      basis into a uniform is what makes a prop's geometry depend on the prop
+      alone — do this together with (1) or right before it.
+
+Acceptance: stress scene with the camera still → Dart time drops with the
+share of unchanged props; moving camera → no regression; vertex counts identical.
+
+### 3. Reusable render target (proposal 4.6)
+
+- [x] **Reuse the colour and depth textures** (0.9.2) — a ring of two targets
+      per viewport size, cycled per frame (the framework may still be
+      compositing the previous frame's image when the next one starts). Still
+      created per frame: the command buffer, the vertex host buffer and the
+      `ui.Image` handle.
+- [ ] **Reuse the command buffer and host buffer** — the other two per-frame
+      allocations; the ring currently recycles the textures only.
+- [ ] **Design the image contract.** `SpriteStackGpuFrame` currently *owns*
+      the `ui.Image` it is handed (it disposes the previous frame). A reused
+      target cannot be disposed by the widget: either the frame stays owned by
+      the renderer (new `SpriteStackGpuFrame.target(...)` or an `ownsImage`
+      flag), or `target.image` is a fresh lightweight wrapper per frame over
+      the same texture. Check on a device what `Texture.asImage()` costs and
+      whether an `ui.Image` handed to the framework can be re-rendered while
+      the previous frame is still on screen — this is a spike, not a guess.
+- [ ] **Measure**: allocations/GC pauses and memory during a 10 s run, plus
+      frame time; if the API does not allow a persistent target, document the
+      limitation and keep the current path.
+
+### 4. Entities and collisions (proposal 3.1, 3.3)
+
+Mostly **core**, not this package: gameplay must stay renderer-independent.
+
+Already in the core (do not re-specify): `SpriteStackSceneObject` with a
+box collider derived from the volume or an explicit `size`/`offset`/`height`,
+`trigger` volumes, swept `scene.move` with slide and `capsuleAxis` (capsule
+sweep), `scene.blocks`, `raycast`, `raycastGround`, `hasLineOfSight`,
+`inFieldOfView`, `collisionsAt`, the collision tracker, `SpriteStackWorldBounds`.
+
+Missing, worth adding (all additive):
+
+- [ ] **Collision layers / masks** — a bitmask pair on the collider, honoured
+      by `move`, `blocks`, `collisionsAt` and the rays; the scene skips bodies
+      that do not match instead of filtering every result.
+- [ ] **Spatial hash broadphase** — `collisionBodies` is rebuilt from every
+      object on every query and `move()` substeps walk that list; fine for a
+      diorama, not for a hundred NPCs. A grid keyed by cell, rebuilt on
+      request/invalidated on change, inside the core.
+- [ ] **Authored circle/capsule colliders** — queries already take a radius
+      and a capsule axis; the proxy itself is only a yaw-rotated box. A
+      `shape` on `SpriteStackCollider` avoids a box stand-in for round props.
+- [ ] **Optional entity layer** — a thin, optional `SpriteStackEntity`
+      (transform + stack view + animation + collider + controller callback)
+      over the scene object, so a game writes characters and NPCs without
+      reaching into every field. Not an ECS: no engine rewrite, and using the
+      scene without it must stay the default. Wait for the café game to tell
+      us the shape this should have.
+
+### 5. Animation state machine (proposal 3.2)
+
+Core as well (`SpriteStackAnimator` is consumed by both renderers through
+`object.animation`).
+
+Already there: `SpriteStackClip` (own strip or `firstFrame`/`frameCount` range
+of a shared sheet, `frameDuration`, `loop`, `pingPong`), `SpriteStackAnimator`
+(named clips, `play(name, restart:)`, `stop`, `reset`, `update(dt)`, `frame`,
+`stack`, `isFinished`, `onComplete`, `onFrame`), and the hero demo using two
+clips as ranges of one sheet.
+
+Missing:
+
+- [ ] **States and transitions** — a small pure-Dart state machine on top of
+      the animator: states name a clip plus a `speed` multiplier; transitions
+      are `from → to` guarded by a condition over parameters/triggers
+      (`isMoving`, `grounded`, `attackPressed`) or by a finished one-shot
+      clip; `trigger(name)` and `setParameter(key, value)` are the entry
+      points. One `update(dt)` call; no ticker of its own.
+- [ ] **Named frame events** — `events: {2: 'footstep', 5: 'attackHit'}` per
+      clip, fired once per pass even when `dt` skips several frames (walk the
+      frames crossed instead of only reporting the landing frame).
+- [ ] **Playback controls** — speed multiplier and reverse in the animator
+      itself (`reverse: true` is a sign flip in the clock), so both renderers
+      inherit it.
+- [ ] **Blending**: out of scope for now. Two sprite stacks cannot cross-fade
+      by interpolation without drawing both; if it is ever needed it is a
+      cross-fade of opacity for one or two frames, not a blend of frames.
+
+Acceptance: unit tests headless (the animator's tests live in the core); the
+hero demo drives `idle`/`run` through the state machine instead of calling
+`play` by hand.
+
+## Then — 1.0 closeout
+
+- [x] **Perspective ground texture in scene mode** (0.9.3) — a 48 px
+      screen-space mesh built like the CPU scene's (ray-cast corners, world uv),
+      `GroundQuadBatch`, `ground.vert`/`ground.frag`, and
+      `prepareGroundTexture(image)` for the async upload. The example's **Field**
+      mode is the acceptance demo.
+- [ ] **Groups in `renderScene`** — a scene object currently takes one stack
+      (`object.stack` is mutable, the scene still draws one strip per prop);
+      the flat path already merges a `SpriteStackGroup`.
+- [ ] **Device parity test** — render the same scene with the CPU scene and
+      the GPU renderer on a device and diff the frames (guided by the core's
+      software rasteriser as the reference); not possible on CI.
+- [ ] **Device benchmark numbers in the repo** — the baseline above, after the
+      wave, with device/Flutter/GPU written down.
+- [ ] **API freeze review** + docs pass.
+- [ ] **Flutter matrix**: 3.47.x and 3.50.3 (CI runs 3.50.3 today).
+- [ ] **Publish workflow** (`gpu-v*`) with trusted publishing, now that the
+      package exists on pub.dev.
+
+Demo that proved the textured floor: the example's **Field** mode — a grass
+tile under a perspective floor, 48 grass-tuft stacks swaying with `StackMotion`
+(wind phase from the tuft's world position) and the hero from the core example
+running through it.
+
+## Later
+
+- **Particles** (proposal 3.4): a pooled quad batch (one pass, no per-particle
+  draw, no per-frame allocs) — the same machinery as batch reuse.
+- **Chunks / tilemap / hierarchical culling** (3.6, 4.4): world chunks with
+  cached batches, bounds and colliders baked per chunk; hierarchy culling
+  inside the chunk. Ground patches already cover streets and lawns; this is
+  for worlds that outgrow one scene.
+- **Outline and shadow cost** (4.5): ink is a second pass of four shifted
+  quads per slice; a shader edge (sample the atlas neighbours) or a
+  pre-computed outline texture per stack is the candidate, and static shadows
+  could be baked per prop. Measure against the current numbers first.
+- **Adaptive LOD / quality governor on the GPU path** (4.7): the core has a
+  `SpriteStackQualityGovernor` for the CPU scene; the GPU path only has
+  `sliceLod` + `minimumProjectedPixels` today.
+- **Multi-page atlas / streaming** (4.8): the single atlas is capped by device
+  texture size; a page set keyed by load distance is the next step for big
+  worlds.
+- **Adaptive target resolution** (4.9): the target is already art-sized by
+  design (256 px in the example); a scaled target for slow devices is a knob,
+  not a rewrite.
+- **Profiler overlay** (5.1): the example already prints fps / Dart ms /
+  stats; a small toggleable panel is the polish.
+
+## Explicit non-goals for now
+
+- **A studio / authoring tool, and the VectorForge Studio integration** —
+  interesting later for asset production, but it is a product of its own and
+  not a renderer feature. Not planned here.
+- **Scene / animation editors and an asset pipeline UI** — the generators live
+  in `example/sprites/*` and the skills; a visual tool is out of scope.
+- **A full engine**: ECS framework, physics engine, netcode. The core guides
+  a character and collides boxes; that stays small.
+- **Dynamic lighting / normal maps** (proposal 3.5) and **skeletal
+  animation** — the sprite-stack look is baked shading and discrete frames;
+  neither is on the table before a concrete game asks for it.
+- **A formal CPU/GPU renderer interface** (proposal 6): the core
+  `SpriteStackScene` already is the shared model the GPU renderer consumes;
+  a second backend is the only reason to abstract it.

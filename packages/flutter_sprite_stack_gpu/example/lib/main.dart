@@ -69,6 +69,27 @@ const double _kHeroY = -50;
 const double _kHeroPath = 55;
 const double _kHeroSpeed = 72;
 
+/// The Field mode: a meadow floored by a tileable grass texture sampled
+/// through the perspective ground texture, with swaying grass tufts (a small
+/// sprite stack, eight slices of 16x16) and the hero running through it.
+const String _kGrassTileAsset = 'assets/grass_tile.png';
+const double _kGrassTileSize = 64;
+const String _kTuftAsset = 'assets/tuft_stack.png';
+const int _kTuftSlices = 8;
+
+/// Field camera: shallow enough that the horizon sits inside the viewport and
+/// the floor runs away to it.
+const double _kFieldDistance = 480;
+const double _kFieldYaw = 0.35;
+const double _kFieldPitch = 0.2;
+const double _kFieldZoom = 1.0;
+const SpriteStackPoint _kFieldTarget = SpriteStackPoint(0, 45, 14);
+
+/// The hero's line through the field: depth, half-length and speed.
+const double _kFieldHeroY = -6;
+const double _kFieldHeroPath = 62;
+const double _kFieldHeroSpeed = 54;
+
 /// Attach points on the chassis, in its art pixels from the centre of its
 /// ground slice — the same numbers the tyres were cut from.
 const Map<String, SpriteStackSocket> _kCarSockets = <String, SpriteStackSocket>{
@@ -86,7 +107,7 @@ const double _kStressSpacing = 12;
 /// hundreds of them at once.
 const double _kStressScale = 0.25;
 
-enum _DemoMode { sprites, scene, stress, drive, place }
+enum _DemoMode { sprites, scene, stress, drive, place, field }
 
 // The Place mode: a 5 x 3 snap grid of 40-unit cells, centred so its cell
 // boundaries fall on the ground checker (`cellSize` below), plus the camera
@@ -182,6 +203,19 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStackSceneObject? _worldCar;
   SpriteStackScene? _place;
   PlaceBoard? _placeBoard;
+
+  // Field mode: the grass tuft stack, the decoded grass image (and the ground
+  // texture built on it), the scene and its hero.
+  SpriteStack? _tuft;
+  ui.Image? _grassImage;
+  SpriteStackGroundTexture? _grassTexture;
+  SpriteStackScene? _field;
+  SpriteStackAnimator? _fieldHeroAnimation;
+  SpriteStackSceneObject? _fieldHero;
+  double _fieldHeroDirection = 1;
+  double _fieldYaw = _kFieldYaw;
+  double _fieldPitch = _kFieldPitch;
+  double _fieldZoom = _kFieldZoom;
   Ticker? _ticker;
 
   /// The last frame rendered on the GPU, painted by [_FramePainter].
@@ -307,6 +341,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _wheelRight?.dispose();
     _helicopter?.dispose();
     _hero?.dispose();
+    _tuft?.dispose();
+    _grassImage?.dispose();
     super.dispose();
   }
 
@@ -347,6 +383,23 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         sliceCount: _kHeroSlices,
         frameCount: _kHeroFrames,
       );
+      final tuft = await SpriteStack.load(
+        _kTuftAsset,
+        sliceCount: _kTuftSlices,
+      );
+      // The grass floor is a decoded image: the perspective mode samples the
+      // image itself (the mosaic mode would read its bytes on the CPU), so the
+      // renderer uploads it once with `prepareGroundTexture` below.
+      final grassData = await rootBundle.load(_kGrassTileAsset);
+      final grassCodec = await ui.instantiateImageCodec(
+        grassData.buffer.asUint8List(),
+      );
+      final grassImage = (await grassCodec.getNextFrame()).image;
+      final grassTexture = SpriteStackGroundTexture.image(
+        grassImage,
+        tileSize: _kGrassTileSize,
+        filterQuality: ui.FilterQuality.low,
+      );
       // One sheet, two clips: the frames are ranges of the same strip, so the
       // animator only swaps the frame it reports — `scene.update` copies it
       // into the prop and the GPU draws whichever frame is current.
@@ -364,6 +417,16 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           frameDuration: _kHeroRunFrame,
         ),
       }, clip: _heroClip);
+      // A second animator over the same clip configurations, so the Field
+      // mode's hero keeps its own clock.
+      final fieldHeroAnimation = SpriteStackAnimator(<String, SpriteStackClip>{
+        'run': SpriteStackClip(
+          heroStack,
+          firstFrame: 4,
+          frameCount: 8,
+          frameDuration: _kHeroRunFrame,
+        ),
+      }, clip: 'run');
       // One animator, two clips on the same strip. The sheet holds a single
       // quarter-turn of the rotor in eight frames, so a shorter frame range
       // would jump back at the loop; `idle` and `full` differ in frame
@@ -406,6 +469,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         wheelRight,
         helicopter,
         heroStack,
+        tuft,
       ];
       final atlas = await SpriteStackAtlas.pack(stacks);
       final footprints = SpriteStackFootprintAtlas.pack(
@@ -417,6 +481,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         footprints: footprints,
       );
       await renderer.initialize();
+      // The perspective ground samples a GPU texture: the upload reads the
+      // image asynchronously and must finish before the first field frame.
+      await renderer.prepareGroundTexture(grassImage);
       if (!mounted) {
         renderer.dispose();
         atlas.dispose();
@@ -429,6 +496,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         wheelRight.dispose();
         helicopter.dispose();
         heroStack.dispose();
+        tuft.dispose();
+        grassImage.dispose();
         return;
       }
       setState(() {
@@ -443,6 +512,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _rotor = rotor;
         _hero = heroStack;
         _heroAnimation = heroAnimation;
+        _tuft = tuft;
+        _grassImage = grassImage;
+        _grassTexture = grassTexture;
+        _fieldHeroAnimation = fieldHeroAnimation;
         _carGroup = carGroup;
         _wheelFL = wheelFL;
         _wheelFR = wheelFR;
@@ -452,6 +525,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _stress = _buildStressScene(_stressCount);
         _world = _buildWorld();
         _place = _buildPlaceScene();
+        _field = _buildField();
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
@@ -544,6 +618,103 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         axisColor: Color(0x33FFFFFF),
         fadeColor: Color(0xFF0E1822),
         fadeDistance: 1500,
+      ),
+      objects: objects,
+    );
+  }
+
+  /// A meadow: a tileable grass floor drawn by the perspective ground texture,
+  /// grass tufts swaying with the wind, a house and two trees for depth, and
+  /// the hero running across the front.
+  ///
+  /// The tufts are tiny sprite stacks (eight slices of 16x16) placed by a fixed
+  /// seed; their `StackMotion.phase` comes from the world position, so the sway
+  /// reads as a wind wave crossing the field instead of every tuft moving in
+  /// lockstep. The floor is the piece that needs GPU support: the core scene
+  /// decides the projection, `GpuBackdropBatch` builds the screen-space mesh
+  /// and the renderer samples the grass image, one tile (64 world units) per
+  /// repeat.
+  SpriteStackScene _buildField() {
+    final objects = <SpriteStackSceneObject>[];
+    final tuft = _tuft!;
+    final random = math.Random(11);
+    for (var i = 0; i < 48; i++) {
+      final x = -150 + random.nextDouble() * 300;
+      final y = 5 + random.nextDouble() * 210;
+      objects.add(
+        SpriteStackSceneObject(
+          stack: tuft,
+          position: SpriteStackPoint(x, y, 0),
+          scale: 0.85 + random.nextDouble() * 0.5,
+          motion: StackMotion(
+            sway: 1.7,
+            speed: 1.8,
+            wave: 0.9,
+            phase: x * 0.05 + y * 0.02,
+          ),
+        ),
+      );
+    }
+    final house = _house;
+    if (house != null) {
+      objects.add(
+        SpriteStackSceneObject(
+          stack: house,
+          position: const SpriteStackPoint(8, 250, 0),
+          scale: 1.2,
+        ),
+      );
+    }
+    final tree = _tree;
+    if (tree != null) {
+      for (final (x, y) in const <(double, double)>[
+        (-105.0, 165.0),
+        (95.0, 185.0),
+      ]) {
+        objects.add(
+          SpriteStackSceneObject(
+            stack: tree,
+            position: SpriteStackPoint(x, y, 0),
+            scale: 1.25,
+            motion: StackMotion(
+              sway: 1.1,
+              speed: 1.4,
+              wave: 0.5,
+              phase: x * 0.05 + y * 0.02,
+            ),
+          ),
+        );
+      }
+    }
+    final hero = SpriteStackSceneObject(
+      stack: _hero!,
+      position: const SpriteStackPoint(-_kFieldHeroPath, _kFieldHeroY, 0),
+      scale: 1.15,
+      yaw: -math.pi / 2,
+      animation: _fieldHeroAnimation,
+    );
+    _fieldHero = hero;
+    objects.add(hero);
+    return SpriteStackScene(
+      camera: SpriteStackCamera.orbit(
+        yaw: _fieldYaw,
+        pitch: _fieldPitch,
+        distance: _kFieldDistance,
+        target: _kFieldTarget,
+      ),
+      zoom: _fieldZoom,
+      sky: const SpriteStackSky(
+        top: Color(0xFF5C9FD8),
+        horizon: Color(0xFFCFE7F0),
+        bottom: Color(0xFF6F9C55),
+      ),
+      ground: SpriteStackGround(
+        extent: 700,
+        step: 0,
+        cellSize: 64,
+        fill: const Color(0xFF3B6A30),
+        texture: _grassTexture!,
+        textureMode: SpriteStackGroundTextureMode.perspective,
       ),
       objects: objects,
     );
@@ -912,6 +1083,23 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       ..yaw = _heroDirection > 0 ? -math.pi / 2 : math.pi / 2;
   }
 
+  /// The Field mode hero: always running, bouncing between the two ends of
+  /// its line. The animator plays `run`, its only clip.
+  void _moveFieldHero(double dt) {
+    final hero = _fieldHero;
+    final animation = _fieldHeroAnimation;
+    if (hero == null || animation == null) return;
+    animation.play('run');
+    var x = hero.position.x + _fieldHeroDirection * _kFieldHeroSpeed * dt;
+    if (x.abs() > _kFieldHeroPath) {
+      x = x.sign * _kFieldHeroPath;
+      _fieldHeroDirection = -_fieldHeroDirection;
+    }
+    hero
+      ..position = SpriteStackPoint(x, _kFieldHeroY, 0)
+      ..yaw = _fieldHeroDirection > 0 ? -math.pi / 2 : math.pi / 2;
+  }
+
   /// Puts the chase camera straight behind the car.
   void _snapCamera() {
     final world = _world;
@@ -997,6 +1185,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           // No auto-orbit here: a slow spin would fight the finger that is
           // placing a prop. The trees keep swaying through `update`.
           _place?.update(dt);
+        case _DemoMode.field:
+          // A slow orbit shows the perspective floor shifting under the props;
+          // the tufts and the hero advance through `update`.
+          _fieldYaw += delta * 0.16;
+          _moveFieldHero(dt);
+          _field?.update(dt);
       }
     }
     _renderOnce();
@@ -1092,6 +1286,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         scene.drawOutlines = _outlines;
         scene.drawShadows = _shadows;
         image = _renderScene(renderer, scene);
+      case _DemoMode.field:
+        final scene = _field!;
+        scene.camera
+          ..yaw = _fieldYaw
+          ..pitch = _fieldPitch;
+        scene.zoom = _fieldZoom;
+        scene.drawOutlines = _outlines;
+        scene.drawShadows = _shadows;
+        image = _renderScene(renderer, scene);
     }
     setState(() => _frame = image);
   }
@@ -1140,6 +1343,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     _pinchZoom = switch (_mode) {
       _DemoMode.stress => _stressZoom,
       _DemoMode.place => _placeZoom,
+      _DemoMode.field => _fieldZoom,
       _ => _sceneZoom,
     };
     if (_spinning) setState(() => _spinning = false);
@@ -1188,6 +1392,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         case _DemoMode.place:
         case _DemoMode.drive:
           break;
+        case _DemoMode.field:
+          _fieldYaw += dx * 0.01;
+          _fieldPitch = (_fieldPitch + dy * 0.004)
+              .clamp(0.06, SpriteStackCamera.maxPitch)
+              .toDouble();
+          _fieldZoom = (_pinchZoom * details.scale).clamp(0.4, 4.0).toDouble();
       }
     });
     _renderOnce();
@@ -1329,6 +1539,13 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _placePitch = _kPlacePitchAngle;
           _placeZoom = _kPlaceZoom;
           _place = _buildPlaceScene();
+        case _DemoMode.field:
+          _fieldYaw = _kFieldYaw;
+          _fieldPitch = _kFieldPitch;
+          _fieldZoom = _kFieldZoom;
+          _fieldHeroDirection = 1;
+          _fieldHero?.position =
+              const SpriteStackPoint(-_kFieldHeroPath, _kFieldHeroY, 0);
       }
     });
   }
@@ -1454,7 +1671,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                 textAlign: TextAlign.center,
               ),
             ),
-            Padding(
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: SegmentedButton<_DemoMode>(
                 showSelectedIcon: false,
@@ -1478,6 +1696,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   ButtonSegment<_DemoMode>(
                     value: _DemoMode.place,
                     label: Text('Place'),
+                  ),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.field,
+                    label: Text('Field'),
                   ),
                 ],
                 style: const ButtonStyle(
@@ -1703,6 +1925,27 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             ),
           ),
         ];
+      case _DemoMode.field:
+        return <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('outline'),
+                  selected: _outlines,
+                  onSelected: (value) => _update(() => _outlines = value),
+                ),
+                FilterChip(
+                  label: const Text('shadow'),
+                  selected: _shadows,
+                  onSelected: (value) => _update(() => _shadows = value),
+                ),
+              ],
+            ),
+          ),
+        ];
       case _DemoMode.drive:
         return <Widget>[
           Padding(
@@ -1784,6 +2027,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         final blocked = _placeDragging != null && !_placeTargetFree;
         return 'selected: $name${blocked ? ' · blocked' : ''} · '
             '${_cpuMs.toStringAsFixed(1)} ms · $fps fps\n${stats ?? ''}';
+      case _DemoMode.field:
+        return 'grass floor · ${stats ?? ''} · '
+            '${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
     }
   }
 

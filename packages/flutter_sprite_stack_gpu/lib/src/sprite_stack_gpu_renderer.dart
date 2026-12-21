@@ -8,6 +8,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'footprint_atlas.dart';
 import 'gpu_backdrop_batch.dart';
 import 'gpu_scene_batch.dart';
+import 'ground_quad_batch.dart';
 import 'slice_quad_builder.dart';
 import 'solid_quad_batch.dart';
 
@@ -19,9 +20,22 @@ const String _kFragmentShaderName = 'SliceFragment';
 const String _kInkFragmentShaderName = 'InkFragment';
 const String _kSolidVertexShaderName = 'SolidVertex';
 const String _kSolidFragmentShaderName = 'SolidFragment';
+const String _kGroundVertexShaderName = 'GroundVertex';
+const String _kGroundFragmentShaderName = 'GroundFragment';
 const String _kFrameInfoUniform = 'FrameInfo';
 const String _kTextureUniform = 'tex';
 const String _kCutoutUniform = 'Cutout';
+const String _kGroundInfoUniform = 'GroundInfo';
+
+/// How many render targets the renderer cycles through (per viewport size).
+///
+/// Two, so a frame is never drawn into the texture whose image the framework
+/// may still be compositing from the previous frame: frame N goes into target
+/// A and is handed out as an image, frame N+1 draws into B while A travels
+/// through the raster thread, frame N+2 reuses A after the widget has already
+/// freed the old image. One target would both save a texture and risk tearing
+/// or a read-after-write on the device; the pool is here to be measured.
+const int _kTargetRing = 2;
 
 /// One stack to draw in a [SpriteStackGpuRenderer.render] call.
 ///
@@ -151,6 +165,13 @@ class GpuSpriteStackDraw {
 /// `await initialize()` once before the first [render] (loading the bundle is
 /// asynchronous); after that [render] is synchronous so it can be called from
 /// a frame callback.
+///
+/// The render targets (colour + depth) are reused: a ring of two per viewport
+/// size is allocated once and cycled, so a steady frame rate creates no
+/// textures — only the command buffer, the vertex upload and the `ui.Image`
+/// handle per frame. Two targets, not one, because the previous frame's image
+/// may still be on its way through the raster thread when the next frame
+/// starts drawing.
 class SpriteStackGpuRenderer {
   SpriteStackGpuRenderer({required this.atlas, this.footprints})
       : sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
@@ -179,12 +200,25 @@ class SpriteStackGpuRenderer {
   gpu.Shader? _fragmentShader;
   gpu.Shader? _inkFragmentShader;
   gpu.Shader? _solidVertexShader;
+  gpu.Shader? _groundVertexShader;
+  gpu.Shader? _groundFragmentShader;
   gpu.RenderPipeline? _pipeline;
   gpu.RenderPipeline? _inkPipeline;
   gpu.RenderPipeline? _solidPipeline;
+  gpu.RenderPipeline? _groundPipeline;
   gpu.Texture? _atlasTexture;
   gpu.Texture? _footprintTexture;
+
+  /// The perspective ground images uploaded through [prepareGroundTexture],
+  /// keyed by the `ui.Image` the scene's texture holds.
+  final Map<ui.Image, gpu.Texture> _groundTextures = <ui.Image, gpu.Texture>{};
   Future<void>? _initializing;
+
+  /// Reusable render targets, cycled per frame (see [_acquireTarget]).
+  final List<_GpuTarget> _targets = <_GpuTarget>[];
+  int _targetWidth = 0;
+  int _targetHeight = 0;
+  int _nextTarget = 0;
 
   /// The shader library loaded by [initialize]. Kept alive because the library
   /// owns the wrapped shaders.
@@ -192,7 +226,10 @@ class SpriteStackGpuRenderer {
 
   /// Whether [initialize] has finished and [render] can be called.
   bool get isInitialized =>
-      _pipeline != null && _inkPipeline != null && _solidPipeline != null;
+      _pipeline != null &&
+      _inkPipeline != null &&
+      _solidPipeline != null &&
+      _groundPipeline != null;
 
   /// Loads the shader bundle and uploads the atlas texture.
   ///
@@ -209,16 +246,21 @@ class SpriteStackGpuRenderer {
     final inkFragment = library[_kInkFragmentShaderName];
     final solidVertex = library[_kSolidVertexShaderName];
     final solidFragment = library[_kSolidFragmentShaderName];
+    final groundVertex = library[_kGroundVertexShaderName];
+    final groundFragment = library[_kGroundFragmentShaderName];
     if (vertex == null ||
         fragment == null ||
         inkFragment == null ||
         solidVertex == null ||
-        solidFragment == null) {
+        solidFragment == null ||
+        groundVertex == null ||
+        groundFragment == null) {
       throw StateError(
         'Shader bundle $_kShaderBundleAsset is missing '
         '$_kVertexShaderName, $_kFragmentShaderName, '
         '$_kInkFragmentShaderName, '
-        '$_kSolidVertexShaderName or $_kSolidFragmentShaderName.',
+        '$_kSolidVertexShaderName, $_kSolidFragmentShaderName, '
+        '$_kGroundVertexShaderName or $_kGroundFragmentShaderName.',
       );
     }
     _library = library;
@@ -226,10 +268,14 @@ class SpriteStackGpuRenderer {
     _fragmentShader = fragment;
     _inkFragmentShader = inkFragment;
     _solidVertexShader = solidVertex;
+    _groundVertexShader = groundVertex;
+    _groundFragmentShader = groundFragment;
     _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
     _inkPipeline = gpu.gpuContext.createRenderPipeline(vertex, inkFragment);
     _solidPipeline =
         gpu.gpuContext.createRenderPipeline(solidVertex, solidFragment);
+    _groundPipeline =
+        gpu.gpuContext.createRenderPipeline(groundVertex, groundFragment);
 
     final texture = gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
@@ -283,13 +329,67 @@ class SpriteStackGpuRenderer {
     );
   }
 
+  /// Uploads the decoded image of a perspective ground texture to the GPU, so
+  /// [renderScene] can paint a scene whose `ground.textureMode` is
+  /// [SpriteStackGroundTextureMode.perspective].
+  ///
+  /// A `ui.Image` yields its pixels asynchronously, so this is the one ground
+  /// call that has to be awaited before the first frame: call it once, when
+  /// the texture is loaded. Scenes without a perspective floor never need it
+  /// (the mosaic mode reads its raw bytes on the CPU and is unaffected).
+  ///
+  /// The upload is cached by the identity of [image] — calling it again with
+  /// the same image does nothing, and [hasGroundTexture] tells whether it is
+  /// ready. The textures stay alive until [dispose].
+  Future<void> prepareGroundTexture(ui.Image image) async {
+    if (_groundTextures.containsKey(image)) return;
+    final pixels = await _readImagePixels(image);
+    // A second call may have raced this upload while the pixels were being
+    // read; keep the first texture either way.
+    if (_groundTextures.containsKey(image)) return;
+    final texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.hostVisible,
+      image.width,
+      image.height,
+      format: gpu.PixelFormat.r8g8b8a8UNormInt,
+      enableRenderTargetUsage: false,
+      enableShaderReadUsage: true,
+    );
+    texture.overwrite(ByteData.sublistView(pixels));
+    _groundTextures[image] = texture;
+  }
+
+  /// Whether [prepareGroundTexture] has uploaded [image].
+  bool hasGroundTexture(ui.Image image) => _groundTextures.containsKey(image);
+
+  /// Straight-alpha RGBA bytes of [image], like `SpriteStackGroundTexture.decode`
+  /// reads for the CPU path: partially transparent texels must keep their
+  /// colour instead of arriving premultiplied.
+  Future<Uint8List> _readImagePixels(ui.Image image) async {
+    ByteData? data;
+    try {
+      data = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+    } on Object {
+      data = null;
+    }
+    data ??= await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (data == null) {
+      throw StateError('Could not read the pixels of the ground texture');
+    }
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
   /// Renders [draws] into a [width] x [height] texture and returns it.
   ///
   /// [clearColor] starts the target; anything not covered by a slice keeps it.
   /// [draws] are painted in ascending [GpuSpriteStackDraw.depth], and inside a
   /// stack higher slices are in front of lower ones.
   ///
-  /// The returned image is owned by the caller: dispose it when done.
+  /// The returned image is owned by the caller: dispose it when done. The
+  /// colour and depth targets are reused (a ring of two per viewport size), so
+  /// the image is a fresh handle over a recycled texture — finish with it
+  /// before the same target comes round again, which is what
+  /// `SpriteStackGpuFrame`'s one-frame disposal deferral buys.
   ui.Image render({
     required int width,
     required int height,
@@ -334,12 +434,21 @@ class SpriteStackGpuRenderer {
   /// `saveLayer` + `dstOut`.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
-  /// owned by the caller, dispose it when done.
+  /// owned by the caller, dispose it when done — it wraps a target from the
+  /// renderer's reusable ring (see the class docs), not a texture allocated
+  /// for this frame.
   ///
   /// [ground] paints extra floor rectangles on top of the scene's own ground
   /// cells (streets, sidewalks, lawns — see [GpuGroundPatch]). They need a
   /// `scene.ground` with a positive `extent` to be emitted; the scene's grid
   /// lines stay above them.
+  ///
+  /// A ground in [SpriteStackGroundTextureMode.perspective] is drawn as a
+  /// textured mesh from the texture's image. The image must have been uploaded
+  /// with [prepareGroundTexture] first; without it `renderScene` throws, since
+  /// a frame without its texture is a bug in the call order, not something to
+  /// paint around. The texture quad count lands in
+  /// `lastSceneStats.groundTextured`.
   ui.Image renderScene({
     required SpriteStackScene scene,
     required int width,
@@ -360,28 +469,46 @@ class SpriteStackGpuRenderer {
       shadows: shadows,
     );
     final backdrop = SolidQuadBatch();
+    final floor = GroundQuadBatch();
     final backdropStats = backdropBatch.addBackdrop(
       scene,
       size,
       backdrop,
       patches: ground,
+      floor: floor,
     );
+    var floorTexture = _groundTextures[scene.ground?.texture?.image];
+    if (!floor.isEmpty && floorTexture == null) {
+      throw StateError(
+        'renderScene: the scene ground uses the perspective texture but its '
+        'image has not been uploaded. Await '
+        'renderer.prepareGroundTexture(ground.texture.image) once before '
+        'rendering this scene.',
+      );
+    }
+    if (floor.isEmpty) floorTexture = null;
     lastSceneStats = stats.withBackdrop(backdropStats);
     return _submit(
       batch: batch,
       ink: ink,
       shadows: shadows,
       backdrop: backdrop,
+      floor: floor,
+      floorTexture: floorTexture,
       width: width,
       height: height,
       clearColor: clearColor,
+      groundTexture: scene.ground?.texture,
       cutoutWindow: scene.cutout?.resolve(scene, size),
       cutout: scene.cutout,
     );
   }
 
   void _requireInitialized() {
-    if (_pipeline == null || _inkPipeline == null || _solidPipeline == null) {
+    if (_pipeline == null ||
+        _inkPipeline == null ||
+        _solidPipeline == null ||
+        _groundPipeline == null) {
       throw StateError(
         'SpriteStackGpuRenderer.initialize() must be awaited before render().',
       );
@@ -393,6 +520,9 @@ class SpriteStackGpuRenderer {
     SliceQuadBatch? ink,
     SliceQuadBatch? shadows,
     SolidQuadBatch? backdrop,
+    GroundQuadBatch? floor,
+    gpu.Texture? floorTexture,
+    SpriteStackGroundTexture? groundTexture,
     required int width,
     required int height,
     required ui.Color clearColor,
@@ -402,30 +532,22 @@ class SpriteStackGpuRenderer {
     final context = gpu.gpuContext;
     final cutoutBytes = _cutoutBytes(cutoutWindow, cutout);
     final hasBackdrop = backdrop != null && !backdrop.isEmpty;
+    final hasFloor = floor != null &&
+        !floor.isEmpty &&
+        floorTexture != null &&
+        groundTexture != null;
     final hasInk = ink != null && !ink.isEmpty;
     final hasShadows =
         shadows != null && !shadows.isEmpty && _footprintTexture != null;
 
-    final target = context.createTexture(
-      gpu.StorageMode.devicePrivate,
-      width,
-      height,
-      enableRenderTargetUsage: true,
-      enableShaderReadUsage: true,
-    );
-    final depthTexture = context.createTexture(
-      gpu.StorageMode.deviceTransient,
-      width,
-      height,
-      format: context.defaultDepthStencilFormat,
-      enableRenderTargetUsage: true,
-    );
+    final target = _acquireTarget(width, height);
+    final depthTexture = target.depth;
 
     final commands = context.createCommandBuffer();
     final pass = commands.createRenderPass(
       gpu.RenderTarget.singleColor(
         gpu.ColorAttachment(
-          texture: target,
+          texture: target.color,
           loadAction: gpu.LoadAction.clear,
           storeAction: gpu.StoreAction.store,
           clearValue: vm.Vector4(
@@ -460,7 +582,7 @@ class SpriteStackGpuRenderer {
       ),
     );
 
-    if (!batch.isEmpty || hasBackdrop || hasInk || hasShadows) {
+    if (!batch.isEmpty || hasBackdrop || hasFloor || hasInk || hasShadows) {
       final host = context.createHostBuffer();
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
@@ -470,6 +592,16 @@ class SpriteStackGpuRenderer {
       // The backdrop first: sky at depth 0 and the ground at 0.004..0.006, so
       // every prop (0.02 and up) paints over it.
       if (hasBackdrop) {
+        // Every block starts from a clean binding state. `flutter_gpu`'s pass
+        // keeps every texture binding it was handed (keyed by the shader's
+        // own binding, in an unordered_map) and re-posts all of them on each
+        // draw, so two shaders that sample a `tex` at the same descriptor slot
+        // collide and the map's iteration order decides the winner. Clearing
+        // here and re-binding what the block needs keeps each draw
+        // self-contained: without it the body pass sampled the ground's
+        // texture instead of the atlas (props came out as green silhouettes
+        // with only the ink outline showing).
+        pass.clearBindings();
         final solidStream = backdrop.vertices;
         final solidView = host.emplace(
           solidStream.buffer
@@ -485,11 +617,47 @@ class SpriteStackGpuRenderer {
         pass.draw(backdrop.vertexCount);
       }
 
+      // The perspective ground mesh: one textured quad per screen-space cell,
+      // in its own pipeline because it samples the ground image instead of the
+      // prop atlas. Its depth sits between the ground cells / flat fill below
+      // and the patches and grid lines above, so the order the solid batch was
+      // drawn in does not matter: the depth test keeps the patches on top.
+      if (hasFloor) {
+        pass.clearBindings();
+        final floorMesh = floor;
+        final floorGpuTexture = floorTexture;
+        final textureSettings = groundTexture;
+        final floorStream = floorMesh.vertices;
+        final floorView = host.emplace(
+          floorStream.buffer
+              .asByteData(floorStream.offsetInBytes, floorStream.lengthInBytes),
+        );
+        final frameInfo = host.emplace(viewportBytes);
+        final groundInfo = host.emplace(_groundInfoBytes(textureSettings));
+        pass.bindPipeline(_groundPipeline!);
+        pass.bindVertexBuffer(floorView);
+        pass.bindUniform(
+          _groundVertexShader!.getUniformSlot(_kFrameInfoUniform),
+          frameInfo,
+        );
+        pass.bindUniform(
+          _groundFragmentShader!.getUniformSlot(_kGroundInfoUniform),
+          groundInfo,
+        );
+        pass.bindTexture(
+          _groundFragmentShader!.getUniformSlot(_kTextureUniform),
+          floorGpuTexture,
+          sampler: _groundSampler(textureSettings),
+        );
+        pass.draw(floorMesh.vertexCount);
+      }
+
       // The ground shadows are masked quads, so they ride the ink pipeline
       // with the footprint texture instead of the atlas: the vertex carries
       // the shadow colour and the mask's alpha is the coverage. They sit at
       // the bottom of each prop's band, under its outline and its body.
       if (hasShadows) {
+        pass.clearBindings();
         final shadowStream = shadows.vertices;
         final shadowView = host.emplace(
           shadowStream.buffer.asByteData(
@@ -521,6 +689,7 @@ class SpriteStackGpuRenderer {
       // sits between the body slices of the props behind and the ones they
       // belong to.
       if (hasInk) {
+        pass.clearBindings();
         final inkStream = ink.vertices;
         final inkView = host.emplace(
           inkStream.buffer
@@ -546,6 +715,7 @@ class SpriteStackGpuRenderer {
       }
 
       if (!batch.isEmpty) {
+        pass.clearBindings();
         final stream = batch.vertices;
         final vertexView = host.emplace(
           stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
@@ -571,7 +741,46 @@ class SpriteStackGpuRenderer {
     }
 
     commands.submit();
-    return target.asImage();
+    return target.color.asImage();
+  }
+
+  /// Picks the render target for the next frame, allocating the ring on first
+  /// use or after a size change.
+  ///
+  /// A viewport change retires the whole ring (the old textures are dropped and
+  /// collected); its replacement is filled lazily, one target per frame until
+  /// [_kTargetRing] is reached, so a resize costs a single allocation.
+  _GpuTarget _acquireTarget(int width, int height) {
+    final context = gpu.gpuContext;
+    if (width != _targetWidth || height != _targetHeight) {
+      _targets.clear();
+      _targetWidth = width;
+      _targetHeight = height;
+      _nextTarget = 0;
+    }
+    while (_targets.length < _kTargetRing) {
+      _targets.add(
+        _GpuTarget(
+          color: context.createTexture(
+            gpu.StorageMode.devicePrivate,
+            width,
+            height,
+            enableRenderTargetUsage: true,
+            enableShaderReadUsage: true,
+          ),
+          depth: context.createTexture(
+            gpu.StorageMode.deviceTransient,
+            width,
+            height,
+            format: context.defaultDepthStencilFormat,
+            enableRenderTargetUsage: true,
+          ),
+        ),
+      );
+    }
+    final target = _targets[_nextTarget % _targets.length];
+    _nextTarget++;
+    return target;
   }
 
   /// The `Cutout` uniform block of a pass: centre, radius, the inner edge of
@@ -595,6 +804,35 @@ class SpriteStackGpuRenderer {
       fade,
       mode,
     ]).buffer.asByteData();
+  }
+
+  /// The `GroundInfo` uniform block: one float, `1` when the ground texture
+  /// tiles and `0` when it is a decal (see `shaders/ground.frag`).
+  ByteData _groundInfoBytes(SpriteStackGroundTexture texture) =>
+      Float32List.fromList(<double>[texture.repeat ? 1 : 0])
+          .buffer
+          .asByteData();
+
+  /// Sampler for the ground image: nearest or bilinear from the texture's
+  /// [SpriteStackGroundTexture.filterQuality], tile or clamp from its
+  /// [SpriteStackGroundTexture.repeat].
+  ///
+  /// There are no mipmaps in the upload (the API has no mip level for a
+  /// sampled texture), so `FilterQuality.medium` degrades to bilinear here.
+  gpu.SamplerOptions _groundSampler(SpriteStackGroundTexture texture) {
+    final filter = texture.filterQuality == ui.FilterQuality.none
+        ? gpu.MinMagFilter.nearest
+        : gpu.MinMagFilter.linear;
+    final address = texture.repeat
+        ? gpu.SamplerAddressMode.repeat
+        : gpu.SamplerAddressMode.clampToEdge;
+    return gpu.SamplerOptions(
+      minFilter: filter,
+      magFilter: filter,
+      mipFilter: gpu.MipFilter.nearest,
+      widthAddressMode: address,
+      heightAddressMode: address,
+    );
   }
 
   /// Sorts the draws back to front and gives each one a depth band: band `i`
@@ -743,14 +981,31 @@ class SpriteStackGpuRenderer {
   void dispose() {
     _atlasTexture = null;
     _footprintTexture = null;
+    _groundTextures.clear();
+    _targets.clear();
+    _targetWidth = 0;
+    _targetHeight = 0;
+    _nextTarget = 0;
     _pipeline = null;
     _inkPipeline = null;
     _solidPipeline = null;
+    _groundPipeline = null;
     _initializing = null;
     _vertexShader = null;
     _fragmentShader = null;
     _inkFragmentShader = null;
     _solidVertexShader = null;
+    _groundVertexShader = null;
+    _groundFragmentShader = null;
     _library = null;
   }
+}
+
+/// One reusable render target: the colour texture a frame is drawn into and
+/// the depth texture that resolves its slices, allocated together.
+class _GpuTarget {
+  _GpuTarget({required this.color, required this.depth});
+
+  final gpu.Texture color;
+  final gpu.Texture depth;
 }
