@@ -11,7 +11,7 @@ the core (`flutter_sprite_stack`); this package owns the GPU paint and its
 performance path. The flat path and the scene path must keep the staircase
 silhouette.
 
-## Where we are (0.9.6)
+## Where we are (0.9.9)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
   `StackMotion`, `SliceCut`, `roll`, frames, outline, shadow.
@@ -20,12 +20,15 @@ silhouette.
   `GpuGroundPatch`), ground shadows, ink outline, cutout window, slice LOD,
   culling, slice/footprint atlases. Projection, picking and LOD decisions come
   from the core scene. The render targets are a reusable ring (0.9.2, item 3);
-  the quad batches and the host buffer the frame is written into are reused
-  (0.9.6).
+  the quad batches are reused (0.9.6) and the frame upload goes through
+  `GpuFrameUploads`, our own ring of host-visible device buffers (0.9.9).
+- **Ink** — the outline stream carries one quad per slice and the vertex shader
+  shifts it (0.9.8), drawn four times with a direction uniform; the Dart-side
+  vertex work is a quarter of what it was.
 - **Known gaps** — groups in `renderScene`; every frame still rewrites every
   prop's vertices (the buffers are reused, not the geometry), allocates a
-  command buffer and the `ui.Image` handle; no device benchmark numbers are
-  recorded yet.
+  command buffer and the `ui.Image` handle; the bench numbers below lack the
+  device / Flutter / GPU versions and the live fps + `cpu X ms` footer.
 
 ## Measure first
 
