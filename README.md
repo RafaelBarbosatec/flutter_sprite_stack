@@ -1116,6 +1116,7 @@ produces.
 | `projectObject(object, size)` | Screen point, depth, scale, render yaw, render pitch and projected bounds |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line |
 | `SpriteStackFollowCamera(...)` / `update(camera, subject:, yaw:, velocity:, dt:)` | Third-person follow with exponential lag |
+| `scene.fitCamera(points, size, yaw:, pitch:, margin:, distance:)` | Frames a whole scene like a diorama: a far (parallel-reading) distance, a target pan and the zoom that fits the points; sets and returns the zoom |
 | `SpriteStackSceneCutout(...)` / `scene.cutout` | Cuts a soft `hole` (or `fade`s the whole prop) through props between the camera and a subject |
 | `SpriteStackSceneStats` / `scene.stats` | `drawn`, `culled`, `behindCamera`, `tooSmall`, `cutouts`, `slicesDrawn`, `slicesTotal` |
 | `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:)` | Collision proxy on `object.collider`; grows from the volume or an explicit size |
