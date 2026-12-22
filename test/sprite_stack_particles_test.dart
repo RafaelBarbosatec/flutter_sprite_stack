@@ -151,6 +151,7 @@ void main() {
       system.emit(
         position: _origin,
         life: 1,
+        lifeJitter: 0,
         size: 2,
         endSize: 6,
         color: const Color(0xFFFF0000),
@@ -296,6 +297,7 @@ void main() {
         position: _origin,
         count: 1,
         life: 1,
+        lifeJitter: 0,
         size: 4,
         stack: stack,
         fadeIn: 0,
@@ -365,10 +367,15 @@ int _pixelAt(Uint8List pixels, int width, int x, int y) {
       pixels[offset + 2];
 }
 
+/// Pixels that are not the opaque black background.
 int _litPixels(Uint8List pixels, int width) {
   var lit = 0;
   for (var i = 0; i < width * width; i++) {
-    if (pixels[i * 4 + 3] > 0) lit++;
+    if (pixels[i * 4] != 0 ||
+        pixels[i * 4 + 1] != 0 ||
+        pixels[i * 4 + 2] != 0) {
+      lit++;
+    }
   }
   return lit;
 }
