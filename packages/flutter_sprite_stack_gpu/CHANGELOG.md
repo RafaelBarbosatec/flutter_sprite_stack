@@ -1,3 +1,30 @@
+## 0.12.0
+
+- **Particles in `renderScene`.** A core `SpriteStackParticleSystem` on
+  `scene.particles` is now drawn by the GPU scene path — `GpuSceneBatch.addScene`
+  projects the pool with the core painter's camera maths and places each
+  particle in the same painter order as the props:
+  - **Pixel particles** become one solid quad each (the core's snapped
+    square, colour and alpha straight through) in a `SolidQuadBatch` stream
+    (`addScene(..., particles: ...)`) the renderer draws after the bodies; the
+    depth test hides the ones a prop stands in front of.
+  - **Stack particles** (`emit(stack:, frame:)`) are tiny props written into the
+    body stream, in depth order between the props they sit between, with the
+    camera yaw plus the particle's spin and the fade-out as the core's
+    `SliceCut` dissolve.
+  - `GpuSceneStats.particles` counts them; the two kinds are depth-tested
+    against every prop, but not interleaved *with each other* (different
+    pipelines — a pixel particle always blends over a stack particle at the
+    same depth).
+- Core dependency is `flutter_sprite_stack: ^0.15.0`: the particle snapshot now
+  carries `fadeIn`/`fadeOut`, which the GPU needs to reproduce the dissolve.
+- **Example — Village**: the plaza fire (embers + smoke), dust under the
+  hero's boots while walking, and leaves drifting off the trees as stack
+  particles from `example/sprites/leaf/make_leaf.py` — one pool shared by the
+  three.
+- Docs / skills: Particles section in the README, the runtime skill's feature
+  list, and the world skill's recipe.
+
 ## 0.11.0
 
 - Core dependency is `flutter_sprite_stack: ^0.13.0` (no library code changed):

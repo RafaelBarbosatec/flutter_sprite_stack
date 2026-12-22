@@ -138,17 +138,22 @@ void addGroupFootprint(SpriteStackGroup group, {...})
 ```dart
 GpuSceneBatch(SpriteStackAtlas atlas, {SpriteStackFootprintAtlas? footprints})
 GpuSceneStats addScene(SpriteStackScene scene, Size size, SliceQuadBatch batch,
-                       {SliceQuadBatch? ink, SliceQuadBatch? shadows})
+                       {SliceQuadBatch? ink, SliceQuadBatch? shadows,
+                        SolidQuadBatch? particles})
 ```
 
 Projects `scene.objects` with the core scene's own math (`scene.projectObject`),
-sorts back to front by depth and assigns each prop a depth band.
+sorts back to front by depth and assigns each prop a depth band. When the scene
+has a `SpriteStackParticleSystem` (`scene.particles`), its particles go into the
+same order: pixel particles into `particles` (one solid quad each — the renderer
+draws that stream after the bodies), stack particles into `batch` (before the
+prop they are behind, the fade-out as a `SliceCut`).
 
 ### `GpuSceneStats`
 
 `drawn`, `culled`, `behindCamera`, `tooSmall`, `slicesDrawn`, `slicesTotal`,
 `outlined`, `inkQuads`, `shadowed`, `cutouts`, `groundCells`, `groundTextured`,
-`groundPatches`, `groundLines`, `sky`.
+`groundPatches`, `groundLines`, `sky`, `particles`.
 
 ### `GpuBackdropBatch` / `SolidQuadBatch`
 

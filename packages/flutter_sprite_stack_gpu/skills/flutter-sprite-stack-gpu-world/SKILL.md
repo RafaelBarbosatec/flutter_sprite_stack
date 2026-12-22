@@ -108,6 +108,16 @@ no GPU context). The view is verified on a device.
   tap selects, drag commits only to a free cell, a rejected drop leaves the prop
   where it was. `objectAt` ignores culling, so check your own visibility rule
   (or keep `minimumProjectedPixels` low in build/move modes).
+- **Particles for the cheap motion.** One core `SpriteStackParticleSystem` on
+  `scene.particles` draws on the GPU path with no extra code: pixel particles
+  (colour + size, no atlas) for sparks, smoke, dust, rain; stack particles
+  (`emit(stack:, frame:)`, the stack in the atlas) for leaves, petals, puffs —
+  they dissolve by slices instead of fading. Drive continuous emitters with a
+  `rate * dt` accumulator per effect (`_emberCarry += 12 * dt; while (>= 1)`),
+  emit into one pool and let `scene.update(dt)` advance it. Raise `gravity`
+  /`drag` per pool, not per particle: with gravity down, embers rise on launch
+  velocity and fade while leaves fall. Budget ~1 quad/particle for the pixel
+  kind and `sliceCount` quads for a stack kind.
 - **Groups for articulated props.** A car's steering wheels, a turret, a
   windmill rotor are `SpriteStackGroup`s, drawn by both paths: the flat path
   (`render(draws:)` with `GpuSpriteStackDraw(group: ...)`) and the scene path

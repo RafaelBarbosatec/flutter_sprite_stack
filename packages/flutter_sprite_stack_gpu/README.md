@@ -321,6 +321,49 @@ final image = renderer.render(
 `SliceQuadBatch`, with the same arguments as `addStack` / `addInk` /
 `addFootprint` plus the group.
 
+## Particles
+
+A core `SpriteStackParticleSystem` set on `scene.particles` is drawn by
+`renderScene` too — nothing extra to wire:
+
+```dart
+final sparks = SpriteStackParticleSystem(
+  capacity: 256,
+  gravity: const SpriteStackPoint(0, 0, -30),
+  drag: 0.8,
+);
+scene.particles = sparks;
+
+// Emit in your tick, then let the scene advance the pool with everything else.
+sparks.emit(
+  position: SpriteStackPoint(hero.x, hero.y, 2),
+  count: 6, velocity: const SpriteStackPoint(0, 0, 20), scatter: 30,
+  spread: 0.8, size: 2, endSize: 1,
+  color: const Color(0xFFFFE08A), endColor: const Color(0xFFE0561F),
+  life: 0.7, fadeOut: 0.6,
+);
+scene.update(dt);
+```
+
+The projection, the culling and the depth placement are the core painter's:
+
+- **Pixel particles** become one solid quad each in a stream the renderer draws
+  after the bodies. They are translucent, so they cannot ride the body stream
+  (a prop drawn after one would be depth-rejected instead of showing through
+  it); drawn last, the depth buffer alone hides the ones a prop stands in front
+  of. One quad per particle — 500 sparks are 500 quads in one draw.
+- **Stack particles** (`emit(stack: ..., frame: ...)`) are tiny props: their
+  quads go into the body stream, in depth order between the props they sit
+  between, with the camera's yaw plus the particle's spin and its fade-out as
+  the core's slice dissolve (`SliceCut`) — no alpha fade, the pixel grid
+  survives.
+- Both kinds get a depth band just under the prop they are behind, so smoke
+  behind a house is occluded by it, and `lastSceneStats.particles` counts them.
+
+Caveat: the two kinds live in different pipelines, so they do not interleave
+*with each other* — a pixel particle always blends over a stack particle at the
+same depth. Props are unaffected.
+
 ## Animation
 
 Multi-frame animation needs no GPU code of its own: `SpriteStackAtlas.pack`
@@ -485,7 +528,9 @@ Groups are drawn in both paths: the flat path (`render(draws: [...])` and
 do the outline, the ground shadow (it needs a `SpriteStackFootprintAtlas`),
 `StackMotion`, `SliceCut`, `roll` and the cutout window. In scene mode the
 perspective ground texture landed too (see above, `Field` mode in the example).
-What is left is a device benchmark of the stress scene. The queue for what
+Particles (`scene.particles`, both pixel and stack kinds) are drawn in scene
+mode too — see [Particles](#particles). What is left is a device benchmark of
+the stress scene. The queue for what
 comes after (per-frame allocation reuse, static/dynamic batching, instancing,
 the animation state machine, entities, then 1.0) is the
 [ROADMAP](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/packages/flutter_sprite_stack_gpu/ROADMAP.md).

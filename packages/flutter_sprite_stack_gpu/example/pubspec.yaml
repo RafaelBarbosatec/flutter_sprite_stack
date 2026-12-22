@@ -10,7 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: '>=0.0.1 <2.0.0'
-  flutter_sprite_stack: ^0.13.0
+  flutter_sprite_stack: ^0.15.0
   flutter_sprite_stack_gpu:
     path: ../
 
@@ -34,3 +34,4 @@ flutter:
     - assets/grass_tile.png
     - assets/tuft_stack.png
     - assets/rock_stack.png
+    - assets/leaf_stack.png

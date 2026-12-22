@@ -225,6 +225,11 @@ class SpriteStackGpuRenderer {
   final SolidQuadBatch _backdropBatch = SolidQuadBatch();
   final GroundQuadBatch _floorBatch = GroundQuadBatch();
 
+  /// Pixel particles: solid quads drawn after the bodies, depth-tested against
+  /// them. Stack particles ride [_bodyBatch] (they are tiny props) and the
+  /// ink stream is not involved — a particle has no outline.
+  final SolidQuadBatch _particleBatch = SolidQuadBatch();
+
   /// The staging area the frame's vertices and uniforms are written into.
   /// Kept across frames and cycled through a ring of device-buffer slots,
   /// instead of creating buffers per frame. See [GpuFrameUploads] for why it
@@ -503,9 +508,11 @@ class SpriteStackGpuRenderer {
       batch,
       ink: ink,
       shadows: shadows,
+      particles: particleBatch,
     );
     final backdrop = _backdropBatch..clear();
     final floor = _floorBatch..clear();
+    final particleBatch = _particleBatch..clear();
     final backdropStats = backdropBatch.addBackdrop(
       scene,
       size,
@@ -530,6 +537,7 @@ class SpriteStackGpuRenderer {
       shadows: shadows,
       backdrop: backdrop,
       floor: floor,
+      particles: particleBatch,
       floorTexture: floorTexture,
       width: width,
       height: height,
@@ -557,6 +565,7 @@ class SpriteStackGpuRenderer {
     SliceQuadBatch? shadows,
     SolidQuadBatch? backdrop,
     GroundQuadBatch? floor,
+    SolidQuadBatch? particles,
     gpu.Texture? floorTexture,
     SpriteStackGroundTexture? groundTexture,
     required int width,
@@ -573,6 +582,7 @@ class SpriteStackGpuRenderer {
         floorTexture != null &&
         groundTexture != null;
     final hasInk = ink != null && !ink.isEmpty;
+    final hasParticles = particles != null && !particles.isEmpty;
     final hasShadows =
         shadows != null && !shadows.isEmpty && _footprintTexture != null;
 
@@ -618,7 +628,12 @@ class SpriteStackGpuRenderer {
       ),
     );
 
-    if (!batch.isEmpty || hasBackdrop || hasFloor || hasInk || hasShadows) {
+    if (!batch.isEmpty ||
+        hasBackdrop ||
+        hasFloor ||
+        hasInk ||
+        hasShadows ||
+        hasParticles) {
       final host = (_uploads ??= GpuFrameUploads(context))..reset();
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
@@ -793,6 +808,29 @@ class SpriteStackGpuRenderer {
           _atlasTexture!,
         );
         pass.draw(batch.vertexCount);
+      }
+
+      // Pixel particles last, as solid quads. They are translucent, so they
+      // cannot ride the body stream (a prop drawn after one would be depth-
+      // rejected instead of showing through it); drawn after every body, the
+      // depth test alone hides the ones a prop stands in front of.
+      if (hasParticles) {
+        pass.clearBindings();
+        final particleStream = particles.vertices;
+        final particleView = host.emplace(
+          particleStream.buffer.asByteData(
+            particleStream.offsetInBytes,
+            particleStream.lengthInBytes,
+          ),
+        );
+        final frameInfo = host.emplace(viewportBytes);
+        pass.bindPipeline(_solidPipeline!);
+        pass.bindVertexBuffer(particleView);
+        pass.bindUniform(
+          _solidVertexShader!.getUniformSlot(_kFrameInfoUniform),
+          frameInfo,
+        );
+        pass.draw(particles.vertexCount);
       }
     }
 

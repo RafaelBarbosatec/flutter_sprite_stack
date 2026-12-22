@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -873,6 +874,159 @@ void main() {
           closeTo(projection.scale, 1e-6),
         );
       }
+    });
+
+    test('a pixel particle is one solid quad on the core projection', () async {
+      final stack = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final scene = _scene([SpriteStackSceneObject(stack: stack)]);
+      final system = SpriteStackParticleSystem(capacity: 4, seed: 1);
+      scene.particles = system;
+      const size = ui.Size(200, 200);
+      system.emit(
+        position: const SpriteStackPoint(0, 0, 0),
+        life: 10,
+        lifeJitter: 0,
+        fadeIn: 0,
+        fadeOut: 0,
+        size: 2,
+      );
+
+      final batch = SliceQuadBatch(atlas);
+      final pixels = SolidQuadBatch();
+      final stats =
+          GpuSceneBatch(atlas).addScene(scene, size, batch, particles: pixels);
+
+      // One particle → one quad in the solid stream, and the prop's own slices
+      // are untouched in the body stream.
+      expect(stats.particles, 1);
+      expect(pixels.vertexCount, kSolidVerticesPerQuad);
+      expect(pixels.triangleCount, 2);
+      expect(batch.sliceCount, 1);
+
+      // The quad is the core's snapped square around the projected point.
+      final particle = system.particleAt(0);
+      final centre = scene.projectPoint(particle.position, size)!;
+      final depth = scene.camera.basis.depthOf(particle.position);
+      final scale = scene.zoom * scene.camera.distance / depth;
+      final w = math.max(1.0, particle.size * scale).roundToDouble();
+      final left = (centre.dx - w / 2).roundToDouble();
+      final top = (centre.dy - w / 2).roundToDouble();
+      final v = pixels.vertices;
+      expect(v[4], closeTo(left, 1e-6));
+      expect(v[5], closeTo(top, 1e-6));
+      expect(v[kSolidVertexFloats + 4], closeTo(left + w, 1e-6));
+      expect(v[kSolidVertexFloats + 5], closeTo(top, 1e-6));
+      // White, straight through: the colour is the particle.
+      expect(v[0], closeTo(1, 1e-6));
+      expect(v[1], closeTo(1, 1e-6));
+      expect(v[3], closeTo(1, 1e-6));
+    });
+
+    test('a particle gets a depth band between the props it sits between',
+        () async {
+      final stack = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: stack);
+      final scene = _scene([object]);
+      final system = SpriteStackParticleSystem(capacity: 4, seed: 1);
+      scene.particles = system;
+      const size = ui.Size(200, 200);
+      final forward = scene.camera.basis.forward;
+      // The prop stands on the camera target at depth 100: the first particle
+      // is 10 units further (depth 110), the second 10 units nearer (depth 90).
+      system.emit(
+        position: forward * -10,
+        life: 10,
+        lifeJitter: 0,
+        sizeJitter: 0,
+        fadeIn: 0,
+        fadeOut: 0,
+        size: 2,
+      );
+      system.emit(
+        position: forward * 10,
+        life: 10,
+        lifeJitter: 0,
+        sizeJitter: 0,
+        fadeIn: 0,
+        fadeOut: 0,
+        size: 2,
+      );
+
+      final batch = SliceQuadBatch(atlas);
+      final pixels = SolidQuadBatch();
+      GpuSceneBatch(atlas).addScene(scene, size, batch, particles: pixels);
+
+      // Sorted far to near: the far particle's band sits under the prop's body
+      // (so the depth test hides it there) and the near one's over the prop's
+      // whole band (so it paints in front).
+      const stride = 0.96;
+      final bodyLow = kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction;
+      final farDepth = pixels.vertices[6];
+      final nearDepth =
+          pixels.vertices[kSolidVerticesPerQuad * kSolidVertexFloats + 6];
+      expect(farDepth, closeTo(kGpuPropDepthLow + 0.004 * stride, 1e-6));
+      expect(nearDepth, closeTo(kGpuPropDepthLow + 1.004 * stride, 1e-6));
+      expect(farDepth, lessThan(bodyLow));
+      expect(nearDepth, greaterThan(kGpuPropDepthLow + stride));
+      final propDepth = scene.projectObject(object, size)!.depth;
+      expect(scene.camera.basis.depthOf(forward * -10), greaterThan(propDepth));
+      expect(scene.camera.basis.depthOf(forward * 10), lessThan(propDepth));
+    });
+
+    test('a stack particle rides the body stream and dissolves by slices',
+        () async {
+      final stack = await _stack([
+        0xFFFF0000,
+        0xFF00FF00,
+        0xFF0000FF,
+        0xFFFFFFFF,
+      ]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final scene = _scene(<SpriteStackSceneObject>[]);
+      final system = SpriteStackParticleSystem(capacity: 4, seed: 1);
+      scene.particles = system;
+      const size = ui.Size(200, 200);
+      system.emit(
+        position: const SpriteStackPoint(0, 0, 0),
+        life: 1,
+        lifeJitter: 0,
+        sizeJitter: 0,
+        fadeIn: 0,
+        fadeOut: 0.5,
+        size: 1,
+        stack: stack,
+      );
+
+      final batch = SliceQuadBatch(atlas);
+      final pixels = SolidQuadBatch();
+      final stats =
+          GpuSceneBatch(atlas).addScene(scene, size, batch, particles: pixels);
+      expect(stats.particles, 1);
+      expect(pixels.isEmpty, isTrue, reason: 'a stack particle is not a quad');
+      expect(batch.sliceCount, 4);
+      expect(batch.vertexCount, 4 * kSpriteStackVerticesPerSlice);
+
+      // 80% through a life that fades out over its last half: 40% of the
+      // slices are left, and the top ones are gone.
+      system.update(0.8);
+      final fading = SliceQuadBatch(atlas);
+      GpuSceneBatch(atlas)
+          .addScene(scene, size, fading, particles: SolidQuadBatch());
+      expect(fading.sliceCount, 2);
     });
   });
 }

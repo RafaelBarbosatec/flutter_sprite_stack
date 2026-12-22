@@ -118,6 +118,8 @@ State machine that most bugs come from:
 6. **Depth is a band per prop**: the scene sorts props back to front by camera
    depth and gives each one a depth band (bodies + ink slot + shadow slot), so
    you do not sort anything. In `render`, `draws` order only breaks depth ties.
+   Particles ride the same order: the pool is projected and placed between the
+   props by `addScene`.
 7. **The frame is yours to show, not to mutate.** Do not draw on the returned
    `ui.Image`; it is a one-frame snapshot.
 8. **Cutout is geometric**: `SpriteStackSceneCutout` cuts props **nearer than
@@ -135,6 +137,12 @@ atlas, `StackMotion`, `SliceCut`, `roll` / `rollPivot`, the cutout window.
 Groups (`SpriteStackGroup`) draw on both paths: a scene prop carries the group
 in `SpriteStackSceneObject(group: ...)` with its parent in `stack` (one depth
 band, one outline ring, one union shadow, group bounds for culling/picking).
+
+Particles (`SpriteStackParticleSystem` on `scene.particles`) draw in scene mode
+too: pixel particles as one solid quad each in a stream after the bodies, stack
+particles as tiny props in the body stream with the slice dissolve, both
+depth-tested against props. `lastSceneStats.particles` counts them. The two
+kinds do not interleave with *each other* (different pipelines).
 
 ## Diagnose the failure
 

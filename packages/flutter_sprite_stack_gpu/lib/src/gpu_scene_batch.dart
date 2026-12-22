@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'footprint_atlas.dart';
 import 'gpu_backdrop_batch.dart';
 import 'slice_quad_builder.dart';
+import 'solid_quad_batch.dart';
 
 /// Counters for one [GpuSceneBatch.addScene] call, the same shape as the core
 /// `SpriteStackSceneStats` so a game can log both renderers with one HUD.
@@ -25,6 +27,7 @@ class GpuSceneStats {
     this.groundPatches = 0,
     this.groundLines = 0,
     this.sky = false,
+    this.particles = 0,
   });
 
   /// Props written into the vertex stream.
@@ -75,6 +78,10 @@ class GpuSceneStats {
   /// Whether the backdrop pass painted a sky gradient (or flat background).
   final bool sky;
 
+  /// Particles written, pixel and stack kinds together (`0` without a
+  /// [SpriteStackScene.particles] system).
+  final int particles;
+
   /// Share of the slices the LOD dropped, `0..1`.
   double get sliceLodSaving =>
       slicesTotal == 0 ? 0 : 1 - slicesDrawn / slicesTotal;
@@ -97,6 +104,7 @@ class GpuSceneStats {
         groundPatches: backdrop.patches,
         groundLines: backdrop.lines,
         sky: backdrop.sky,
+        particles: particles,
       );
 
   @override
@@ -106,7 +114,8 @@ class GpuSceneStats {
       'shadow $shadowed props, cut $cutouts, '
       'ground $groundCells cells + $groundTextured textured quads + '
       '$groundPatches patches + $groundLines lines'
-      '${sky ? ', sky' : ''}';
+      '${sky ? ', sky' : ''}'
+      '${particles > 0 ? ', $particles particles' : ''}';
 }
 
 /// Projects a core [SpriteStackScene] into a [SliceQuadBatch] for the GPU.
@@ -142,6 +151,19 @@ class GpuSceneStats {
 /// parent and its children are merged into one depth band, one outline and one
 /// union shadow, and the group's projected bounds are what the culling, the
 /// picking and the cutout window see.
+///
+/// Particles (`scene.particles`, the core `SpriteStackParticleSystem`) are
+/// projected with the same camera maths as the core painter and placed in the
+/// same painter order: a pixel particle is one solid quad written to the
+/// `particles` batch (the renderer draws that stream after the bodies and the
+/// depth test hides the ones a prop stands in front of), a stack particle is a
+/// tiny prop written into the body stream between the props it sits between,
+/// its fade-out the core's slice dissolve ([SliceCut]).
+///
+/// One caveat follows from the two pipelines: pixel particles and stack
+/// particles cannot interleave *with each other* (a pixel particle always
+/// blends over a stack particle at the same depth). Props are unaffected —
+/// both kinds are depth-tested against them.
 class GpuSceneBatch {
   GpuSceneBatch(this.atlas, {this.footprints});
 
@@ -180,6 +202,7 @@ class GpuSceneBatch {
     SliceQuadBatch batch, {
     SliceQuadBatch? ink,
     SliceQuadBatch? shadows,
+    SolidQuadBatch? particles,
   }) {
     final drawables = <_SceneDraw>[];
     var behindCamera = 0;
@@ -228,6 +251,32 @@ class GpuSceneBatch {
 
     final count = drawables.length;
     final stride = count == 0 ? 0.0 : 0.96 / count;
+    final camera = scene.camera;
+    final projected = _projectParticles(scene, size);
+    var particleCount = 0;
+    final stackParticles = <_ParticleDraw>[];
+    if (projected.isNotEmpty) {
+      // Far to near, exactly like the props, and each one gets a depth just
+      // under the prop it is behind: `sliceStep`-free `bandFor` below.
+      projected.sort((a, b) => b.depth.compareTo(a.depth));
+      final bandStride = count == 0 ? 0.96 : stride;
+      for (final particle in projected) {
+        var ahead = 0;
+        while (ahead < count &&
+            drawables[ahead].projection.depth > particle.depth) {
+          ahead++;
+        }
+        particle.band = kGpuPropDepthLow + (ahead + 0.004) * bandStride;
+        particle.bandWidth = bandStride * 0.01;
+        particleCount++;
+        if (particle.stack != null) {
+          stackParticles.add(particle);
+        } else if (particles != null) {
+          _emitPixelParticle(particles, particle);
+        }
+      }
+    }
+    var stackCursor = 0;
     var outlined = 0;
     var inkQuads = 0;
     var shadowed = 0;
@@ -240,6 +289,13 @@ class GpuSceneBatch {
     final window = cutout?.resolve(scene, size);
 
     for (var i = 0; i < count; i++) {
+      // Stack particles that sit behind this prop go into the body stream
+      // before it, the same place the core painter flushes them.
+      while (stackCursor < stackParticles.length &&
+          stackParticles[stackCursor].depth >= drawables[i].projection.depth) {
+        _emitStackParticle(batch, stackParticles[stackCursor], camera);
+        stackCursor++;
+      }
       final draw = drawables[i];
       final object = draw.object;
       final projection = draw.projection;
@@ -403,6 +459,11 @@ class GpuSceneBatch {
       }
     }
 
+    while (stackCursor < stackParticles.length) {
+      _emitStackParticle(batch, stackParticles[stackCursor], camera);
+      stackCursor++;
+    }
+
     return GpuSceneStats(
       drawn: count,
       culled: culled,
@@ -414,7 +475,126 @@ class GpuSceneBatch {
       inkQuads: inkQuads,
       shadowed: shadowed,
       cutouts: cutouts,
+      particles: particleCount,
     );
+  }
+
+  /// Writes a pixel particle as one quad: a square of `size * scale` target
+  /// pixels around the projected point, snapped to whole pixels and
+  /// axis-aligned unless it spins — the core painter's rule.
+  void _emitPixelParticle(SolidQuadBatch batch, _ParticleDraw particle) {
+    final pixels = math.max(1.0, particle.size * particle.scale);
+    if (particle.angle == 0) {
+      final w = pixels.roundToDouble();
+      batch.addRect(
+        Rect.fromLTWH(
+          (particle.x - w / 2).roundToDouble(),
+          (particle.y - w / 2).roundToDouble(),
+          w,
+          w,
+        ),
+        particle.color,
+        depth: particle.band,
+      );
+      return;
+    }
+    final half = pixels / 2;
+    final cos = math.cos(particle.angle);
+    final sin = math.sin(particle.angle);
+    Offset corner(double lx, double ly) => Offset(
+        particle.x + lx * cos - ly * sin, particle.y + lx * sin + ly * cos);
+    batch.addQuad(
+      corner(-half, -half),
+      corner(half, -half),
+      corner(half, half),
+      corner(-half, half),
+      particle.color,
+      depth: particle.band,
+    );
+  }
+
+  /// Writes a stack particle into [batch] as a tiny prop: camera yaw plus the
+  /// particle's own spin, the particle's size as the art scale, and its
+  /// fade-out as the core's slice dissolve.
+  void _emitStackParticle(
+    SliceQuadBatch batch,
+    _ParticleDraw particle,
+    SpriteStackCamera camera,
+  ) {
+    final stack = particle.stack;
+    if (stack == null) return;
+    final sliceCount = stack.sliceCount;
+    if (sliceCount == 0) return;
+    SliceCut? cut;
+    final fadeOut = particle.fadeOut;
+    if (fadeOut > 0 && particle.progress > 1 - fadeOut) {
+      final remaining = ((1 - particle.progress) / fadeOut).clamp(0.0, 1.0);
+      cut = SliceCut(top: sliceCount * remaining);
+    }
+    batch.addStack(
+      stack,
+      position: Offset(particle.x, particle.y),
+      yaw: camera.yaw + math.pi + particle.angle,
+      pitch: camera.pitch,
+      scale: particle.scale * particle.size,
+      frame: particle.frame,
+      pixelSnap: true,
+      anchor: SpriteStackAnchor.footprintCentre,
+      depthLow: particle.band,
+      depthHigh: particle.band + particle.bandWidth,
+      cut: cut,
+    );
+  }
+
+  /// Projects the scene's particles the way the core scene does: same camera
+  /// basis, same depth, same scale, same 64 px cull slack. Returns them
+  /// unsorted — the caller sorts and places them among the props.
+  List<_ParticleDraw> _projectParticles(SpriteStackScene scene, Size size) {
+    final system = scene.particles;
+    final out = <_ParticleDraw>[];
+    if (system == null || system.count == 0 || size.isEmpty) return out;
+    final camera = scene.camera;
+    final basis = camera.basis;
+    final eye = basis.eye;
+    final forward = basis.forward;
+    final right = basis.right;
+    final up = basis.up;
+    final zoom = scene.zoom;
+    final halfWidth = size.width / 2;
+    final halfHeight = size.height / 2;
+    for (var i = 0; i < system.count; i++) {
+      final particle = system.particleAt(i);
+      final position = particle.position;
+      final rx = position.x - eye.x;
+      final ry = position.y - eye.y;
+      final rz = position.z - eye.z;
+      final depth = rx * forward.x + ry * forward.y + rz * forward.z;
+      if (depth < camera.near) continue;
+      final scale = zoom * camera.distance / depth;
+      final sx =
+          halfWidth + (rx * right.x + ry * right.y + rz * right.z) * scale;
+      final sy = halfHeight - (rx * up.x + ry * up.y + rz * up.z) * scale;
+      if (sx < -64 ||
+          sy < -64 ||
+          sx > size.width + 64 ||
+          sy > size.height + 64) {
+        continue;
+      }
+      out.add(_ParticleDraw(
+        x: sx,
+        y: sy,
+        scale: scale,
+        depth: depth,
+        size: particle.size,
+        color: particle.color,
+        angle: particle.angle,
+        stack: particle.stack,
+        frame: particle.frame,
+        fadeOut: particle.fadeOut,
+        progress: particle.progress,
+      ));
+    }
+    return out;
   }
 
   /// Whether [object] draws its ground shadow, mirroring the core scene's
@@ -536,6 +716,54 @@ class GpuSceneBatch {
     }
     return count;
   }
+}
+
+/// One particle of a scene, projected for the frame and parked at a depth
+/// band between the props.
+class _ParticleDraw {
+  _ParticleDraw({
+    required this.x,
+    required this.y,
+    required this.scale,
+    required this.depth,
+    required this.size,
+    required this.color,
+    required this.angle,
+    required this.stack,
+    required this.frame,
+    required this.fadeOut,
+    required this.progress,
+  });
+
+  final double x;
+  final double y;
+
+  /// Target pixels per world unit at [depth].
+  final double scale;
+
+  /// Camera-space depth, the key both streams are sorted by.
+  final double depth;
+
+  /// Art pixels (pixel kind) or art scale (stack kind).
+  final double size;
+
+  /// Colour with the fade envelope already in its alpha (pixel kind).
+  final Color color;
+
+  /// Screen-space spin (pixel kind) or yaw offset (stack kind).
+  final double angle;
+
+  /// The stack drawn, or `null` for a pixel particle.
+  final SpriteStack? stack;
+  final int frame;
+  final double fadeOut;
+  final double progress;
+
+  /// Depth buffer value: just under the prop this particle is behind.
+  double band = 0;
+
+  /// Height of the band a stack particle's slices spread across.
+  double bandWidth = 0;
 }
 
 class _SceneDraw {

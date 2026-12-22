@@ -285,8 +285,12 @@ running through it.
 
 ## Later
 
-- **Particles** (proposal 3.4): a pooled quad batch (one pass, no per-particle
-  draw, no per-frame allocs) — the same machinery as batch reuse.
+- **Particles** (proposal 3.4) — *shipped in 0.12.0*: `scene.particles` is
+  drawn by `renderScene`, pixel particles as one solid quad each in a stream
+  after the bodies and stack particles as tiny props in the body stream, both
+  depth-sorted against the props with no per-particle draw call. Still open
+  from the proposal: an allocation-free projection (the GPU path takes a
+  `particleAt` snapshot per particle).
 - **Chunks / tilemap / hierarchical culling** (3.6, 4.4): world chunks with
   cached batches, bounds and colliders baked per chunk; hierarchy culling
   inside the chunk. Ground patches already cover streets and lawns; this is
