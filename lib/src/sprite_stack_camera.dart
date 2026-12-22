@@ -11,6 +11,10 @@ import 'sprite_stack_point.dart';
 ///
 /// World units are art pixels (see [SpriteStackPoint]), so a scene can place
 /// props at their natural size.
+///
+/// For a camera that frames a whole scene the way a diorama is shot — pulled
+/// far back so the projection reads parallel, zoom and target solved for the
+/// canvas — use [SpriteStackScene.fitCamera].
 class SpriteStackCamera {
   SpriteStackCamera.orbit({
     this.yaw = 0.6,

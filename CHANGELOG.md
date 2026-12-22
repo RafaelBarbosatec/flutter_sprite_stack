@@ -1,3 +1,39 @@
+## 0.13.0 — 2026-12-22
+
+Additive release: `SpriteStackScene.fitCamera` — the diorama overview camera.
+
+### Added
+
+- **`scene.fitCamera(points, size, {yaw, pitch, margin, distance})`** — frames a
+  whole scene the way a diorama is shot and returns the zoom (also sets
+  `scene.zoom`): it points the camera from `yaw` / `pitch`, solves the target pan
+  so the projected bounds of `points` sit in the middle of the frame, and sets
+  the zoom to the largest value that keeps every point `margin` pixels inside
+  the target. Works for any target shape, so the same scene frames a square, a
+  portrait phone or a wide window.
+- **The distance it picks is the point.** The projection scales a prop by
+  `zoom * distance / depth` and takes its elevation from the eye
+  (`atan2(height, horizontalDistance)`) — so a camera close to a wide scene drew
+  the near props bigger and with a steeper roof than the far ones. Identical
+  props looked crooked against each other and a travelling chase camera changed
+  their shapes as it passed (13% scale and roof spread across a 500-unit town at
+  distance 2000, 26–34° of elevation at 520). `fitCamera` pulls the eye back to
+  400 × the bounds radius (or the `distance` you pass), where the spread is
+  under 0.5% and the scene reads as the parallel projection its grid is laid out
+  for. The scale at the target is `zoom` whatever the distance, so the framing
+  does not change.
+- `pitch` and `yaw` defaults match `SpriteStackCamera.orbit`; `distance: null`
+  means "solve it", an explicit value keeps the old lens if that is what you
+  want (a car chase can use the depth).
+
+### Notes
+
+- `points` are the points that must stay visible: the corners of the terrain
+  and the top of every prop. Nothing about the projection or the painter
+  changed; existing scenes are untouched.
+- `SpriteStackCamera`, `SpriteStackFollowCamera` and the GPU package pick the
+  helper up unchanged — the GPU example uses it for its Village page.
+
 ## 0.12.0 — 2026-12-22
 
 Additive release: `SpriteStackGroup` in a scene.

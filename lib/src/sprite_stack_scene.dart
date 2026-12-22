@@ -699,6 +699,129 @@ class SpriteStackScene {
     );
   }
 
+  /// Frames [points] in a target of [size] the way a diorama is shot, and
+  /// returns the zoom it set on [zoom] and the camera.
+  ///
+  /// This is the overview camera for a whole scene: it points [camera] from
+  /// [yaw] and [pitch], pulls it far enough back that the projection reads as
+  /// a **parallel** one, pans the target until the projected bounds of
+  /// [points] sit in the middle of the frame, and sets [zoom] to the largest
+  /// value that keeps every point inside with [margin] pixels to spare.
+  ///
+  /// The distance is the point of it. This projection scales a prop by
+  /// `zoom * distance / depth` and takes its elevation from the eye
+  /// (`atan2(height, horizontalDistance)`), so a close camera over a wide
+  /// scene draws the near props larger and with a steeper roof than the far
+  /// ones: identical props look crooked against each other, and a travelling
+  /// chase camera makes every prop change shape as it passes. With the
+  /// distance solved from the bounds (400 × their radius, or [distance] when
+  /// given) the scale and elevation spread across the frame stays under half a
+  /// percent and the scene reads as the parallel projection its grid is laid
+  /// out for. The scale at the target is [zoom] whatever the distance, so
+  /// nothing else about the framing changes — the same town fits a square, a
+  /// portrait phone or a wide window.
+  ///
+  /// [points] are the world points that have to stay visible — usually the
+  /// corners of the terrain plus the top of every prop (see
+  /// [SpriteStackSceneObject.boundsFor] for those boxes). Call it again when
+  /// the target size changes, or when the user turns the scene: it costs a
+  /// handful of projections per pass, not a paint.
+  ///
+  /// ```dart
+  /// final zoom = scene.fitCamera(
+  ///   points, // terrain corners + the top of every prop
+  ///   size,
+  ///   yaw: 0.75,
+  ///   pitch: 0.62,
+  /// );
+  /// // scene.camera (yaw, pitch, distance, target) and scene.zoom are set;
+  /// // paint the scene at [size].
+  /// ```
+  double fitCamera(
+    Iterable<SpriteStackPoint> points,
+    Size size, {
+    double yaw = 0.6,
+    double pitch = 0.55,
+    double margin = 10,
+    double? distance,
+  }) {
+    if (size.isEmpty) return zoom;
+    final list = points is List<SpriteStackPoint> ? points : points.toList();
+    if (list.isEmpty) return zoom;
+    final availableWidth = math.max(0.0, size.width - 2 * margin);
+    final availableHeight = math.max(0.0, size.height - 2 * margin);
+    // Centre and radius of the set: the first target and the distance that
+    // makes the projection parallel (a diorama's worth of depth spread is
+    // bounded by the radius).
+    var minX = double.infinity;
+    var maxX = double.negativeInfinity;
+    var minY = double.infinity;
+    var maxY = double.negativeInfinity;
+    var minZ = double.infinity;
+    var maxZ = double.negativeInfinity;
+    for (final point in list) {
+      if (point.x < minX) minX = point.x;
+      if (point.x > maxX) maxX = point.x;
+      if (point.y < minY) minY = point.y;
+      if (point.y > maxY) maxY = point.y;
+      if (point.z < minZ) minZ = point.z;
+      if (point.z > maxZ) maxZ = point.z;
+    }
+    final centre = SpriteStackPoint(
+      (minX + maxX) / 2,
+      (minY + maxY) / 2,
+      (minZ + maxZ) / 2,
+    );
+    var radius = 0.0;
+    for (final point in list) {
+      final dx = point.x - centre.x;
+      final dy = point.y - centre.y;
+      final dz = point.z - centre.z;
+      final squared = dx * dx + dy * dy + dz * dz;
+      if (squared > radius) radius = squared;
+    }
+    radius = math.sqrt(radius);
+    camera
+      ..yaw = yaw
+      ..pitch = pitch
+      ..distance = distance ?? math.max(radius * 400, camera.near * 10)
+      ..target = centre;
+
+    var fitted = 1.0;
+    for (var pass = 0; pass < 4; pass++) {
+      zoom = 1;
+      var left = double.infinity;
+      var right = double.negativeInfinity;
+      var top = double.infinity;
+      var bottom = double.negativeInfinity;
+      for (final point in list) {
+        final screen = projectPoint(point, size);
+        if (screen == null) continue;
+        if (screen.dx < left) left = screen.dx;
+        if (screen.dx > right) right = screen.dx;
+        if (screen.dy < top) top = screen.dy;
+        if (screen.dy > bottom) bottom = screen.dy;
+      }
+      if (!left.isFinite || right <= left || bottom <= top) break;
+      // Pan: the bounds' centre goes to the middle of the target. At zoom 1 a
+      // world unit along the camera's right / up axes is one target pixel, and
+      // moving target (with the eye) by `delta` moves the image by `-delta`.
+      final basis = camera.basis;
+      final alongRight = (left + right) / 2 - size.width / 2;
+      final alongUp = size.height / 2 - (top + bottom) / 2;
+      camera.target = SpriteStackPoint(
+        camera.target.x + basis.right.x * alongRight + basis.up.x * alongUp,
+        camera.target.y + basis.right.y * alongRight + basis.up.y * alongUp,
+        camera.target.z + basis.right.z * alongRight + basis.up.z * alongUp,
+      );
+      final zoomX = availableWidth / (right - left);
+      final zoomY = availableHeight / (bottom - top);
+      fitted = math.min(zoomX, zoomY);
+    }
+    zoom = fitted > 0 ? fitted : 1;
+    return zoom;
+  }
+
   /// The inverse of [projectPoint] on the ground plane: the world point at
   /// `z = 0` under the canvas position [screen].
   ///
