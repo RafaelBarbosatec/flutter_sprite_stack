@@ -256,10 +256,13 @@ running through it.
   cached batches, bounds and colliders baked per chunk; hierarchy culling
   inside the chunk. Ground patches already cover streets and lawns; this is
   for worlds that outgrow one scene.
-- **Outline and shadow cost** (4.5): ink is a second pass of four shifted
-  quads per slice; a shader edge (sample the atlas neighbours) or a
-  pre-computed outline texture per stack is the candidate, and static shadows
-  could be baked per prop. Measure against the current numbers first.
+- **Outline and shadow cost** (4.5): the ink stream is one quad per slice since
+  0.9.8 (the four shifted copies are four draws with a direction uniform), so
+  the vertex work is a quarter of what the 0.9.7 bench measured — re-measure
+  before going further. What is left of ink is the four-fold fragment work and
+  the extra draws; a shader edge (sample the atlas neighbours) or a pre-computed
+  outline texture per stack would collapse it to one draw, and static shadows
+  could be baked per prop.
 - **Adaptive LOD / quality governor on the GPU path** (4.7): the core has a
   `SpriteStackQualityGovernor` for the CPU scene; the GPU path only has
   `sliceLod` + `minimumProjectedPixels` today.

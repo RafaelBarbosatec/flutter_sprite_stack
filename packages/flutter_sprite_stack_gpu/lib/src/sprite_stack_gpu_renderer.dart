@@ -26,6 +26,18 @@ const String _kFrameInfoUniform = 'FrameInfo';
 const String _kTextureUniform = 'tex';
 const String _kCutoutUniform = 'Cutout';
 const String _kGroundInfoUniform = 'GroundInfo';
+const String _kInkShiftUniform = 'InkShift';
+
+/// The four directions the outline pass shifts its copy of every slice: one
+/// art pixel along +-x and +-y, the four-connected dilation of the silhouette.
+/// The ink stream carries one quad per slice and the vertex shader applies the
+/// direction (a uniform) times the vertex's `shift` attribute.
+const List<ui.Offset> _kInkShiftDirections = <ui.Offset>[
+  ui.Offset(1, 0),
+  ui.Offset(-1, 0),
+  ui.Offset(0, 1),
+  ui.Offset(0, -1),
+];
 
 /// How many render targets the renderer cycles through (per viewport size).
 ///
@@ -699,6 +711,10 @@ class SpriteStackGpuRenderer {
           _inkFragmentShader!.getUniformSlot(_kCutoutUniform),
           cutoutView,
         );
+        pass.bindUniform(
+          _vertexShader!.getUniformSlot(_kInkShiftUniform),
+          host.emplace(_inkShiftBytes(0, 0)),
+        );
         pass.bindTexture(
           _inkFragmentShader!.getUniformSlot(_kTextureUniform),
           _footprintTexture!,
@@ -733,7 +749,19 @@ class SpriteStackGpuRenderer {
           _inkFragmentShader!.getUniformSlot(_kTextureUniform),
           _atlasTexture!,
         );
-        pass.draw(ink.vertexCount);
+        // The ring is the union of four copies of every slice, shifted one art
+        // pixel along +-x and +-y. The stream carries one quad per slice with
+        // the shift in its vertex attribute; the four draws only change the
+        // direction uniform, so the vertex work is a quarter of the four
+        // copies and the GPU does the same fragments.
+        final shiftSlot = _vertexShader!.getUniformSlot(_kInkShiftUniform);
+        for (final direction in _kInkShiftDirections) {
+          pass.bindUniform(
+            shiftSlot,
+            host.emplace(_inkShiftBytes(direction.dx, direction.dy)),
+          );
+          pass.draw(ink.vertexCount);
+        }
       }
 
       if (!batch.isEmpty) {
@@ -753,6 +781,10 @@ class SpriteStackGpuRenderer {
         pass.bindUniform(
           _fragmentShader!.getUniformSlot(_kCutoutUniform),
           cutoutView,
+        );
+        pass.bindUniform(
+          _vertexShader!.getUniformSlot(_kInkShiftUniform),
+          host.emplace(_inkShiftBytes(0, 0)),
         );
         pass.bindTexture(
           _fragmentShader!.getUniformSlot(_kTextureUniform),
@@ -827,6 +859,12 @@ class SpriteStackGpuRenderer {
       mode,
     ]).buffer.asByteData();
   }
+
+  /// The `InkShift` uniform block: the screen direction (one of
+  /// [_kInkShiftDirections], or `(0, 0)` for the body and the shadows) the
+  /// vertex shader multiplies by the vertex's `shift` attribute.
+  ByteData _inkShiftBytes(double dx, double dy) =>
+      Float32List.fromList(<double>[dx, dy]).buffer.asByteData();
 
   /// The `GroundInfo` uniform block: one float, `1` when the ground texture
   /// tiles and `0` when it is a decal (see `shaders/ground.frag`).

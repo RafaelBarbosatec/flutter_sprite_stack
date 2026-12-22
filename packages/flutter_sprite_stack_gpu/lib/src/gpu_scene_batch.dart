@@ -48,7 +48,9 @@ class GpuSceneStats {
   /// Props that got an outline pass.
   final int outlined;
 
-  /// Outline quads written (four per drawn cross-section of an outlined prop).
+  /// Outline quads written: one per drawn cross-section of an outlined prop.
+  /// The renderer draws the ink stream four times (one per shift direction),
+  /// so each of these quads is painted four times by the GPU.
   final int inkQuads;
 
   /// Props that got a ground-shadow quad.
@@ -121,9 +123,10 @@ class GpuSceneStats {
 /// The sky, the background and the ground grid are painted by
 /// [GpuBackdropBatch] before the props, in the same render pass.
 ///
-/// The outline of a prop is the core rasteriser's four-connected ring, emitted
-/// as four shifted copies of every slice into the `ink` batch (see
-/// [SliceQuadBatch.addInk]).
+/// The outline of a prop is the core rasteriser's four-connected ring: one
+/// quad per slice in the `ink` batch, carrying the shift in its `shift`
+/// attribute (see [SliceQuadBatch.addInk]); the renderer draws that stream four
+/// times, once per shift direction, and the vertex shader applies it.
 ///
 /// The ground shadow is the stack's footprint mask — the union of every
 /// slice's alpha — drawn as one flat, masked quad under the prop (see
@@ -295,8 +298,7 @@ class GpuSceneBatch {
         );
         outlined++;
         inkQuads += inkedSliceCount(object.stack.sliceCount, draw.step,
-                cut: object.cut) *
-            4;
+            cut: object.cut);
       }
 
       batch.addStack(

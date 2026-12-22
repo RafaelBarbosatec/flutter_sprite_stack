@@ -1,3 +1,20 @@
+## 0.9.8
+
+- **The outline pass emits one quad per slice instead of four.** The ink stream
+  used to carry four shifted copies of every slice (the four-connected ring,
+  ±1 art pixel on the screen axes) — 78% of all quads in the Stress bench. The
+  stream now holds one quad per slice with the shift in a new `shift` vertex
+  attribute (11 floats per vertex, `kSpriteStackVertexFloats` is 11) and the
+  renderer draws it four times, once per direction, through a new `InkShift`
+  uniform the vertex shader multiplies by the attribute. Same ring, same depth,
+  a quarter of the vertex work; the GPU does the same fragments in four draws.
+  - `SliceQuadBatch.addInk` / `addGroupInk` emit one quad per slice; the
+    `shift` argument becomes the vertex attribute.
+  - `GpuSceneStats.inkQuads` now counts the quads in the stream (one per inked
+    slice) — the pass paints each four times.
+  - Body and shadow vertices carry `shift = 0`; `slice.vert` binds `InkShift`
+    to `(0, 0)` for those draws.
+
 ## 0.9.7
 
 - **Example: `bench` chip in the Stress controls.** Runs every preset for 130

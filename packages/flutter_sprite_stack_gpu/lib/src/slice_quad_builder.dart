@@ -16,14 +16,18 @@ import 'footprint_atlas.dart';
 /// u, v         atlas coordinate, 0..1
 /// depth        0..1, larger paints in front
 /// cut          1 when the prop is inside the scene's cutout window, else 0
+/// shift        how far the outline pass slides this quad for its copy, in
+///              screen pixels (0 for the body and the shadow; the direction
+///              is a uniform of the ink draw, so the four copies of a slice
+///              share one quad here)
 /// ```
 ///
 /// The colour comes first so the `vec4` sits at offset 0 and the vertex is the
-/// same 40 bytes whether the shader layout packs attributes sequentially or
+/// same 44 bytes whether the shader layout packs attributes sequentially or
 /// aligns them (the `in` declarations of `shaders/slice.vert` follow this
-/// order: vec4, vec2, vec2, float, float — no attribute needs 8-byte
+/// order: vec4, vec2, vec2, float, float, float — no attribute needs 8-byte
 /// alignment past 8, so no hole appears).
-const int kSpriteStackVertexFloats = 10;
+const int kSpriteStackVertexFloats = 11;
 
 /// Vertices emitted per drawn cross-section: two triangles, no index buffer.
 const int kSpriteStackVerticesPerSlice = 6;
@@ -43,6 +47,9 @@ const int _kDepthOffset = 8;
 /// Offset of the cutout flag inside a vertex, in floats.
 const int _kCutOffset = 9;
 
+/// Offset of the outline shift inside a vertex, in floats.
+const int _kShiftOffset = 10;
+
 /// Art-pixel offset of a ground shadow from the ground slice centre: the same
 /// (+2, +3) the CPU rasteriser uses for the footprint it paints under a prop.
 const double kGpuShadowOffsetX = 2;
@@ -58,10 +65,11 @@ const double kGpuShadowOffsetY = 3;
 /// by `sin(pitch)` — the same forward mapping `SpriteStack.render` uses when it
 /// inverts its tile grid.
 ///
-/// [addInk] emits the outline the same way: four copies of every slice shifted
-/// by one art pixel along the screen axes. Drawing them under the body is
-/// exactly the four-connected ring the software rasterizer inks, in ink colour
-/// instead of the texel colour.
+/// [addInk] emits the outline the same way: one quad per slice, with the
+/// shift (one art pixel) in its `shift` attribute. The renderer draws that
+/// stream four times, once per screen axis direction, and the vertex shader
+/// applies it — drawing them under the body is exactly the four-connected ring
+/// the software rasterizer inks, in ink colour instead of the texel colour.
 ///
 /// Because the stream is plain floats, this half is engine-gated only by
 /// `dart:ui` types: it is unit tested headless, and the GPU renderer job is
@@ -99,7 +107,8 @@ class SliceQuadBatch {
   /// Number of cross-sections written by [addStack] so far.
   int get sliceCount => _sliceCount;
 
-  /// Number of outline quads written by [addInk] so far (four per slice).
+  /// Number of outline quads written by [addInk] so far (one per slice: the
+  /// pass draws the stream four times, once per shift direction).
   int get inkQuadCount => _inkQuadCount;
 
   /// Number of ground-shadow quads written by [addFootprint] so far.
@@ -167,7 +176,7 @@ class SliceQuadBatch {
       color: const Color(0xFFFFFFFF),
       depthLow: depthLow,
       depthHigh: depthHigh,
-      shifts: const <Offset>[Offset.zero],
+      shift: 0,
       fixedDepth: false,
       ink: false,
       motion: motion,
@@ -178,15 +187,19 @@ class SliceQuadBatch {
     );
   }
 
-  /// Appends the outline of [stack]: every drawn slice four times, shifted by
-  /// [shift] pixels along the screen axes, in one [color] at [depth].
+  /// Appends the outline of [stack]: one quad per drawn slice, in one [color]
+  /// at [depth], carrying [shift] in its `shift` attribute.
   ///
-  /// The four copies are the four-connected dilation of the silhouette: drawn
-  /// in a pass before the body (with [depth] under the body's band), the body
-  /// covers the interior and a one-art-pixel ring of ink is left around it —
-  /// the same ring `SpriteStack.render(outline: true)` computes on the CPU.
-  /// [shift] is the width of that ring in target pixels, i.e. the stack scale
-  /// (the CPU rasteriser inks one art pixel and scales the buffer).
+  /// The ring itself is built by the pass, not here: the renderer draws this
+  /// stream four times, each with a direction uniform (`±x`, `±y`) that the
+  /// vertex shader multiplies by the attribute — the four copies are the
+  /// four-connected dilation of the silhouette, drawn before the body (with
+  /// [depth] under the body's band) so the body covers the interior and a
+  /// one-art-pixel ring of ink is left around it. Same ring as
+  /// `SpriteStack.render(outline: true)` computes on the CPU. [shift] is the
+  /// width of that ring in target pixels, i.e. the stack scale (the CPU
+  /// rasteriser inks one art pixel and scales the buffer); the direction
+  /// belongs to the draw, so a slice is one quad here instead of four.
   ///
   /// All quads share the single [depth], so ink never occludes its own body;
   /// the outline of a nearer prop (higher [depth]) still covers a farther one.
@@ -227,12 +240,7 @@ class SliceQuadBatch {
       color: color,
       depthLow: depth,
       depthHigh: depth,
-      shifts: <Offset>[
-        Offset(shift, 0),
-        Offset(-shift, 0),
-        Offset(0, shift),
-        Offset(0, -shift),
-      ],
+      shift: shift,
       fixedDepth: true,
       ink: true,
       motion: motion,
@@ -393,7 +401,7 @@ class SliceQuadBatch {
       color: const Color(0xFFFFFFFF),
       depthLow: depthLow,
       depthHigh: depthHigh,
-      shifts: const <Offset>[Offset.zero],
+      shift: 0,
       fixedDepth: false,
       ink: false,
       roll: roll,
@@ -401,14 +409,14 @@ class SliceQuadBatch {
     );
   }
 
-  /// Appends the outline of a whole [SpriteStackGroup]: four shifted copies of
-  /// every piece ([addGroup]) at one [depth], in [color].
+  /// Appends the outline of a whole [SpriteStackGroup]: one quad per piece of
+  /// [addGroup] at one [depth], in [color], carrying [shift] in its `shift`
+  /// attribute (the renderer's four ink draws build the ring, as in [addInk]).
   ///
-  /// Like [addInk] the ring is the four-connected dilation of the union: the
-  /// body covers the interior and leaves one art pixel around the group — the
-  /// single outline `SpriteStackGroup.render` draws. A parent slice dissolved
-  /// by a [SliceCut] is skipped, as in [addInk]; a child's slices are always
-  /// whole.
+  /// The ring is the four-connected dilation of the union: the body covers the
+  /// interior and leaves one art pixel around the group — the single outline
+  /// `SpriteStackGroup.render` draws. A parent slice dissolved by a [SliceCut]
+  /// is skipped, as in [addInk]; a child's slices are always whole.
   void addGroupInk(
     SpriteStackGroup group, {
     required Offset position,
@@ -455,12 +463,7 @@ class SliceQuadBatch {
       color: color,
       depthLow: depth,
       depthHigh: depth,
-      shifts: <Offset>[
-        Offset(shift, 0),
-        Offset(-shift, 0),
-        Offset(0, shift),
-        Offset(0, -shift),
-      ],
+      shift: shift,
       fixedDepth: true,
       ink: true,
       roll: roll,
@@ -552,18 +555,18 @@ class SliceQuadBatch {
     final br = corner(bounds.right, bounds.bottom);
     final bl = corner(bounds.left, bounds.bottom);
     _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
-    _writeVertex(
-        tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1, rollTransform);
-    _writeVertex(
-        tr.dx, tr.dy, uvRect.right, uvRect.top, depth, color, 1, rollTransform);
+    _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
+        rollTransform, 0);
+    _writeVertex(tr.dx, tr.dy, uvRect.right, uvRect.top, depth, color, 1,
+        rollTransform, 0);
     _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
-        rollTransform);
-    _writeVertex(
-        tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1, rollTransform);
+        rollTransform, 0);
+    _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
+        rollTransform, 0);
     _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
-        rollTransform);
+        rollTransform, 0);
     _writeVertex(bl.dx, bl.dy, uvRect.left, uvRect.bottom, depth, color, 1,
-        rollTransform);
+        rollTransform, 0);
     _footprintQuadCount++;
   }
 
@@ -650,7 +653,7 @@ class SliceQuadBatch {
     required Color color,
     required double depthLow,
     required double depthHigh,
-    required List<Offset> shifts,
+    required double shift,
     required bool fixedDepth,
     required bool ink,
     required double roll,
@@ -702,7 +705,7 @@ class SliceQuadBatch {
         depth:
             fixedDepth ? depthLow : depthLow + depthSpan * ((i + 0.5) / total),
         color: color,
-        shifts: shifts,
+        shift: shift,
         ink: ink,
         roll: rollTransform,
       );
@@ -720,7 +723,7 @@ class SliceQuadBatch {
     required double spacing,
     required double depth,
     required Color color,
-    required List<Offset> shifts,
+    required double shift,
     required bool ink,
     required _Roll? roll,
   }) {
@@ -762,13 +765,8 @@ class SliceQuadBatch {
     final cosPart = math.cos(piece.partYaw);
     final sinPart = math.sin(piece.partYaw);
     final visibility = piece.visibility;
-    _ensure(
-      _length +
-          shifts.length *
-              kSpriteStackVerticesPerSlice *
-              kSpriteStackVertexFloats,
-    );
-    void push(double u, double v, double su, double sv, Offset shift) {
+    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    void push(double u, double v, double su, double sv) {
       _pushGroupVertex(
         piece,
         u: u,
@@ -792,17 +790,16 @@ class SliceQuadBatch {
       );
     }
 
-    for (final shift in shifts) {
-      // Two triangles: TL, TR, BR and TL, BR, BL.
-      push(u0, vy0, su0, sv0, shift);
-      push(u1, vy0, su1, sv0, shift);
-      push(u1, vy1, su1, sv1, shift);
-      push(u0, vy0, su0, sv0, shift);
-      push(u1, vy1, su1, sv1, shift);
-      push(u0, vy1, su0, sv1, shift);
-    }
+    // Two triangles: TL, TR, BR and TL, BR, BL. The outline's four shifted
+    // copies are the pass's four draws, so a slice is one quad here.
+    push(u0, vy0, su0, sv0);
+    push(u1, vy0, su1, sv0);
+    push(u1, vy1, su1, sv1);
+    push(u0, vy0, su0, sv0);
+    push(u1, vy1, su1, sv1);
+    push(u0, vy1, su0, sv1);
     if (ink) {
-      _inkQuadCount += shifts.length;
+      _inkQuadCount++;
     } else {
       _sliceCount++;
     }
@@ -828,7 +825,7 @@ class SliceQuadBatch {
     required double depth,
     required Color color,
     required double visibility,
-    required Offset shift,
+    required double shift,
     required double cosPart,
     required double sinPart,
     required _Roll? roll,
@@ -836,10 +833,9 @@ class SliceQuadBatch {
     final partScale = piece.partScale;
     final lx = piece.offset.dx + (u * cosPart - v * sinPart) * partScale;
     final ly = piece.offset.dy + (u * sinPart + v * cosPart) * partScale;
-    final x = anchorX + (lx * ca - ly * sa) * scale + shift.dx;
-    final y =
-        anchorY + ((lx * sa + ly * ca) * squash - lift) * scale + shift.dy;
-    _writeVertex(x, y, su, sv, depth, color, visibility, roll);
+    final x = anchorX + (lx * ca - ly * sa) * scale;
+    final y = anchorY + ((lx * sa + ly * ca) * squash - lift) * scale;
+    _writeVertex(x, y, su, sv, depth, color, visibility, roll, shift);
   }
 
   void _emitSlices(
@@ -856,7 +852,7 @@ class SliceQuadBatch {
     required Color color,
     required double depthLow,
     required double depthHigh,
-    required List<Offset> shifts,
+    required double shift,
     required bool fixedDepth,
     required bool ink,
     StackMotion? motion,
@@ -960,31 +956,26 @@ class SliceQuadBatch {
             );
 
       _ensure(
-        _length +
-            shifts.length *
-                kSpriteStackVerticesPerSlice *
-                kSpriteStackVertexFloats,
-      );
+          _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
 
-      for (final shift in shifts) {
-        // Two triangles: TL, TR, BR and TL, BR, BL, each corner shifted by the
-        // same offset so the copy is a pure translation of the quad.
-        final offset = shift + slide;
-        _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, offset, visibility, rollTransform);
-        _push(u1, vy0, su1, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, offset, visibility, rollTransform);
-        _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, offset, visibility, rollTransform);
-        _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, offset, visibility, rollTransform);
-        _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, offset, visibility, rollTransform);
-        _push(u0, vy1, su0, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-            depth, color, offset, visibility, rollTransform);
-      }
+      // Two triangles: TL, TR, BR and TL, BR, BL. The outline's four shifted
+      // copies are the pass's four draws (direction uniform × the `shift`
+      // attribute), so a slice is one quad here — the motion slide, which is
+      // geometry, stays on the position.
+      _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+          depth, color, slide, visibility, rollTransform, shift);
+      _push(u1, vy0, su1, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+          depth, color, slide, visibility, rollTransform, shift);
+      _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+          depth, color, slide, visibility, rollTransform, shift);
+      _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+          depth, color, slide, visibility, rollTransform, shift);
+      _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+          depth, color, slide, visibility, rollTransform, shift);
+      _push(u0, vy1, su0, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+          depth, color, slide, visibility, rollTransform, shift);
       if (ink) {
-        _inkQuadCount += shifts.length;
+        _inkQuadCount++;
       } else {
         _sliceCount++;
       }
@@ -1005,13 +996,14 @@ class SliceQuadBatch {
     double lift,
     double depth,
     Color color,
-    Offset shift,
+    Offset slide,
     double visibility,
     _Roll? roll,
+    double shift,
   ) {
-    final x = anchorX + (u * ca - v * sa) * scale + shift.dx;
-    final y = anchorY + ((u * sa + v * ca) * squash - lift) * scale + shift.dy;
-    _writeVertex(x, y, su, sv, depth, color, visibility, roll);
+    final x = anchorX + (u * ca - v * sa) * scale + slide.dx;
+    final y = anchorY + ((u * sa + v * ca) * squash - lift) * scale + slide.dy;
+    _writeVertex(x, y, su, sv, depth, color, visibility, roll, shift);
   }
 
   /// Appends one vertex at screen position ([x], [y]) — the `roll` transform
@@ -1025,6 +1017,7 @@ class SliceQuadBatch {
     Color color,
     double visibility,
     _Roll? roll,
+    double shift,
   ) {
     final at = _length;
     if (roll != null) {
@@ -1045,6 +1038,7 @@ class SliceQuadBatch {
     _vertices[at + _kUvOffset + 1] = sv;
     _vertices[at + _kDepthOffset] = depth;
     _vertices[at + _kCutOffset] = _cutout;
+    _vertices[at + _kShiftOffset] = shift;
     _length = at + kSpriteStackVertexFloats;
   }
 

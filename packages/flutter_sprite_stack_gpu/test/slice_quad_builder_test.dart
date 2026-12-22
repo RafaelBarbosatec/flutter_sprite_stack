@@ -280,7 +280,7 @@ void main() {
           pitch: pi / 2,
           cut: const SliceCut(top: 2.5),
         );
-      expect(ink.inkQuadCount, 8);
+      expect(ink.inkQuadCount, 2);
     });
 
     test('roll turns the finished sprite about the pivot', () async {
@@ -540,7 +540,7 @@ void main() {
       );
     });
 
-    test('addInk writes four shifted copies of every slice', () async {
+    test('addInk writes one quad per slice and carries the shift', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
       addTearDown(() {
@@ -566,44 +566,39 @@ void main() {
         );
 
       expect(ink.sliceCount, 0);
-      expect(ink.inkQuadCount, 8);
-      expect(ink.vertexCount, 8 * kSpriteStackVerticesPerSlice);
+      expect(ink.inkQuadCount, 2);
+      expect(ink.vertexCount, 2 * kSpriteStackVerticesPerSlice);
       expect(ink.isEmpty, isFalse);
 
-      final shifts = <ui.Offset>[
-        const ui.Offset(1, 0),
-        const ui.Offset(-1, 0),
-        const ui.Offset(0, 1),
-        const ui.Offset(0, -1),
-      ];
+      // The four shifted copies are the pass's four draws: the stream holds
+      // the body's quad, the shift (1 px) in the last float of every vertex.
       const inkColor = ui.Color(0xFF181C24);
       for (var slice = 0; slice < 2; slice++) {
-        for (var copy = 0; copy < 4; copy++) {
-          for (var corner = 0; corner < 6; corner++) {
-            final inkAt =
-                ((slice * 4 + copy) * 6 + corner) * kSpriteStackVertexFloats;
-            final bodyAt = (slice * 6 + corner) * kSpriteStackVertexFloats;
-            expect(
-              ink.vertices[inkAt + 4],
-              closeTo(body.vertices[bodyAt + 4] + shifts[copy].dx, 1e-4),
-              reason: 'x of slice $slice copy $copy corner $corner',
-            );
-            expect(
-              ink.vertices[inkAt + 5],
-              closeTo(body.vertices[bodyAt + 5] + shifts[copy].dy, 1e-4),
-              reason: 'y of slice $slice copy $copy corner $corner',
-            );
-            // Same source rectangle ...
-            expect(ink.vertices[inkAt + 6], body.vertices[bodyAt + 6]);
-            expect(ink.vertices[inkAt + 7], body.vertices[bodyAt + 7]);
-            // ... one depth for the whole outline ...
-            expect(ink.vertices[inkAt + 8], closeTo(0.05, 1e-6));
-            // ... and the ink colour, not the texel's.
-            expect(ink.vertices[inkAt], closeTo(inkColor.r, 1e-3));
-            expect(ink.vertices[inkAt + 1], closeTo(inkColor.g, 1e-3));
-            expect(ink.vertices[inkAt + 2], closeTo(inkColor.b, 1e-3));
-            expect(ink.vertices[inkAt + 3], closeTo(inkColor.a, 1e-3));
-          }
+        for (var corner = 0; corner < 6; corner++) {
+          final inkAt = (slice * 6 + corner) * kSpriteStackVertexFloats;
+          final bodyAt = (slice * 6 + corner) * kSpriteStackVertexFloats;
+          expect(
+            ink.vertices[inkAt + 4],
+            closeTo(body.vertices[bodyAt + 4], 1e-4),
+            reason: 'x of slice $slice corner $corner',
+          );
+          expect(
+            ink.vertices[inkAt + 5],
+            closeTo(body.vertices[bodyAt + 5], 1e-4),
+            reason: 'y of slice $slice corner $corner',
+          );
+          // Same source rectangle ...
+          expect(ink.vertices[inkAt + 6], body.vertices[bodyAt + 6]);
+          expect(ink.vertices[inkAt + 7], body.vertices[bodyAt + 7]);
+          // ... one depth for the whole outline ...
+          expect(ink.vertices[inkAt + 8], closeTo(0.05, 1e-6));
+          // ... the ink colour, not the texel's ...
+          expect(ink.vertices[inkAt], closeTo(inkColor.r, 1e-3));
+          expect(ink.vertices[inkAt + 1], closeTo(inkColor.g, 1e-3));
+          expect(ink.vertices[inkAt + 2], closeTo(inkColor.b, 1e-3));
+          expect(ink.vertices[inkAt + 3], closeTo(inkColor.a, 1e-3));
+          // ... and the shift the vertex shader multiplies by the direction.
+          expect(ink.vertices[inkAt + 10], closeTo(1, 1e-6));
         }
       }
     });
@@ -632,9 +627,10 @@ void main() {
           sliceStep: 2,
           shift: 2,
         );
-      // Slices 0 and 3 (the top one is always kept), four copies each.
-      expect(stepped.inkQuadCount, 8);
-      // The ring is shift pixels wide: the first copy is +2 in x.
+      // Slices 0 and 3 (the top one is always kept), one quad each.
+      expect(stepped.inkQuadCount, 2);
+      // The ring is shift pixels wide: the quad is the body's, the shift is
+      // the vertex's (the direction comes from the draw).
       final body = SliceQuadBatch(atlas)
         ..addStack(
           stack,
@@ -644,8 +640,9 @@ void main() {
         );
       expect(
         stepped.vertices[4],
-        closeTo(body.vertices[4] + 2, 1e-4),
+        closeTo(body.vertices[4], 1e-4),
       );
+      expect(stepped.vertices[10], closeTo(2, 1e-6));
 
       // An empty stack slice is skipped like it is for the body.
       final empty = await _stack([0xFFFF0000, 0x00000000]);
@@ -661,7 +658,7 @@ void main() {
           color: const ui.Color(0xFF000000),
           depth: 0.05,
         );
-      expect(oneSlice.inkQuadCount, 4);
+      expect(oneSlice.inkQuadCount, 1);
 
       // A zero shift would ink nothing at all.
       final none = SliceQuadBatch(atlas)
@@ -690,7 +687,7 @@ void main() {
           color: const ui.Color(0xFF000000),
           depth: 0.05,
         );
-      expect(batch.inkQuadCount, 4);
+      expect(batch.inkQuadCount, 1);
       batch.clear();
       expect(batch.inkQuadCount, 0);
       expect(batch.isEmpty, isTrue);
@@ -901,21 +898,21 @@ void main() {
         );
 
       // Parent slice 0 and both child slices: the dissolved parent slice 1
-      // has no ring of its own. Four copies of each.
-      expect(batch.inkQuadCount, 12);
+      // has no ring of its own. One quad each (the four copies are the draws).
+      expect(batch.inkQuadCount, 3);
       expect(batch.sliceCount, 0);
-      expect(batch.vertexCount, 72);
+      expect(batch.vertexCount, 18);
       final vertices = batch.vertices;
-      // Every vertex shares the ink colour and the depth.
+      // Every vertex shares the ink colour, the depth and the shift.
       for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
         final at = vertex * kSpriteStackVertexFloats;
         expect(vertices[at + 3], closeTo(1, 1e-6));
         expect(vertices[at + 8], closeTo(0.05, 1e-6));
+        expect(vertices[at + 10], closeTo(1, 1e-6));
       }
-      // First copy of the parent's ground slice is shifted (+1, 0).
-      _expectVertex(vertices, 0, 99, 196);
-      // The next copy is shifted (-1, 0).
-      _expectVertex(vertices, 6, 97, 196);
+      // The parent's ground slice quad sits where the body's does; the shift
+      // rides in the vertex and the direction is the draw's.
+      _expectVertex(vertices, 0, 100, 196);
     });
 
     test('addGroupFootprint draws one union quad', () async {

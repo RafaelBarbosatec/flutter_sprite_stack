@@ -33,7 +33,8 @@ the 3D scene and the many-props path.
   paints its props with the scene's own camera, projection, culling and slice
   LOD — same numbers the CPU scene uses, so picking (`scene.objectAt`) keeps
   working.
-- **Pixel-art finish**: 1 px ink outline (four shifted copies per slice), ground
+- **Pixel-art finish**: 1 px ink outline (one quad per slice, shifted four ways
+  by the vertex shader), ground
   shadow from a `SpriteStackFootprintAtlas`, `StackMotion`, `SliceCut`, `roll`,
   and the `SpriteStackSceneCutout` window — body, ink and shadow all respect
   them.
