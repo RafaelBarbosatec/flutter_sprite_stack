@@ -78,7 +78,10 @@ Polish that makes the environment read as a place (still no gameplay):
 - [x] groups and sockets: `SpriteStackGroup` attaches named child stacks
       (steering wheels, turrets, rotors) merged slice by slice into the parent's
       z order, placed by `offset`/`elevation` or by a named
-      `SpriteStackSocket` the parent projects on screen.
+      `SpriteStackSocket` the parent projects on screen. Since 0.12.0 a group
+      also draws as a scene prop: `SpriteStackSceneObject(stack: parent,
+      group: group)` projects, culls, picks and paints it as one object (the GPU
+      `renderScene` does the same in 0.10.0).
 - [ ] scene composition: an easy way to place a "room", "island" or "street" as
       a reusable block.
 - [x] `screenToGround`-style helper: `scene.groundPointAt(screen, size)`, the
