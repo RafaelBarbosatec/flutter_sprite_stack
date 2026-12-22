@@ -11,7 +11,7 @@ the core (`flutter_sprite_stack`); this package owns the GPU paint and its
 performance path. The flat path and the scene path must keep the staircase
 silhouette.
 
-## Where we are (0.9.6)
+## Where we are (0.10.0)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
   `StackMotion`, `SliceCut`, `roll`, frames, outline, shadow.
@@ -20,12 +20,18 @@ silhouette.
   `GpuGroundPatch`), ground shadows, ink outline, cutout window, slice LOD,
   culling, slice/footprint atlases. Projection, picking and LOD decisions come
   from the core scene. The render targets are a reusable ring (0.9.2, item 3);
-  the quad batches and the host buffer the frame is written into are reused
-  (0.9.6).
-- **Known gaps** — groups in `renderScene`; every frame still rewrites every
-  prop's vertices (the buffers are reused, not the geometry), allocates a
-  command buffer and the `ui.Image` handle; no device benchmark numbers are
-  recorded yet.
+  the quad batches are reused (0.9.6) and the frame upload goes through
+  `GpuFrameUploads`, our own ring of host-visible device buffers (0.9.9).
+- **Groups** — a `SpriteStackGroup` draws in `renderScene` as one prop
+  (`SpriteStackSceneObject(group: ...)`), merged into one depth band, one
+  outline ring and one union shadow (0.10.0).
+- **Ink** — the outline stream carries one quad per slice and the vertex shader
+  shifts it (0.9.8), drawn four times with a direction uniform; the Dart-side
+  vertex work is a quarter of what it was.
+- **Known gaps** — every frame still rewrites every prop's vertices (the
+  buffers are reused, not the geometry), allocates a command buffer and the
+  `ui.Image` handle; the bench numbers below lack the device / Flutter / GPU
+  versions and the live fps + `cpu X ms` footer.
 
 ## Measure first
 
@@ -256,9 +262,12 @@ hero demo drives `idle`/`run` through the state machine instead of calling
       `GroundQuadBatch`, `ground.vert`/`ground.frag`, and
       `prepareGroundTexture(image)` for the async upload. The example's **Field**
       mode is the acceptance demo.
-- [ ] **Groups in `renderScene`** — a scene object currently takes one stack
-      (`object.stack` is mutable, the scene still draws one strip per prop);
-      the flat path already merges a `SpriteStackGroup`.
+- [x] **Groups in `renderScene`** (0.10.0) — a prop carries
+      `SpriteStackSceneObject(group: ...)` with its parent in `stack`; the core
+      scene projects, culls, picks and paints the group
+      (`SpriteStackGroup.boundsFor` / `render`), and the GPU hands it to
+      `addGroup` / `addGroupInk` / `addGroupFootprint` in one depth band. The
+      example's Drive car is the chassis group with steering wheels.
 - [ ] **Device parity test** — render the same scene with the CPU scene and
       the GPU renderer on a device and diff the frames (guided by the core's
       software rasteriser as the reference); not possible on CI.

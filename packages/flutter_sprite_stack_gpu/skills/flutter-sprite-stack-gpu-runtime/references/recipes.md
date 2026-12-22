@@ -138,7 +138,7 @@ final image = renderer.render(
 ```
 
 `depth` is the painter slot: the prop with the larger `depth` is drawn on top.
-This is also the path for `SpriteStackGroup` (scene path has no groups):
+`SpriteStackGroup` works here and in a scene (`SpriteStackSceneObject(group: ...)`):
 
 ```dart
 GpuSpriteStackDraw(

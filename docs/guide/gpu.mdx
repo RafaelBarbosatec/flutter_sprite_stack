@@ -51,7 +51,7 @@ flutter pub add flutter_sprite_stack_gpu
 
 ```yaml
 dependencies:
-  flutter_sprite_stack_gpu: ^0.9.0
+  flutter_sprite_stack_gpu: ^0.10.0
 ```
 
 The core comes in transitively — import both packages.
@@ -229,9 +229,9 @@ free/taken, and `example/test/place_board_test.dart` covering the rules headless
 ## Groups
 
 `SpriteStackGroup` (a parent stack plus children on offsets, sockets, with their
-own `yaw`, `scale` and `frame`) draws on the flat path, as one strip: the
-children are merged into the parent's slice order, the outline is one ring
-around the union, and the shadow is a single union mask.
+own `yaw`, `scale` and `frame`) draws as one strip on both paths: the children
+are merged into the parent's slice order, the outline is one ring around the
+union, and the shadow is a single union mask.
 
 ```dart
 final atlas = await SpriteStackAtlas.pack([chassis, wheelLeft, wheelRight]);
@@ -248,8 +248,29 @@ final image = renderer.render(
 ```
 
 `SliceCut`, `StackMotion`, `sliceStep` and `frame` apply to the parent only, like
-in the core group. The scene path has no groups yet: a core
-`SpriteStackSceneObject` takes one stack, so a group is a flat-path draw.
+in the core group.
+
+In a scene, give the prop its group — `stack` is the group's parent:
+
+```dart
+final car = SpriteStackSceneObject(
+  stack: chassis,
+  group: carGroup,
+  position: const SpriteStackPoint(0, 0, 0),
+  yaw: heading,
+);
+
+// Per frame: the children move on their own, the group follows the prop.
+carGroup.child('wheelFL')?.yaw = steer;
+```
+
+The scene projects, culls, picks and cuts out the group as one prop using
+`SpriteStackGroup.boundsFor`, so a wheel poking out of the body stays inside the
+pick rectangle. The GPU draws it through `addGroup` / `addGroupInk` /
+`addGroupFootprint` in the prop's depth band; the shadow needs the group in the
+footprint atlas (`SpriteStackFootprintAtlas.pack(..., groups: [carGroup])`). The
+collider still comes from the parent stack alone — give the prop a
+`SpriteStackCollider.size` when the wheels are what the player bumps into.
 
 ## Animation
 

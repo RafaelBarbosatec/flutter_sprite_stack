@@ -794,6 +794,86 @@ void main() {
       expect(cutStats.slicesDrawn, 1);
       expect(cutStats.inkQuads, 1);
     });
+    test('draws a grouped prop as one merged group', () async {
+      final parent = await _stack([0xFFFF0000, 0xFFFF0000]);
+      final child = await _stack([0xFF0000FF, 0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, offset: const ui.Offset(4, 0)),
+        ],
+      );
+      final footprints = SpriteStackFootprintAtlas.pack(
+        <SpriteStack>[],
+        groups: [group],
+        padding: 0,
+      );
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: parent, group: group);
+      final scene = _scene([object]);
+      const size = ui.Size(200, 200);
+
+      final batch = SliceQuadBatch(atlas);
+      final ink = SliceQuadBatch(atlas);
+      final shadows = SliceQuadBatch(atlas);
+      final stats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+        scene,
+        size,
+        batch,
+        ink: ink,
+        shadows: shadows,
+      );
+
+      // Parent (2) + child (2) slices: body and ink count both, shadow is one
+      // union quad.
+      expect(stats.drawn, 1);
+      expect(stats.slicesTotal, 4);
+      expect(stats.slicesDrawn, 4);
+      expect(stats.outlined, 1);
+      expect(stats.inkQuads, 4);
+      expect(stats.shadowed, 1);
+      expect(batch.sliceCount, 4);
+      expect(batch.vertexCount, 24);
+      expect(ink.inkQuadCount, 4);
+      expect(ink.vertexCount, 24);
+      expect(shadows.footprintQuadCount, 1);
+      expect(shadows.vertexCount, 6);
+
+      // Same geometry as calling the group builders directly with the core
+      // projection, and the ink quads carry the projected scale as the shift.
+      final projection = scene.projectObject(object, size)!;
+      const stride = 0.96;
+      final reference = SliceQuadBatch(atlas)
+        ..addGroup(
+          group,
+          position: projection.position,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          spacing: object.spacing,
+          frame: object.frame,
+          pixelSnap: object.pixelSnap,
+          anchor: SpriteStackAnchor.footprintCentre,
+          depthLow: kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction,
+          depthHigh: kGpuPropDepthLow + stride,
+        );
+      expect(batch.vertices.length, reference.vertices.length);
+      for (var i = 0; i < batch.vertices.length; i++) {
+        expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
+            reason: 'vertex float $i');
+      }
+      for (var vertex = 0; vertex < ink.vertexCount; vertex++) {
+        expect(
+          ink.vertices[vertex * kSpriteStackVertexFloats + 10],
+          closeTo(projection.scale, 1e-6),
+        );
+      }
+    });
   });
 }
 

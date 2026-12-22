@@ -136,9 +136,12 @@ class GpuSceneStats {
 /// The per-prop effects the core scene owns — `scene.cutout`, `object.cut`,
 /// `object.motion` / `object.time` and `object.roll` / `object.rollPivot` —
 /// are forwarded to the same quad builders, so the GPU scene cuts, sways and
-/// tilts exactly like the CPU one. `SpriteStackGroup` children are not part of
-/// a core `SpriteStackSceneObject`; groups are drawn by the flat path
-/// ([SpriteStackGpuRenderer.render] / [SliceQuadBatch.addGroup]).
+/// tilts exactly like the CPU one. A prop with a `SpriteStackGroup`
+/// ([SpriteStackSceneObject.group]) goes through [SliceQuadBatch.addGroup],
+/// [SliceQuadBatch.addGroupInk] and [SliceQuadBatch.addGroupFootprint]: the
+/// parent and its children are merged into one depth band, one outline and one
+/// union shadow, and the group's projected bounds are what the culling, the
+/// picking and the cutout window see.
 class GpuSceneBatch {
   GpuSceneBatch(this.atlas, {this.footprints});
 
@@ -204,9 +207,15 @@ class GpuSceneBatch {
         continue;
       }
       final step = object.sliceStep ?? autoSliceStep(scene, object, projection);
-      final count = object.stack.sliceCount;
-      slicesTotal += count;
-      slicesDrawn += drawnSliceCount(count, step, cut: object.cut);
+      final group = object.group;
+      if (group == null) {
+        final count = object.stack.sliceCount;
+        slicesTotal += count;
+        slicesDrawn += drawnSliceCount(count, step, cut: object.cut);
+      } else {
+        slicesTotal += _groupSliceCount(group);
+        slicesDrawn += _groupDrawnSliceCount(group, step, cut: object.cut);
+      }
       drawables.add(_SceneDraw(index, object, projection, step));
     }
 
@@ -254,33 +263,105 @@ class GpuSceneBatch {
             shadowFloor,
             footprintAtlas,
           )) {
-        shadows.addFootprint(
-          object.stack,
-          position: projection.position,
-          uvRect: footprintAtlas.uvRectFor(object.stack, frame: object.frame),
-          color: object.shadowColor,
-          depth: bandLow + stride * shadowBandFraction * 0.5,
-          yaw: projection.yaw,
-          pitch: projection.pitch,
-          scale: projection.scale,
-          spacing: object.spacing,
-          frame: object.frame,
-          pixelSnap: object.pixelSnap,
-          anchor: SpriteStackAnchor.footprintCentre,
-          roll: object.roll,
-          rollPivot: object.rollPivot,
-          cutout: cut,
-        );
+        final group = object.group;
+        if (group == null) {
+          shadows.addFootprint(
+            object.stack,
+            position: projection.position,
+            uvRect: footprintAtlas.uvRectFor(object.stack, frame: object.frame),
+            color: object.shadowColor,
+            depth: bandLow + stride * shadowBandFraction * 0.5,
+            yaw: projection.yaw,
+            pitch: projection.pitch,
+            scale: projection.scale,
+            spacing: object.spacing,
+            frame: object.frame,
+            pixelSnap: object.pixelSnap,
+            anchor: SpriteStackAnchor.footprintCentre,
+            roll: object.roll,
+            rollPivot: object.rollPivot,
+            cutout: cut,
+          );
+        } else {
+          shadows.addGroupFootprint(
+            group,
+            position: projection.position,
+            footprints: footprintAtlas,
+            color: object.shadowColor,
+            depth: bandLow + stride * shadowBandFraction * 0.5,
+            yaw: projection.yaw,
+            pitch: projection.pitch,
+            scale: projection.scale,
+            spacing: object.spacing,
+            frame: object.frame,
+            pixelSnap: object.pixelSnap,
+            anchor: SpriteStackAnchor.footprintCentre,
+            roll: object.roll,
+            rollPivot: object.rollPivot,
+            cutout: cut,
+          );
+        }
         shadowed++;
       }
 
       if (ink != null && _wantsOutline(scene, object, projection)) {
-        ink.addInk(
+        final group = object.group;
+        if (group == null) {
+          ink.addInk(
+            object.stack,
+            position: projection.position,
+            color: object.outlineColor,
+            depth: bandLow + stride * inkBandFraction * 0.5,
+            shift: projection.scale,
+            yaw: projection.yaw,
+            pitch: projection.pitch,
+            scale: projection.scale,
+            spacing: object.spacing,
+            frame: object.frame,
+            sliceStep: draw.step,
+            pixelSnap: object.pixelSnap,
+            anchor: SpriteStackAnchor.footprintCentre,
+            motion: object.motion,
+            time: object.time,
+            cut: object.cut,
+            roll: object.roll,
+            rollPivot: object.rollPivot,
+            cutout: cut,
+          );
+          inkQuads += inkedSliceCount(object.stack.sliceCount, draw.step,
+              cut: object.cut);
+        } else {
+          ink.addGroupInk(
+            group,
+            position: projection.position,
+            color: object.outlineColor,
+            depth: bandLow + stride * inkBandFraction * 0.5,
+            shift: projection.scale,
+            yaw: projection.yaw,
+            pitch: projection.pitch,
+            scale: projection.scale,
+            spacing: object.spacing,
+            frame: object.frame,
+            sliceStep: draw.step,
+            pixelSnap: object.pixelSnap,
+            anchor: SpriteStackAnchor.footprintCentre,
+            motion: object.motion,
+            time: object.time,
+            cut: object.cut,
+            roll: object.roll,
+            rollPivot: object.rollPivot,
+            cutout: cut,
+          );
+          inkQuads += _groupInkedSliceCount(group, draw.step, cut: object.cut);
+        }
+        outlined++;
+      }
+
+      final group = object.group;
+      if (group == null) {
+        batch.addStack(
           object.stack,
           position: projection.position,
-          color: object.outlineColor,
-          depth: bandLow + stride * inkBandFraction * 0.5,
-          shift: projection.scale,
           yaw: projection.yaw,
           pitch: projection.pitch,
           scale: projection.scale,
@@ -289,6 +370,8 @@ class GpuSceneBatch {
           sliceStep: draw.step,
           pixelSnap: object.pixelSnap,
           anchor: SpriteStackAnchor.footprintCentre,
+          depthLow: bodyLow,
+          depthHigh: bodyHigh,
           motion: object.motion,
           time: object.time,
           cut: object.cut,
@@ -296,31 +379,28 @@ class GpuSceneBatch {
           rollPivot: object.rollPivot,
           cutout: cut,
         );
-        outlined++;
-        inkQuads += inkedSliceCount(object.stack.sliceCount, draw.step,
-            cut: object.cut);
+      } else {
+        batch.addGroup(
+          group,
+          position: projection.position,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          spacing: object.spacing,
+          frame: object.frame,
+          sliceStep: draw.step,
+          pixelSnap: object.pixelSnap,
+          anchor: SpriteStackAnchor.footprintCentre,
+          depthLow: bodyLow,
+          depthHigh: bodyHigh,
+          motion: object.motion,
+          time: object.time,
+          cut: object.cut,
+          roll: object.roll,
+          rollPivot: object.rollPivot,
+          cutout: cut,
+        );
       }
-
-      batch.addStack(
-        object.stack,
-        position: projection.position,
-        yaw: projection.yaw,
-        pitch: projection.pitch,
-        scale: projection.scale,
-        spacing: object.spacing,
-        frame: object.frame,
-        sliceStep: draw.step,
-        pixelSnap: object.pixelSnap,
-        anchor: SpriteStackAnchor.footprintCentre,
-        depthLow: bodyLow,
-        depthHigh: bodyHigh,
-        motion: object.motion,
-        time: object.time,
-        cut: object.cut,
-        roll: object.roll,
-        rollPivot: object.rollPivot,
-        cutout: cut,
-      );
     }
 
     return GpuSceneStats(
@@ -339,7 +419,8 @@ class GpuSceneBatch {
 
   /// Whether [object] draws its ground shadow, mirroring the core scene's
   /// check: the scene and prop flags, a footprint in the mask atlas, and the
-  /// `shadowMinimumPixels` size floor.
+  /// `shadowMinimumPixels` size floor. A grouped prop needs its group in the
+  /// atlas (`SpriteStackFootprintAtlas.pack(groups: ...)`).
   bool _wantsShadow(
     SpriteStackScene scene,
     SpriteStackSceneObject object,
@@ -348,7 +429,12 @@ class GpuSceneBatch {
     SpriteStackFootprintAtlas footprints,
   ) {
     if (!scene.drawShadows || !object.shadow) return false;
-    if (!footprints.contains(object.stack)) return false;
+    final group = object.group;
+    if (group == null) {
+      if (!footprints.contains(object.stack)) return false;
+    } else if (!footprints.containsGroup(group)) {
+      return false;
+    }
     if (floor <= 0) return true;
     return !(projection.bounds.width < floor &&
         projection.bounds.height < floor);
@@ -392,6 +478,44 @@ class GpuSceneBatch {
   /// (a partially visible slice has no ring of its own).
   static int inkedSliceCount(int sliceCount, int step, {SliceCut? cut}) =>
       _sliceCountFor(sliceCount, step, cut, true);
+
+  /// Cross-sections a group has before the slice LOD: the parent's plus every
+  /// visible child's.
+  static int _groupSliceCount(SpriteStackGroup group) {
+    var total = group.stack.sliceCount;
+    for (final child in group.children) {
+      if (child.visible) total += child.stack.sliceCount;
+    }
+    return total;
+  }
+
+  /// Cross-sections a group draws with [step]: the stride and the [cut] apply
+  /// to the parent only, as in [SliceQuadBatch.addGroup].
+  static int _groupDrawnSliceCount(
+    SpriteStackGroup group,
+    int step, {
+    SliceCut? cut,
+  }) {
+    var total = drawnSliceCount(group.stack.sliceCount, step, cut: cut);
+    for (final child in group.children) {
+      if (child.visible) total += child.stack.sliceCount;
+    }
+    return total;
+  }
+
+  /// Cross-sections the outline pass inks for a group: the parent's inked
+  /// slices plus every visible child's (a child's slices are always whole).
+  static int _groupInkedSliceCount(
+    SpriteStackGroup group,
+    int step, {
+    SliceCut? cut,
+  }) {
+    var total = inkedSliceCount(group.stack.sliceCount, step, cut: cut);
+    for (final child in group.children) {
+      if (child.visible) total += child.stack.sliceCount;
+    }
+    return total;
+  }
 
   static int _sliceCountFor(
     int sliceCount,
