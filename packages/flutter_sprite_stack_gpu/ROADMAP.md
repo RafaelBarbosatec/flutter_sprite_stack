@@ -261,8 +261,12 @@ running through it.
   for worlds that outgrow one scene.
 - **Outline and shadow cost** (4.5): the ink stream is one quad per slice since
   0.9.8 (the four shifted copies are four draws with a direction uniform), so
-  the vertex work is a quarter of what the 0.9.7 bench measured — re-measure
-  before going further. What is left of ink is the four-fold fragment work and
+  the Dart-side vertex work is a quarter of what the 0.9.7 bench measured —
+  re-measure before going further. Note the GPU still runs the same vertex and
+  fragment work (four draws over the same stream), so the 0.9.8 win is on the
+  CPU side only and four draws replace one; if a release-mode bench shows that
+  costing more than it saves, the alternative is the shader edge below, which
+  changes the ring's look. What is left of ink is the four-fold fragment work and
   the extra draws; a shader edge (sample the atlas neighbours) or a pre-computed
   outline texture per stack would collapse it to one draw, and static shadows
   could be baked per prop.
