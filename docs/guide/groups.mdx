@@ -114,7 +114,35 @@ final smokeAt = ground + car.socketPosition('exhaust', yaw: heading, scale: 4);
 the `position` you pass to `render`. A child with a `socket` ignores its own
 `offset` and `elevation`; a name that is not in `sockets` trips an assertion in
 debug builds (and falls back to the child's own `offset` in release).
+
 `group.socket(name)` reads a socket back, or returns `null`.
+
+### Groups in a scene
+
+A `SpriteStackSceneObject` takes the group in `group` and its parent stack in
+`stack`:
+
+```dart
+final car = SpriteStackSceneObject(
+  stack: chassis,
+  group: carGroup,
+  position: const SpriteStackPoint(0, 0, 0),
+  yaw: heading,
+);
+scene.objects.add(car);
+
+// Per frame — children keep their own steering.
+carGroup.child('wheelFL')?.yaw = steer;
+carGroup.child('wheelFR')?.yaw = steer;
+```
+
+The scene treats the group as one prop: `projectObject`, culling, picking
+(`objectAt`), the cutout window and `paint` all use `SpriteStackGroup.boundsFor`,
+so a child that sticks out past the body is still inside the prop's box. The
+outline is one ring and the shadow is the union mask. `scene.update(dt)` does
+not swap the stack of a grouped prop (the group owns its parent); the collision
+volume comes from the parent stack — set `collider: SpriteStackCollider(size: ...)`
+when the children should count for movement.
 
 ## How it draws: one strip, not a stack of layers
 
