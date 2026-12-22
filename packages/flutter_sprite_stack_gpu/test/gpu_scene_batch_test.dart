@@ -397,7 +397,7 @@ void main() {
         ink: ink,
       );
       expect(stats.outlined, 2);
-      expect(stats.inkQuads, (2 + 1) * 4);
+      expect(stats.inkQuads, 2 + 1);
 
       // Three body depths (far slice, two near slices) and two ink depths.
       List<double> depths(SliceQuadBatch source) {
@@ -466,7 +466,7 @@ void main() {
       }
       // shadow < ink < body, all inside the same prop band.
       expect(shadowDepth, lessThan(inkDepth));
-      expect(ink.inkQuadCount, 8);
+      expect(ink.inkQuadCount, 2);
       for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
         expect(
           batch.vertices[vertex * kSpriteStackVertexFloats + 8],
@@ -754,7 +754,7 @@ void main() {
       // Both slices still draw (one whole, one dissolved); only the whole one
       // is inked.
       expect(stats.slicesDrawn, 2);
-      expect(stats.inkQuads, 4);
+      expect(stats.inkQuads, 1);
 
       final projection = scene.projectObject(object, size)!;
       const stride = 0.96;
@@ -792,7 +792,7 @@ void main() {
         ink: SliceQuadBatch(atlas),
       );
       expect(cutStats.slicesDrawn, 1);
-      expect(cutStats.inkQuads, 4);
+      expect(cutStats.inkQuads, 1);
     });
   });
 }

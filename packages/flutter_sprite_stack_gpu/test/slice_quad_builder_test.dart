@@ -868,7 +868,7 @@ void main() {
       expect(vertices[18 * at + 3], closeTo(1, 1e-6));
     });
 
-    test('addGroupInk writes four shifted copies of every piece', () async {
+    test('addGroupInk writes one quad per piece, with the shift', () async {
       final parent = await _stack([
         0xFFFF0000,
         0xFF00FF00,
@@ -912,7 +912,7 @@ void main() {
       }
       // The parent's ground slice quad sits where the body's does; the shift
       // rides in the vertex and the direction is the draw's.
-      _expectVertex(vertices, 0, 100, 196);
+      _expectVertex(vertices, 0, 98, 196);
     });
 
     test('addGroupFootprint draws one union quad', () async {
