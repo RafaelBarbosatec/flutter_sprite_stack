@@ -789,7 +789,7 @@ class SpriteStackScene {
 
     var fitted = 1.0;
     for (var pass = 0; pass < 4; pass++) {
-      this.zoom = 1;
+      zoom = 1;
       var left = double.infinity;
       var right = double.negativeInfinity;
       var top = double.infinity;
@@ -818,8 +818,8 @@ class SpriteStackScene {
       final zoomY = availableHeight / (bottom - top);
       fitted = math.min(zoomX, zoomY);
     }
-    this.zoom = fitted > 0 ? fitted : 1;
-    return this.zoom;
+    zoom = fitted > 0 ? fitted : 1;
+    return zoom;
   }
 
   /// The inverse of [projectPoint] on the ground plane: the world point at
