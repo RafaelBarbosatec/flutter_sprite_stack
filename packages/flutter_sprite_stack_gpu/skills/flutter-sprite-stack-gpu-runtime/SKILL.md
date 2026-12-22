@@ -4,7 +4,7 @@ description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRe
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.9"
+  version: "0.10.0"
 ---
 
 # Sprite-stack GPU runtime
@@ -86,7 +86,7 @@ State machine that most bugs come from:
 | camera, sky, ground grid, culling, LOD, picking — the core's scene model | `renderer.renderScene(scene: SpriteStackScene(...))` |
 | very many props | scene path + `sliceLod`, `minimumProjectedPixels`, `sliceStep` |
 | geometry only / headless tests / own submission | `SliceQuadBatch`, `GpuSceneBatch`, `GpuBackdropBatch` + `SolidQuadBatch` |
-| multi-part prop (chassis + steering wheels) | `GpuSpriteStackDraw(group: ...)` (flat path only) |
+| multi-part prop (chassis + steering wheels) | `SpriteStackSceneObject(stack: parent, group: group)` in `renderScene`, or `GpuSpriteStackDraw(group: ...)` on the flat path |
 | flat floor without a cell grid (streets, lawns) | `renderScene(ground: [GpuGroundPatch(rect:, color:)])` |
 | a textured floor (grass, asphalt, tiled map) | `ground.texture` + `textureMode: perspective`, then `await renderer.prepareGroundTexture(image)` once before the first frame |
 | cut-away around the player | `scene.cutout = SpriteStackSceneCutout(subject:, radius:, feather:)` |
@@ -132,8 +132,9 @@ pipeline, one quad per slice drawn four times — a shift direction per draw —
 so `inkQuads` is one per drawn slice), ground shadow from the footprint
 atlas, `StackMotion`, `SliceCut`, `roll` / `rollPivot`, the cutout window.
 
-Groups (`SpriteStackGroup`) are **flat path only**: the scene object takes one
-stack.
+Groups (`SpriteStackGroup`) draw on both paths: a scene prop carries the group
+in `SpriteStackSceneObject(group: ...)` with its parent in `stack` (one depth
+band, one outline ring, one union shadow, group bounds for culling/picking).
 
 ## Diagnose the failure
 

@@ -11,19 +11,23 @@ the 3D scene and the many-props path.
 
 📖 **Documentation:** https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu
 
-> **Status: 0.9.0 — first public preview.**
+> **Status: 0.10.0 — public preview.**
 > `flutter_gpu` is an early preview (Impeller only, no web, unstable API), so
 > this package is 0.x too. The geometry half is unit tested headless on CI; the
 > GPU half only runs on a device with Impeller — no CI runner can execute it, so
-> the frame-time numbers have to come from your hardware. Run the example and
-> tell us what it looks like.
+> the frame-time numbers come from real hardware: the Stress bench (250–5 000
+> props) on a Galaxy M34 and a MacBook Pro is recorded in
+> [ROADMAP.md](ROADMAP.md#measure-first). Run the example and tell us what it
+> looks like on yours.
 
 ## What it does
 
-- **One atlas texture, one vertex buffer, one draw call for the props** per
-  frame: every drawn cross-section of every stack becomes a screen-space quad
-  (`x, y, u, v, depth`). The scene backdrop (sky + ground) is one more buffer and
-  one more draw in the same pass.
+- **One atlas texture, one vertex buffer for the props** per frame: every drawn
+  cross-section of every stack becomes a screen-space quad
+  (`x, y, u, v, depth, cut, shift`). The bodies go in one draw, the outline in
+  four draws over the same stream (one per shift direction); the scene backdrop
+  (sky + ground) is one more buffer and one more draw in the same pass, and a
+  perspective ground texture one more.
 - **Depth instead of sorting**: each slice's depth comes from its lift, and each
   stack gets a depth band from the painter order — slices, groups and neighbours
   occlude each other at slice granularity, with no per-pixel loop in Dart.
@@ -75,7 +79,7 @@ Or in `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_sprite_stack_gpu: ^0.9.0
+  flutter_sprite_stack_gpu: ^0.10.0
 ```
 
 The core (`flutter_sprite_stack`) comes in transitively — import it as well for

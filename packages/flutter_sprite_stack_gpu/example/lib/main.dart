@@ -97,6 +97,9 @@ const Map<String, SpriteStackSocket> _kCarSockets = <String, SpriteStackSocket>{
   'wheelFR': SpriteStackSocket(offset: Offset(12, 18.5)),
 };
 
+/// How far the front wheels turn in the Drive demo, at full lock, in radians.
+const double _kDriveWheelSteer = 0.45;
+
 /// Prop counts the stress scene offers.
 const List<int> _kStressCounts = <int>[250, 500, 1000, 2000, 5000];
 
@@ -201,6 +204,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   SpriteStackScene? _stress;
   SpriteStackScene? _world;
   SpriteStackSceneObject? _worldCar;
+
+  /// Last steering input of the Drive controls, mirrored on the front wheels.
+  double _driveSteer = 0;
   SpriteStackScene? _place;
   PlaceBoard? _placeBoard;
 
@@ -834,8 +840,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         }
       }
     }
+    // The car is a group: the chassis plus two wheels that steer on their own.
+    // A scene prop takes the group in `group` and its parent stack in `stack`.
     final car = SpriteStackSceneObject(
-      stack: _car!,
+      stack: _chassis!,
+      group: _carGroup,
       position:
           SpriteStackPoint(_driveCar.position.dx, _driveCar.position.dy, 0),
       yaw: _driveCar.yaw,
@@ -1027,6 +1036,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   /// bump against the houses and trees. The handling itself lives in
   /// [DriveCar] so it can be tested headlessly.
   void _drive(double dt, {required double throttle, required double steer}) {
+    _driveSteer = steer;
     _driveCar.step(dt, throttle: throttle, steer: steer);
   }
 
@@ -1041,6 +1051,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       );
       car.yaw = _driveCar.yaw;
     }
+    final wheelSteer = _driveSteer * _kDriveWheelSteer;
+    _wheelFL?.yaw = wheelSteer;
+    _wheelFR?.yaw = wheelSteer;
     final world = _world;
     if (world != null) {
       final forward = _driveCar.forward;

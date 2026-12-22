@@ -1,3 +1,23 @@
+## 0.10.0
+
+- **Groups in `renderScene`.** A core `SpriteStackSceneObject` with a
+  `SpriteStackGroup` (`SpriteStackSceneObject(stack: parent, group: group)`) is
+  now drawn by the GPU scene path: `addGroup`, `addGroupInk` and
+  `addGroupFootprint` merge the parent and its visible children into the prop's
+  depth band, with one outline ring and one union shadow. `lastSceneStats`
+  counts the children's slices (`slicesTotal`, `slicesDrawn`, `inkQuads`) and
+  the projected group bounds decide culling, `objectAt` picking and the cutout
+  window.
+  - The shadow needs the group in the footprint atlas
+    (`SpriteStackFootprintAtlas.pack(..., groups: [group])`); without it the
+    prop simply draws no shadow, as for a stack.
+  - The flat path (`GpuSpriteStackDraw(group: ...)`) is unchanged.
+- **Example — Drive**: the car is now the chassis group with two steering
+  wheels (`_carGroup`), so the wedge's front wheels visibly turn with the
+  controls while the body follows the physics.
+- Docs / skills: "groups are flat path only" replaced with the scene usage;
+  core dependency is `flutter_sprite_stack: ^0.12.0`.
+
 ## 0.9.9
 
 - **Fix: the frame upload no longer runs off the end of a `HostBuffer` block.**
