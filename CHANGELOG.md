@@ -1,3 +1,34 @@
+## 0.12.0 — 2026-12-22
+
+Additive release: `SpriteStackGroup` in a scene.
+
+### Added
+
+- **`SpriteStackSceneObject.group`** — a prop can now draw a
+  `SpriteStackGroup` (parent plus children: steering wheels, a turret, a rotor)
+  as one object. Pass the group in `group` and its parent in `stack`
+  (`SpriteStackSceneObject(stack: chassis, group: car, ...)`); the two must be
+  the same stack.
+- **What the scene does with the group.** `projectObject` (and with it culling,
+  `objectAt` picking and the cutout window) uses
+  `SpriteStackGroup.boundsFor`, so a child that sticks out of the body is
+  inside the prop's box. `paint` calls `SpriteStackGroup.render` — one strip,
+  one outline ring, one union shadow — and `stats.slicesTotal` /
+  `slicesDrawn` count the parent's slices plus every visible child's. With
+  `cacheStillFrames` the key covers the children (identity, offset, elevation,
+  yaw, scale, frame, visibility), so steering a wheel records a fresh frame.
+
+### Notes
+
+- `scene.update(dt)` does not swap `stack` for a grouped prop (the group owns
+  its parent); its animation still drives `frame`. Setting `stack` on a grouped
+  prop trips an assertion in debug builds.
+- The collision volume still comes from the parent stack alone — give a grouped
+  prop an explicit `SpriteStackCollider.size` when the children are what the
+  player bumps into.
+- `SpriteStackGroup` is unchanged; nothing breaks for flat-path users. The GPU
+  package picks this up in 0.10.0.
+
 ## 0.11.1 — 2026-12-20
 
 Example and docs release; no library code changed.

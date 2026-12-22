@@ -1090,6 +1090,119 @@ void main() {
       expect(_pixelAt(pixels, 200, 0, 0), 0xFF445566);
     });
   });
+  group('SpriteStackScene groups', () {
+    test('projects and picks the group bounds, children included', () async {
+      final parent = await _solidStack(0xFFFF0000);
+      final child = await _solidStack(0xFF00FF00);
+      // A child art pixels to the left of the parent, sticking out of its box.
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, offset: const ui.Offset(-8, 0)),
+        ],
+      );
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0, pitch: 0, distance: 100),
+      );
+      final object = SpriteStackSceneObject(stack: parent, group: group);
+      const size = ui.Size(200, 200);
+      final projection = scene.projectObject(object, size)!;
+
+      final expected = group
+          .boundsFor(
+            yaw: projection.yaw,
+            pitch: projection.pitch,
+            scale: projection.scale,
+            spacing: object.spacing,
+            cut: object.cut,
+            outline: object.outline,
+            shadow: object.shadow,
+            roll: object.roll,
+            rollPivot: object.rollPivot,
+            anchor: SpriteStackAnchor.footprintCentre,
+            frame: object.frame,
+          )
+          .rectAt(projection.position);
+      expect(projection.bounds, expected);
+
+      // The parent alone is narrower: the child widens the prop's box and the
+      // picking rectangle with it.
+      final parentOnly =
+          scene.projectObject(SpriteStackSceneObject(stack: parent), size)!;
+      expect(projection.bounds.width, greaterThan(parentOnly.bounds.width));
+
+      scene.objects.add(object);
+      // A point inside the group's box but outside the parent's: the child
+      // sticks out on one side (which one depends on the projected yaw).
+      final extraLeft = parentOnly.bounds.left - projection.bounds.left;
+      final extraRight = projection.bounds.right - parentOnly.bounds.right;
+      final onChild = extraLeft >= extraRight
+          ? ui.Offset(projection.bounds.left + 1, projection.bounds.center.dy)
+          : ui.Offset(projection.bounds.right - 1, projection.bounds.center.dy);
+      expect(parentOnly.bounds.contains(onChild), isFalse);
+      expect(scene.objectAt(onChild, size), same(object));
+      expect(
+        scene.objectAt(
+          extraLeft >= extraRight
+              ? ui.Offset(
+                  projection.bounds.left - 5, projection.bounds.center.dy)
+              : ui.Offset(
+                  projection.bounds.right + 5,
+                  projection.bounds.center.dy,
+                ),
+          size,
+        ),
+        isNull,
+      );
+
+      parent.dispose();
+      child.dispose();
+    });
+
+    test('paints the children and counts their slices', () async {
+      final parent = await _solidStack(0xFFFF0000, sliceCount: 2);
+      final child = await _solidStack(0xFF00FF00, sliceCount: 3);
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, offset: const ui.Offset(-16, 0)),
+        ],
+      );
+      final scene = SpriteStackScene(
+        // A top-down-ish pitch: at pitch 0 the slices are edge-on and paint no
+        // pixels, which would make the colour check meaningless.
+        camera: SpriteStackCamera.orbit(yaw: 0, pitch: 1, distance: 100),
+        background: const ui.Color(0xFF000000),
+        objects: [
+          SpriteStackSceneObject(
+            stack: parent,
+            group: group,
+            outline: false,
+            shadow: false,
+          ),
+        ],
+      );
+
+      final pixels = await _render(scene);
+
+      expect(scene.stats.drawn, 1);
+      expect(scene.stats.slicesTotal, 5);
+      expect(scene.stats.slicesDrawn, 5);
+      var red = false;
+      var green = false;
+      for (var i = 0; i < 200 * 200; i++) {
+        final color = _pixelAt(pixels, 200, i % 200, i ~/ 200);
+        if (color == 0xFFFF0000) red = true;
+        if (color == 0xFF00FF00) green = true;
+      }
+      // The parent and the child were both painted.
+      expect(red, isTrue);
+      expect(green, isTrue);
+
+      parent.dispose();
+      child.dispose();
+    });
+  });
 }
 
 Future<SpriteStack> _solidStack(int argb, {int sliceCount = 1}) async {

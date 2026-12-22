@@ -1,4 +1,4 @@
-# API reference (0.11.0)
+# API reference (0.12.0)
 
 Everything is exported from `package:flutter_sprite_stack/flutter_sprite_stack.dart`.
 
@@ -459,11 +459,15 @@ The camera yaw lag is what makes a turn readable: the scene draws each prop at
 
 ### SpriteStackSceneObject
 
-`SpriteStackSceneObject({required stack, position = zero, yaw = 0, scale = 1,
+`SpriteStackSceneObject({required stack, group, position = zero, yaw = 0, scale = 1,
 spacing = 1, frame = 0, time = 0, motion, cut, outline = true, shadow = true,
 pixelSnap = true, outlineColor, shadowColor})`. `position` is the ground point
 in world space; `yaw` is the world facing (the camera yaw is subtracted when
-drawing). The scene does not own the stack.
+drawing). The scene does not own the stack. Pass a `SpriteStackGroup` in
+`group` (with its parent in `stack`) to draw the parent and its children as one
+prop: `projectObject`, picking, culling and the cutout window use the group's
+bounds, and `paint` merges the group into one strip, one outline and one
+shadow.
 
 ### SpriteStackSky
 

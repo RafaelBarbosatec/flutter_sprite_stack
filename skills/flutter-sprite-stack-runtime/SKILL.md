@@ -4,7 +4,7 @@ description: Use the flutter_sprite_stack package in Flutter and any canvas-base
 license: MIT
 metadata:
   package: flutter_sprite_stack
-  version: "0.11.0"
+  version: "0.12.0"
 ---
 
 # Sprite-stack runtime
@@ -127,6 +127,8 @@ just short of straight down.
 
 - `scene.projectObject(object, size)` → `position`, `depth`, `scale`, `yaw`,
   `bounds`; use `isVisibleIn(size)` to cull.
+- `SpriteStackSceneObject(stack: parent, group: car)` draws a `SpriteStackGroup`
+  as one prop: group bounds for culling/picking, one outline ring, one shadow.
 - `SpriteStackSky` paints a gradient backdrop anchored to the ground plane's
   vanishing line (`scene.horizonY(size)`): `top` → `horizon` above the line,
   `bottom` below it. It follows the camera pitch, so orbiting keeps it still.

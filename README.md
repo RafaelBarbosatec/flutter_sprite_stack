@@ -61,7 +61,7 @@ Or add it manually:
 
 ```yaml
 dependencies:
-  flutter_sprite_stack: ^0.11.0
+  flutter_sprite_stack: ^0.12.0
 ```
 
 Requires Flutter 3.22+ and Dart 3.5+. Works on every platform Flutter supports,
@@ -787,6 +787,18 @@ tall wheel on the far side stays visible above the body's low slices instead of
 disappearing behind the whole body. Cost is one buffer for the group, plus the
 children's slices — not a second sprite per child.
 
+### Groups in a scene
+
+A `SpriteStackSceneObject` takes the group in `group` and its parent in `stack`
+(`SpriteStackSceneObject(stack: chassis, group: car, ...)`). The scene projects,
+culls, picks, cuts out and paints the group as one prop using
+`SpriteStackGroup.boundsFor`, keeping the children inside the prop's box. The
+outline is one ring, the shadow one union mask. `scene.update(dt)` does not swap
+the stack of a grouped prop, and the collider comes from the parent stack —
+give the prop a `SpriteStackCollider.size` when the children should block
+movement. On the GPU the same prop goes through `renderScene`; the group needs
+to be in the footprint atlas (`SpriteStackFootprintAtlas.pack(..., groups: [car])`).
+
 ### Sockets (named attach points)
 
 A `SpriteStackSocket` names a point on the parent, in the same units a child's
@@ -1067,7 +1079,7 @@ whether to keep your version or take the upstream one.
 #### Version note
 
 The skills travel with the package version, so `-p flutter_sprite_stack` needs a
-published `0.11.0` or newer. To track the repository's `main` instead, install
+published `0.12.0` or newer. To track the repository's `main` instead, install
 them straight from the repository:
 
 ```bash

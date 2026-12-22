@@ -8,6 +8,7 @@ import 'sprite_stack_animation.dart';
 import 'sprite_stack_camera.dart';
 import 'sprite_stack_collision.dart';
 import 'sprite_stack_cutout.dart';
+import 'sprite_stack_group.dart';
 import 'sprite_stack_ground_clip.dart';
 import 'sprite_stack_ground_texture.dart';
 import 'sprite_stack_homography.dart';
@@ -188,6 +189,7 @@ class SpriteStackGround {
 class SpriteStackSceneObject {
   SpriteStackSceneObject({
     required SpriteStack stack,
+    this.group,
     this.position = SpriteStackPoint.zero,
     this.yaw = 0,
     this.billboard = false,
@@ -208,7 +210,14 @@ class SpriteStackSceneObject {
     this.pickPadding = 0,
     this.userData,
     this.animation,
-  }) : _stack = stack;
+  }) : _stack = stack {
+    final g = group;
+    assert(
+      g == null || identical(g.stack, stack),
+      'SpriteStackSceneObject.group has to be built around the same stack the '
+      'prop is created with: pass `stack: group.stack`.',
+    );
+  }
 
   SpriteStack _stack;
 
@@ -218,15 +227,39 @@ class SpriteStackSceneObject {
   /// through [animation], a `SpriteStackAnimator` whose clips use different
   /// stacks: `scene.update(dt)` points this field at the active clip's stack.
   /// Changing it drops the cached collision volume, which is rebuilt from the
-  /// new stack on demand. A core scene still draws one stack per prop: the
-  /// collider and the picking bounds follow whichever stack is current.
+  /// new stack on demand. With a [group] the parent is the stack the group
+  /// draws and the prop cannot switch stacks. The collider and the picking
+  /// bounds follow whichever stack is current.
   SpriteStack get stack => _stack;
   set stack(SpriteStack value) {
     if (identical(value, _stack)) return;
+    assert(
+      group == null,
+      'A grouped prop draws its group parent: clear `group` before switching '
+      '`stack` (or animate the parent\'s frames instead).',
+    );
     _stack = value;
     _collisionVolume = null;
     _collisionVolumeThreshold = null;
   }
+
+  /// Parts drawn around [stack], or `null` for a plain stack.
+  ///
+  /// A [SpriteStackGroup] merges the parent and its children — steering wheels,
+  /// a turret, a rotor — into one silhouette with one outline and one shadow.
+  /// The scene treats the group as one prop: the projection, the culling, the
+  /// picking bounds and the cutout window all use
+  /// `SpriteStackGroup.boundsFor`, so a wheel that sticks out past the body is
+  /// inside the pick rectangle and keeps the prop from being culled, and
+  /// `paint` (or the GPU `renderScene`) draws the merged group in the prop's
+  /// depth band.
+  ///
+  /// [stack] must be `group.stack`. [SpriteStackScene.update] does not swap
+  /// the stack of a grouped prop — the group owns its parent — though its
+  /// animation still drives [frame]. The collision volume comes from [stack]
+  /// alone, not from the children: give the prop an explicit
+  /// [SpriteStackCollider.size] when the wheels are what the player bumps into.
+  final SpriteStackGroup? group;
 
   SpriteStackPoint position;
   double yaw;
@@ -995,19 +1028,34 @@ class SpriteStackScene {
     final yaw =
         object.billboard ? object.yaw : camera.yaw - object.yaw + math.pi;
 
-    final bounds = object.stack.boundsFor(
-      yaw: yaw,
-      pitch: pitch,
-      scale: scale,
-      spacing: object.spacing,
-      cut: object.cut,
-      outline: object.outline,
-      shadow: object.shadow,
-      roll: object.roll,
-      rollPivot: object.rollPivot,
-      anchor: SpriteStackAnchor.footprintCentre,
-      frame: object.frame,
-    );
+    final group = object.group;
+    final bounds = group == null
+        ? object.stack.boundsFor(
+            yaw: yaw,
+            pitch: pitch,
+            scale: scale,
+            spacing: object.spacing,
+            cut: object.cut,
+            outline: object.outline,
+            shadow: object.shadow,
+            roll: object.roll,
+            rollPivot: object.rollPivot,
+            anchor: SpriteStackAnchor.footprintCentre,
+            frame: object.frame,
+          )
+        : group.boundsFor(
+            yaw: yaw,
+            pitch: pitch,
+            scale: scale,
+            spacing: object.spacing,
+            cut: object.cut,
+            outline: object.outline,
+            shadow: object.shadow,
+            roll: object.roll,
+            rollPivot: object.rollPivot,
+            anchor: SpriteStackAnchor.footprintCentre,
+            frame: object.frame,
+          );
     return SpriteStackSceneProjection(
       position: screen,
       depth: depth,
@@ -1042,6 +1090,26 @@ class SpriteStackScene {
     if (sliceCount <= 0) return 0;
     final multiples = (sliceCount - 1) ~/ step + 1;
     return (sliceCount - 1) % step == 0 ? multiples : multiples + 1;
+  }
+
+  /// Cross-sections a group draws before the slice LOD: the parent's plus every
+  /// visible child's, like `SpriteStackGroup.render` merges them.
+  static int _groupSliceCount(SpriteStackGroup group) {
+    var total = group.stack.sliceCount;
+    for (final child in group.children) {
+      if (child.visible) total += child.stack.sliceCount;
+    }
+    return total;
+  }
+
+  /// Cross-sections a group draws with [step]: the stride applies to the
+  /// parent only (a child is always drawn whole), as in the GPU group builder.
+  static int _groupDrawnSliceCount(SpriteStackGroup group, int step) {
+    var total = _drawnSliceCount(group.stack.sliceCount, step);
+    for (final child in group.children) {
+      if (child.visible) total += child.stack.sliceCount;
+    }
+    return total;
   }
 
   /// Screen y of the horizon for [size]: the vanishing line of the ground
@@ -1592,7 +1660,11 @@ class SpriteStackScene {
       if (animation != null) {
         animation.update(dt);
         final stack = animation.stack;
-        if (!identical(object.stack, stack)) object.stack = stack;
+        // A group owns its parent stack, so a grouped prop keeps `stack` and
+        // only follows the player's frame.
+        if (object.group == null && !identical(object.stack, stack)) {
+          object.stack = stack;
+        }
         object.frame = animation.frame;
       }
     }
@@ -1665,9 +1737,15 @@ class SpriteStackScene {
         continue;
       }
       final step = object.sliceStep ?? _autoSliceStep(object, projection);
-      final count = object.stack.sliceCount;
-      slicesTotal += count;
-      slicesDrawn += _drawnSliceCount(count, step);
+      final group = object.group;
+      if (group == null) {
+        final count = object.stack.sliceCount;
+        slicesTotal += count;
+        slicesDrawn += _drawnSliceCount(count, step);
+      } else {
+        slicesTotal += _groupSliceCount(group);
+        slicesDrawn += _groupDrawnSliceCount(group, step);
+      }
       drawables.add(_Drawable(index, object, projection, step));
     }
     drawables.sort((a, b) {
@@ -1713,27 +1791,52 @@ class SpriteStackScene {
             : const Color(0xFF000000);
         canvas.saveLayer(projection.bounds.inflate(4), layerPaint);
       }
-      object.stack.render(
-        canvas,
-        position: projection.position,
-        yaw: projection.yaw,
-        pitch: projection.pitch,
-        scale: projection.scale,
-        spacing: object.spacing,
-        frame: object.frame,
-        motion: object.motion,
-        time: object.time,
-        cut: object.cut,
-        outline: outline,
-        shadow: shadow,
-        pixelSnap: object.pixelSnap,
-        outlineColor: object.outlineColor,
-        shadowColor: object.shadowColor,
-        roll: object.roll,
-        rollPivot: object.rollPivot,
-        sliceStep: item.step,
-        anchor: SpriteStackAnchor.footprintCentre,
-      );
+      final group = object.group;
+      if (group == null) {
+        object.stack.render(
+          canvas,
+          position: projection.position,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          spacing: object.spacing,
+          frame: object.frame,
+          motion: object.motion,
+          time: object.time,
+          cut: object.cut,
+          outline: outline,
+          shadow: shadow,
+          pixelSnap: object.pixelSnap,
+          outlineColor: object.outlineColor,
+          shadowColor: object.shadowColor,
+          roll: object.roll,
+          rollPivot: object.rollPivot,
+          sliceStep: item.step,
+          anchor: SpriteStackAnchor.footprintCentre,
+        );
+      } else {
+        group.render(
+          canvas,
+          position: projection.position,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: projection.scale,
+          spacing: object.spacing,
+          frame: object.frame,
+          motion: object.motion,
+          time: object.time,
+          cut: object.cut,
+          outline: outline,
+          shadow: shadow,
+          pixelSnap: object.pixelSnap,
+          outlineColor: object.outlineColor,
+          shadowColor: object.shadowColor,
+          roll: object.roll,
+          rollPivot: object.rollPivot,
+          sliceStep: item.step,
+          anchor: SpriteStackAnchor.footprintCentre,
+        );
+      }
       if (cut) {
         if (cutout.mode == SpriteStackCutoutMode.hole) {
           _punchCutout(canvas, cutout, window);
@@ -1897,6 +2000,28 @@ class SpriteStackScene {
         object.rollPivot,
         object.sliceStep,
       );
+      final group = object.group;
+      if (group == null) {
+        hash = Object.hash(hash, 0);
+      } else {
+        // Children are mutable and can be added or removed at runtime, so the
+        // whole group has to be read, not just the parent stack.
+        hash = Object.hash(hash, 1, identityHashCode(group));
+        for (final child in group.children) {
+          hash = Object.hash(
+            hash,
+            identityHashCode(child.stack),
+            child.socket,
+            child.visible,
+            child.offset.dx,
+            child.offset.dy,
+            child.elevation,
+            child.yaw,
+            child.scale,
+            child.frame,
+          );
+        }
+      }
       final motion = object.motion;
       if (motion == null) {
         hash = Object.hash(hash, 0);
