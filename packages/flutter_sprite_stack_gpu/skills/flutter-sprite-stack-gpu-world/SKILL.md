@@ -129,7 +129,27 @@ no GPU context). The view is verified on a device.
   (shorter side fixed, longer side up to 2×) and solve the overview zoom and
   pan with the scene's own `projectPoint` over the terrain corners and prop
   tops — the projection is linear in `zoom` about the screen centre, so one
-  bounds measurement gives the fit for any target shape.
+  bounds measurement gives the fit for any target shape. A horizontal drag can
+  turn the overview: listen to `onHorizontalDragUpdate` only (no vertical
+  callback, so a vertical swipe leaves it alone) and refit on every step. Guard
+  it with `!follow` — with the chase camera the yaw is the hero's — and give
+  the hold buttons their own `GestureDetector(onHorizontalDragStart: ...)` so
+  a press that slides off a button does not rotate the town.
+- **A diorama wants a parallel projection, and distance is what buys it.** The
+  core scales a prop by `zoom * distance / depth` and takes its elevation from
+  the eye (`atan2(height, horizontalDistance)`). With a short camera distance
+  and a scene this wide, the near houses come out 10–15% bigger and with a
+  steeper roof than the far ones — identical props look crooked against the
+  grid — and with a travelling chase camera every house creeps through those
+  shapes as the subject walks past (measured on the Village: 1.7–2.0× scale and
+  26–34° of elevation spread across the six houses at distance 520). The fix is
+  free: pull the eye far away. At distance 60000 the spread is under 0.5% and
+  the town reads as the isometric projection it is laid out for. The scale at
+  the subject is `zoom` whatever the distance (`zoom * distance / depth` with
+  `depth ≈ distance`), so the framing does not change — for the overview the
+  fit solves the zoom, and for the chase camera zoom 1 keeps the hero the same
+  size. Assert it in a test: max/min `focal / depth` and max−min elevation
+  across the props, from `camera.basis`.
 
 ## Budgets (starting points, measure on device)
 

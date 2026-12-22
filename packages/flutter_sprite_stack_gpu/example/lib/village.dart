@@ -26,21 +26,46 @@ const double kVillageHalf = 255;
 /// Thickness of the soil rim painted around the grass, in world units.
 const double kVillageRim = 9;
 
-/// The overview ("camera far away, whole town") camera orientation. Its
-/// distance is large enough that the perspective reads almost isometric, and
-/// the zoom is not fixed: [fitVillageOverview] solves it for the actual target
-/// size, so the same town fits a square, a portrait phone or a wide window.
+/// The overview ("camera far away, whole town") camera orientation.
+///
+/// [kVillageOverviewDistance] is huge on purpose. The core projects with
+/// `zoom * distance / depth` and takes each prop's elevation from the eye
+/// (`atan2(height, horizontalDistance)`), so a close camera viewing a town this
+/// wide came out with a strong lens: the houses near the eye were drawn larger
+/// and with a steeper roof than the ones across the plaza, and — in follow
+/// mode, where the eye travels — every house crept through those shapes as the
+/// hero walked past. At this distance the depth spread over the whole diorama
+/// is under 0.5% and the elevation barely moves from [kVillageOverviewPitch],
+/// which is the parallel (isometric) look the town is laid out for. The zoom
+/// is not fixed: [fitVillageOverview] solves it for the actual target size, so
+/// the same town fits a square, a portrait phone or a wide window.
 const double kVillageOverviewYaw = 0.75;
 const double kVillageOverviewPitch = 0.62;
-const double kVillageOverviewDistance = 2000;
+const double kVillageOverviewDistance = 60000;
 
 /// The chase camera the "follow" toggle swaps in: it sits behind the hero at
 /// [kVillageFollowPitch] and [kVillageFollowDistance], zooms to
 /// [kVillageFollowZoom] and chases the hero with the rates of the
 /// `SpriteStackFollowCamera` the page builds.
+///
+/// The distance is far for the same reason as the overview's: the scale at the
+/// subject is `zoom` whatever the distance (`zoom * distance / depth` with
+/// `depth ≈ distance`), so pulling the eye back from 520 to 60000 leaves the
+/// hero the same size and only flattens the lens — the houses keep one shape
+/// instead of swelling as the chase camera passes them.
 const double kVillageFollowPitch = 0.58;
-const double kVillageFollowDistance = 520;
+const double kVillageFollowDistance = 60000;
 const double kVillageFollowZoom = 1.0;
+
+/// Radians the overview yaw turns per logical pixel dragged sideways. Only the
+/// horizontal axis rotates the town: the page listens to the horizontal drag
+/// gesture, so a vertical swipe does nothing.
+const double kVillageDragYawPerPixel = 0.006;
+
+/// The overview yaw after dragging [dx] logical pixels horizontally: dragging
+/// right turns the town to the right (the eye orbits the other way).
+double villageDraggedYaw(double yaw, double dx) =>
+    yaw - dx * kVillageDragYawPerPixel;
 
 /// Scale the hero is drawn with, and where it wakes up: on the plaza, facing
 /// the overview camera.
@@ -406,22 +431,24 @@ Size villageTargetSize(Size box) {
 /// Fits the overview camera onto the whole town for a target of [size] target
 /// pixels, and returns the zoom to draw with.
 ///
-/// [camera] is set to the overview yaw, pitch and distance and its `target` is
-/// panned until the projected bounds of [villageOverviewPoints] sit in the
+/// [camera] is set to [yaw], the overview pitch and distance and its `target`
+/// is panned until the projected bounds of [villageOverviewPoints] sit in the
 /// middle of the target, [margin] pixels from its edges. The zoom is solved
 /// for that size — the projection is linear in the zoom about the screen
 /// centre, so one measurement of the bounds gives it — which is what lets the
 /// same town frame a square, a portrait phone or a wide window. Call it again
-/// whenever the target size changes and copy the camera into the scene.
+/// whenever the target size changes or the dragged [yaw] turns the town, and
+/// copy the camera into the scene.
 double fitVillageOverview(
   SpriteStackCamera camera,
   Size size, {
+  double yaw = kVillageOverviewYaw,
   double margin = 10,
 }) {
   if (size.isEmpty) return 1;
   final scene = SpriteStackScene(camera: camera, zoom: 1);
   camera
-    ..yaw = kVillageOverviewYaw
+    ..yaw = yaw
     ..pitch = kVillageOverviewPitch
     ..distance = kVillageOverviewDistance
     ..target = const SpriteStackPoint(0, 0, 8);

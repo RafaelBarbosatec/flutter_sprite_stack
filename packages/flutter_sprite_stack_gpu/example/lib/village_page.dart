@@ -75,6 +75,11 @@ class _VillagePageState extends State<VillagePage>
   );
   double _overviewZoom = 1;
 
+  /// Yaw the overview camera is currently fitted to: [kVillageOverviewYaw]
+  /// until the user drags the town sideways, which turns it around the town's
+  /// centre with [villageDraggedYaw] and refits the framing.
+  double _overviewYaw = kVillageOverviewYaw;
+
   final List<GpuGroundPatch> _ground = <GpuGroundPatch>[
     for (final patch in villagePatches)
       GpuGroundPatch(rect: patch.rect, color: patch.color),
@@ -265,9 +270,30 @@ class _VillagePageState extends State<VillagePage>
   }
 
   /// Solves the overview zoom for the current target size, panning [_overview]
-  /// so the whole town stays framed.
+  /// so the whole town stays framed at [_overviewYaw].
   void _fitOverview() {
-    _overviewZoom = fitVillageOverview(_overview, _targetSize);
+    _overviewZoom = fitVillageOverview(
+      _overview,
+      _targetSize,
+      yaw: _overviewYaw,
+    );
+  }
+
+  /// Turns the town with a sideways drag: only the horizontal axis moves the
+  /// camera's yaw ([villageDraggedYaw]), the pitch stays where the fit put it.
+  ///
+  /// Only the overview is draggable — with the chase camera on, the yaw
+  /// belongs to the hero's facing (the follow camera steers it). The framing is
+  /// refitted for every step so the whole diorama keeps filling the window
+  /// while it turns.
+  void _dragTurn(DragUpdateDetails details) {
+    if (_follow || _scene == null) return;
+    setState(() {
+      _overviewYaw = villageDraggedYaw(_overviewYaw, details.delta.dx);
+    });
+    _fitOverview();
+    _applyCamera();
+    _renderOnce();
   }
 
   /// Points the scene camera the way the follow toggle asks: the chase camera
@@ -433,8 +459,10 @@ class _VillagePageState extends State<VillagePage>
     }
     setState(() {
       _follow = false;
+      _overviewYaw = kVillageOverviewYaw;
       _clearInput();
     });
+    _fitOverview();
     _applyCamera();
     _renderOnce();
   }
@@ -504,118 +532,124 @@ class _VillagePageState extends State<VillagePage>
         }
         final hint = _follow
             ? 'up / down: walk · left / right: turn'
-            : 'arrows / WASD, or the buttons · the camera chip swaps the view';
-        return Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            if (_frame == null)
-              const Center(child: CircularProgressIndicator())
-            else
-              SpriteStackGpuFrame(image: _frame!),
-            // Top bar: back, camera toggle and the frame numbers.
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          _OverlayButton(
-                            icon: Icons.arrow_back,
-                            tooltip: 'Back',
-                            onPressed: () => Navigator.of(context).maybePop(),
-                          ),
-                          const SizedBox(width: 8),
-                          FilterChip(
-                            label: Text(
-                              _follow
-                                  ? 'camera: follow hero'
-                                  : 'camera: whole town',
+            : 'arrows / WASD or the buttons walk · drag sideways turns the town';
+        return GestureDetector(
+          // Only the horizontal axis turns the town: no vertical-drag callback,
+          // so a swipe up or down leaves the camera alone.
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: _dragTurn,
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              if (_frame == null)
+                const Center(child: CircularProgressIndicator())
+              else
+                SpriteStackGpuFrame(image: _frame!),
+              // Top bar: back, camera toggle and the frame numbers.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            _OverlayButton(
+                              icon: Icons.arrow_back,
+                              tooltip: 'Back',
+                              onPressed: () => Navigator.of(context).maybePop(),
                             ),
-                            selected: _follow,
-                            onSelected: (value) {
-                              setState(() {
-                                _follow = value;
-                                _clearInput();
-                              });
-                              _applyCamera();
-                              _renderOnce();
-                            },
-                          ),
-                          const Spacer(),
-                          _OverlayLabel(
-                            '${_fps.toStringAsFixed(0)} fps · '
-                            '${_cpuMs.toStringAsFixed(1)} ms',
-                          ),
-                          const SizedBox(width: 8),
-                          _OverlayButton(
-                            icon: Icons.refresh,
-                            tooltip: 'Reset view',
-                            onPressed: _reset,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Center(child: _OverlayLabel(hint)),
-                    ],
+                            const SizedBox(width: 8),
+                            FilterChip(
+                              label: Text(
+                                _follow
+                                    ? 'camera: follow hero'
+                                    : 'camera: whole town',
+                              ),
+                              selected: _follow,
+                              onSelected: (value) {
+                                setState(() {
+                                  _follow = value;
+                                  _clearInput();
+                                });
+                                _applyCamera();
+                                _renderOnce();
+                              },
+                            ),
+                            const Spacer(),
+                            _OverlayLabel(
+                              '${_fps.toStringAsFixed(0)} fps · '
+                              '${_cpuMs.toStringAsFixed(1)} ms',
+                            ),
+                            const SizedBox(width: 8),
+                            _OverlayButton(
+                              icon: Icons.refresh,
+                              tooltip: 'Reset view',
+                              onPressed: _reset,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Center(child: _OverlayLabel(hint)),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            // Bottom: the walk buttons at the two corners.
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          _HoldButton(
-                            icon: Icons.chevron_left,
-                            label: _follow ? 'turn left' : 'walk left',
-                            onChanged: (value) => _left = value,
-                          ),
-                          const SizedBox(width: 10),
-                          _HoldButton(
-                            icon: Icons.chevron_right,
-                            label: _follow ? 'turn right' : 'walk right',
-                            onChanged: (value) => _right = value,
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: <Widget>[
-                          _HoldButton(
-                            icon: Icons.keyboard_arrow_down,
-                            label: _follow ? 'walk back' : 'walk down',
-                            onChanged: (value) => _down = value,
-                          ),
-                          const SizedBox(width: 10),
-                          _HoldButton(
-                            icon: Icons.keyboard_arrow_up,
-                            label: _follow ? 'walk forward' : 'walk up',
-                            onChanged: (value) => _up = value,
-                          ),
-                        ],
-                      ),
-                    ],
+              // Bottom: the walk buttons at the two corners.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            _HoldButton(
+                              icon: Icons.chevron_left,
+                              label: _follow ? 'turn left' : 'walk left',
+                              onChanged: (value) => _left = value,
+                            ),
+                            const SizedBox(width: 10),
+                            _HoldButton(
+                              icon: Icons.chevron_right,
+                              label: _follow ? 'turn right' : 'walk right',
+                              onChanged: (value) => _right = value,
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: <Widget>[
+                            _HoldButton(
+                              icon: Icons.keyboard_arrow_down,
+                              label: _follow ? 'walk back' : 'walk down',
+                              onChanged: (value) => _down = value,
+                            ),
+                            const SizedBox(width: 10),
+                            _HoldButton(
+                              icon: Icons.keyboard_arrow_up,
+                              label: _follow ? 'walk forward' : 'walk up',
+                              onChanged: (value) => _up = value,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -696,19 +730,24 @@ class _HoldButton extends StatelessWidget {
       label: label,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) => onChanged(true),
-          onPointerUp: (_) => onChanged(false),
-          onPointerCancel: (_) => onChanged(false),
-          child: Container(
-            width: 62,
-            height: 62,
-            decoration: const BoxDecoration(
-              color: Color(0x88000000),
-              shape: BoxShape.circle,
+        // Claims sideways drags so a press that slides off the button does not
+        // leak to the page's drag-to-turn gesture underneath.
+        child: GestureDetector(
+          onHorizontalDragStart: (_) {},
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) => onChanged(true),
+            onPointerUp: (_) => onChanged(false),
+            onPointerCancel: (_) => onChanged(false),
+            child: Container(
+              width: 62,
+              height: 62,
+              decoration: const BoxDecoration(
+                color: Color(0x88000000),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 32, color: const Color(0xFFFFFFFF)),
             ),
-            child: Icon(icon, size: 32, color: const Color(0xFFFFFFFF)),
           ),
         ),
       ),

@@ -181,30 +181,80 @@ void main() {
     expect(villageTargetSize(Size.zero), const Size(256, 256));
   });
 
-  test('the overview camera fits the whole town in any target shape', () {
+  test('the overview camera fits the whole town in any target shape and yaw',
+      () {
     for (final size in <Size>[
       const Size(256, 256),
       const Size(453, 256),
       const Size(256, 455),
       const Size(512, 240),
     ]) {
-      final camera = SpriteStackCamera.orbit();
-      final zoom = fitVillageOverview(camera, size);
-      final scene = SpriteStackScene(camera: camera, zoom: zoom);
-      for (final point in villageOverviewPoints) {
-        final screen = scene.projectPoint(point, size);
-        expect(screen, isNotNull, reason: '$size: behind the camera $point');
-        expect(
-          screen!.dx,
-          inInclusiveRange(2, size.width - 2),
-          reason: '$size: $point -> $screen',
-        );
-        expect(
-          screen.dy,
-          inInclusiveRange(2, size.height - 2),
-          reason: '$size: $point -> $screen',
-        );
+      for (final yaw in <double>[kVillageOverviewYaw, 0, 1.9, 3.4]) {
+        final camera = SpriteStackCamera.orbit();
+        final zoom = fitVillageOverview(camera, size, yaw: yaw);
+        final scene = SpriteStackScene(camera: camera, zoom: zoom);
+        for (final point in villageOverviewPoints) {
+          final screen = scene.projectPoint(point, size);
+          expect(screen, isNotNull, reason: '$size: behind the camera $point');
+          expect(
+            screen!.dx,
+            inInclusiveRange(2, size.width - 2),
+            reason: '$size @ yaw $yaw: $point -> $screen',
+          );
+          expect(
+            screen.dy,
+            inInclusiveRange(2, size.height - 2),
+            reason: '$size @ yaw $yaw: $point -> $screen',
+          );
+        }
       }
     }
+  });
+
+  test('the overview reads as a parallel projection: houses keep one shape',
+      () {
+    // The core scales a prop by `zoom * distance / depth` and takes its
+    // elevation from the eye, so a short distance drew the near houses bigger
+    // and with a steeper roof than the far ones — the same house leaning
+    // differently depending on where it stood, and (with the chase camera)
+    // changing as the hero walked past. The huge overview distance keeps both
+    // spreads under 1% across the whole town.
+    final camera = SpriteStackCamera.orbit();
+    final zoom = fitVillageOverview(camera, const Size(256, 256));
+    final basis = camera.basis;
+    final focal = zoom * camera.distance;
+    var minScale = double.infinity;
+    var maxScale = 0.0;
+    var minPitch = double.infinity;
+    var maxPitch = 0.0;
+    for (final prop in villageProps.where(
+      (prop) => prop.kind == VillagePropKind.house,
+    )) {
+      final point = SpriteStackPoint(prop.position.dx, prop.position.dy, 0);
+      final scale = focal / basis.depthOf(point);
+      final horizontal = math.sqrt(
+        math.pow(point.x - basis.eye.x, 2) + math.pow(point.y - basis.eye.y, 2),
+      );
+      final pitch = math.atan2(basis.eye.z - point.z, horizontal);
+      minScale = math.min(minScale, scale);
+      maxScale = math.max(maxScale, scale);
+      minPitch = math.min(minPitch, pitch);
+      maxPitch = math.max(maxPitch, pitch);
+    }
+    expect(maxScale / minScale, lessThan(1.01));
+    expect(maxPitch - minPitch, lessThan(0.01));
+  });
+
+  test('only a sideways drag turns the town', () {
+    expect(villageDraggedYaw(kVillageOverviewYaw, 0), kVillageOverviewYaw);
+    expect(
+      villageDraggedYaw(kVillageOverviewYaw, 100),
+      closeTo(kVillageOverviewYaw - 100 * kVillageDragYawPerPixel, 1e-12),
+    );
+    // Dragging right turns the yaw down (the eye orbits the other way), and
+    // dragging back the same amount lands where it started.
+    final right = villageDraggedYaw(kVillageOverviewYaw, 40);
+    expect(right, lessThan(kVillageOverviewYaw));
+    expect(villageDraggedYaw(right, -40), closeTo(kVillageOverviewYaw, 1e-12));
   });
 }

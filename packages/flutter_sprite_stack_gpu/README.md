@@ -425,7 +425,17 @@ described below):
   A chip toggles the camera between `whole town` (the overview that fits the
   whole diorama) and `follow hero` (the `SpriteStackFollowCamera` chase
   camera, where up / down walk and left / right turn, as the car is driven in
-  Drive). The render target follows the window's shape
+  Drive). In the overview a horizontal drag turns the town: only the sideways
+  axis is listened to (`villageDraggedYaw`), and the framing is refitted for
+  each step, so the diorama keeps filling the window while it rotates; the
+  follow camera is not draggable because its yaw belongs to the hero. Both
+  cameras sit very far away (distance 60000) on purpose: the core projects with
+  `zoom * distance / depth` and takes each prop's elevation from the eye, so a
+  close camera gave the near houses a bigger scale and a steeper roof than the
+  far ones — and, with the chase camera travelling, changing shapes as the hero
+  walked past. At that distance the spread is under 0.5% and the town reads as
+  the parallel (isometric) projection it is laid out for. The render target
+  follows the window's shape
   (`villageTargetSize`: shorter side 256 target pixels, longer side up to 512)
   and `fitVillageOverview` solves the zoom and pan for that size, so the same
   town frames a square, a portrait phone or a landscape window without
