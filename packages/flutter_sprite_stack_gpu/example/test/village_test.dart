@@ -113,13 +113,15 @@ void main() {
         closeTo(kVillageHeroSpawn.dy + VillageWalker.speed, 1e-6));
     expect(walker.position.dx, closeTo(kVillageHeroSpawn.dx, 1e-6));
 
-    walker.reset()..yaw = 0;
+    walker.reset();
+    walker.yaw = 0;
     walker.step(1, turn: 1); // right turns the yaw down
     expect(walker.yaw, closeTo(-VillageWalker.turnRate, 1e-9));
     expect(walker.walking, isFalse);
     expect(walker.position, kVillageHeroSpawn);
 
-    walker.reset()..yaw = 0;
+    walker.reset();
+    walker.yaw = 0;
     walker.step(1, forward: -1);
     expect(
       walker.position.dy,

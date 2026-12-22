@@ -103,7 +103,7 @@ const Color _kCrop = Color(0xFF5C9A3D);
 
 /// The three grass tones: the tufts only grow where one of these is the
 /// topmost floor patch.
-const Set<Color> kVillageGrass = <Color>{_kGrass, _kGrassLight, _kGrassDark};
+final Set<Color> kVillageGrass = <Color>{_kGrass, _kGrassLight, _kGrassDark};
 
 /// The river's water rectangles — outer banks, the upper and the lower stretch
 /// cut by the two bridges, each `(left, top, right, bottom)`. The bank sand,
