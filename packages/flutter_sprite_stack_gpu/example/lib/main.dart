@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'drive_car.dart';
 import 'place_board.dart';
+import 'village.dart';
 
 /// Side of the GPU render target, in target pixels. One target pixel is one
 /// sprite-stack art pixel, so the result is blown up with nearest filtering
@@ -77,6 +78,11 @@ const double _kGrassTileSize = 64;
 const String _kTuftAsset = 'assets/tuft_stack.png';
 const int _kTuftSlices = 8;
 
+/// The boulder cluster the Village mode scatters along the river and the
+/// fields. Built by `example/sprites/rock/make_volume.py` in the core example.
+const String _kRockAsset = 'assets/rock_stack.png';
+const int _kRockSlices = 15;
+
 /// Field camera: shallow enough that the horizon sits inside the viewport and
 /// the floor runs away to it.
 const double _kFieldDistance = 480;
@@ -110,7 +116,7 @@ const double _kStressSpacing = 12;
 /// hundreds of them at once.
 const double _kStressScale = 0.25;
 
-enum _DemoMode { sprites, scene, stress, drive, place, field }
+enum _DemoMode { sprites, scene, stress, drive, place, field, village }
 
 // The Place mode: a 5 x 3 snap grid of 40-unit cells, centred so its cell
 // boundaries fall on the ground checker (`cellSize` below), plus the camera
@@ -213,6 +219,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   // Field mode: the grass tuft stack, the decoded grass image (and the ground
   // texture built on it), the scene and its hero.
   SpriteStack? _tuft;
+  SpriteStack? _rock;
   ui.Image? _grassImage;
   SpriteStackGroundTexture? _grassTexture;
   SpriteStackScene? _field;
@@ -222,6 +229,32 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   double _fieldYaw = _kFieldYaw;
   double _fieldPitch = _kFieldPitch;
   double _fieldZoom = _kFieldZoom;
+
+  // Village mode: the town scene and its walking hero. The layout lives in
+  // `village.dart`; here the walker moves the hero and the camera toggles
+  // between a far overview of the whole diorama and the chase camera.
+  SpriteStackScene? _village;
+  SpriteStackSceneObject? _villageHero;
+  SpriteStackAnimator? _villageHeroAnimation;
+  final VillageWalker _walker = VillageWalker(solids: villageSolids);
+  final SpriteStackFollowCamera _villageFollowCamera = SpriteStackFollowCamera(
+    positionRate: 5,
+    yawRate: 4,
+    lookAhead: 30,
+    height: 20,
+  );
+  final List<GpuGroundPatch> _villageGround = <GpuGroundPatch>[
+    for (final patch in villagePatches)
+      GpuGroundPatch(rect: patch.rect, color: patch.color),
+  ];
+  bool _villageFollow = false;
+  double _villageYaw = kVillageOverviewYaw;
+  double _villagePitch = kVillageOverviewPitch;
+  double _villageZoom = kVillageOverviewZoom;
+  bool _walkUp = false;
+  bool _walkDown = false;
+  bool _walkLeft = false;
+  bool _walkRight = false;
   Ticker? _ticker;
 
   /// The last frame rendered on the GPU, painted by [_FramePainter].
@@ -332,7 +365,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Switching apps swallows the key-up: drop every held input.
-    if (state != AppLifecycleState.resumed) _clearDriveInput();
+    if (state != AppLifecycleState.resumed) _clearInput();
   }
 
   @override
@@ -397,6 +430,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _kTuftAsset,
         sliceCount: _kTuftSlices,
       );
+      final rock = await SpriteStack.load(
+        _kRockAsset,
+        sliceCount: _kRockSlices,
+      );
       // The grass floor is a decoded image: the perspective mode samples the
       // image itself (the mosaic mode would read its bytes on the CPU), so the
       // renderer uploads it once with `prepareGroundTexture` below.
@@ -437,6 +474,23 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           frameDuration: _kHeroRunFrame,
         ),
       }, clip: 'run');
+      // The Village hero walks at its own pace and stands still when let go,
+      // so it gets its own animator over the same two clips.
+      final villageHeroAnimation =
+          SpriteStackAnimator(<String, SpriteStackClip>{
+        'idle': SpriteStackClip(
+          heroStack,
+          firstFrame: 0,
+          frameCount: 4,
+          frameDuration: _kHeroIdleFrame,
+        ),
+        'run': SpriteStackClip(
+          heroStack,
+          firstFrame: 4,
+          frameCount: 8,
+          frameDuration: _kHeroRunFrame,
+        ),
+      }, clip: 'idle');
       // One animator, two clips on the same strip. The sheet holds a single
       // quarter-turn of the rotor in eight frames, so a shorter frame range
       // would jump back at the loop; `idle` and `full` differ in frame
@@ -480,6 +534,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         helicopter,
         heroStack,
         tuft,
+        rock,
       ];
       final atlas = await SpriteStackAtlas.pack(stacks);
       final footprints = SpriteStackFootprintAtlas.pack(
@@ -507,6 +562,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         helicopter.dispose();
         heroStack.dispose();
         tuft.dispose();
+        rock.dispose();
         grassImage.dispose();
         return;
       }
@@ -523,9 +579,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _hero = heroStack;
         _heroAnimation = heroAnimation;
         _tuft = tuft;
+        _rock = rock;
         _grassImage = grassImage;
         _grassTexture = grassTexture;
         _fieldHeroAnimation = fieldHeroAnimation;
+        _villageHeroAnimation = villageHeroAnimation;
         _carGroup = carGroup;
         _wheelFL = wheelFL;
         _wheelFR = wheelFR;
@@ -536,6 +594,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         _world = _buildWorld();
         _place = _buildPlaceScene();
         _field = _buildField();
+        _village = _buildVillage();
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
@@ -726,6 +785,74 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         texture: _grassTexture!,
         textureMode: SpriteStackGroundTextureMode.perspective,
       ),
+      objects: objects,
+    );
+  }
+
+  /// The Village mode: a diorama of a little town — houses around a plaza, a
+  /// river with two bridges, dirt roads, crop fields and trees — painted with
+  /// the ground patches of `village.dart` and the example's stacks, with the
+  /// playable hero standing on the plaza.
+  ///
+  /// The floor is all [GpuGroundPatch]es (see [_villageGround]), so the scene's
+  /// own ground grid is off (`step: 0`, `cellSize: 0`) and only provides the
+  /// `extent` the patches are emitted inside.
+  SpriteStackScene _buildVillage() {
+    final objects = <SpriteStackSceneObject>[];
+    for (final prop in villageProps) {
+      final stack = switch (prop.kind) {
+        VillagePropKind.house => _house!,
+        VillagePropKind.tree => _tree!,
+        VillagePropKind.rock => _rock!,
+        VillagePropKind.tuft => _tuft!,
+      };
+      objects.add(
+        SpriteStackSceneObject(
+          stack: stack,
+          position: SpriteStackPoint(prop.position.dx, prop.position.dy, 0),
+          scale: prop.scale,
+          yaw: prop.yaw,
+          motion: prop.kind == VillagePropKind.house ||
+                  prop.kind == VillagePropKind.rock
+              ? null
+              : StackMotion(
+                  sway: prop.kind == VillagePropKind.tree ? 1.0 : 1.2,
+                  speed: 1.5,
+                  wave: 0.6,
+                  // Tied to the world position so the wind reads as a wave
+                  // crossing the town instead of every prop moving in sync.
+                  phase: prop.position.dx * 0.05 + prop.position.dy * 0.02,
+                ),
+        ),
+      );
+    }
+    final hero = SpriteStackSceneObject(
+      stack: _hero!,
+      position: SpriteStackPoint(
+        _walker.position.dx,
+        _walker.position.dy,
+        0,
+      ),
+      scale: kVillageHeroScale,
+      yaw: _walker.yaw,
+      animation: _villageHeroAnimation,
+    );
+    _villageHero = hero;
+    objects.add(hero);
+    return SpriteStackScene(
+      camera: SpriteStackCamera.orbit(
+        yaw: _villageYaw,
+        pitch: _villagePitch,
+        distance: kVillageOverviewDistance,
+        target: kVillageTarget,
+      ),
+      zoom: _villageZoom,
+      sky: const SpriteStackSky(
+        top: Color(0xFF9CC4DE),
+        horizon: Color(0xFFDCEAF1),
+        bottom: Color(0xFFB9D2E2),
+      ),
+      ground: const SpriteStackGround(extent: 240, step: 0, cellSize: 0),
       objects: objects,
     );
   }
@@ -1117,6 +1244,101 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       ..yaw = _fieldHeroDirection > 0 ? -math.pi / 2 : math.pi / 2;
   }
 
+  /// Advances the Village mode: walks the hero with the held input, picks its
+  /// `idle` / `run` clip and, with the follow toggle on, chases it with the
+  /// chase camera.
+  ///
+  /// In the overview camera the arrows move the hero in the camera's frame (up
+  /// is away from the eye, right is screen right), so it walks where the key
+  /// points on screen. With the follow camera the view turns behind the hero,
+  /// so left / right steer and up / down walk — the way the car in Drive is
+  /// driven.
+  void _stepVillage(double dt) {
+    final scene = _village;
+    final hero = _villageHero;
+    if (scene == null || hero == null) return;
+    if (_villageFollow) {
+      final forward = (_walkUp ? 1.0 : 0.0) - (_walkDown ? 1.0 : 0.0);
+      final turn = (_walkRight ? 1.0 : 0.0) - (_walkLeft ? 1.0 : 0.0);
+      _walker.step(dt, forward: forward, turn: turn);
+    } else {
+      final x = (_walkRight ? 1.0 : 0.0) - (_walkLeft ? 1.0 : 0.0);
+      final y = (_walkUp ? 1.0 : 0.0) - (_walkDown ? 1.0 : 0.0);
+      if (x == 0 && y == 0) {
+        _walker.step(dt);
+      } else {
+        // Screen right and screen up (away from the eye) on the ground plane.
+        final right = Offset(math.cos(_villageYaw), math.sin(_villageYaw));
+        final up = Offset(-math.sin(_villageYaw), math.cos(_villageYaw));
+        _walker.step(dt, direction: right * x + up * y);
+      }
+    }
+    _villageHeroAnimation?.play(_walker.walking ? 'run' : 'idle');
+    _syncVillageHero();
+    if (_villageFollow) {
+      final facing = SpriteStackFollowCamera.forwardOf(_walker.yaw);
+      _villageFollowCamera.update(
+        scene.camera,
+        subject: SpriteStackPoint(_walker.position.dx, _walker.position.dy, 0),
+        yaw: _walker.yaw,
+        velocity: _walker.walking
+            ? SpriteStackPoint(
+                facing.x * VillageWalker.speed,
+                facing.y * VillageWalker.speed,
+                0,
+              )
+            : null,
+        dt: dt,
+      );
+    }
+    // Steps the sway and the hero's clip and copies its frame into the prop.
+    scene.update(dt);
+  }
+
+  /// Moves the hero prop to the walker's pose.
+  void _syncVillageHero() {
+    final hero = _villageHero;
+    if (hero == null) return;
+    hero
+      ..position = SpriteStackPoint(
+        _walker.position.dx,
+        _walker.position.dy,
+        0,
+      )
+      ..yaw = _walker.yaw;
+  }
+
+  /// Points the Village camera the way the follow toggle asks: the chase camera
+  /// right behind the hero, or the overview framing of the whole town.
+  ///
+  /// Snapping the camera on the toggle (instead of letting the rates swing it
+  /// across the map) keeps the switch instant in both directions.
+  void _applyVillageCamera() {
+    final scene = _village;
+    if (scene == null) return;
+    final camera = scene.camera;
+    if (_villageFollow) {
+      final facing = SpriteStackFollowCamera.forwardOf(_walker.yaw);
+      camera
+        ..yaw = _walker.yaw
+        ..pitch = kVillageFollowPitch
+        ..distance = kVillageFollowDistance
+        ..target = SpriteStackPoint(
+          _walker.position.dx + facing.x * _villageFollowCamera.lookAhead,
+          _walker.position.dy + facing.y * _villageFollowCamera.lookAhead,
+          _villageFollowCamera.height,
+        );
+      scene.zoom = kVillageFollowZoom;
+    } else {
+      camera
+        ..yaw = _villageYaw
+        ..pitch = _villagePitch
+        ..distance = kVillageOverviewDistance
+        ..target = kVillageTarget;
+      scene.zoom = _villageZoom;
+    }
+  }
+
   /// Puts the chase camera straight behind the car.
   void _snapCamera() {
     final world = _world;
@@ -1130,12 +1352,17 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       );
   }
 
-  /// Drops every held drive input.
-  void _clearDriveInput() {
+  /// Drops every held input: the Drive throttle / steering and the Village
+  /// walking keys.
+  void _clearInput() {
     _driveUp = false;
     _driveDown = false;
     _driveLeft = false;
     _driveRight = false;
+    _walkUp = false;
+    _walkDown = false;
+    _walkLeft = false;
+    _walkRight = false;
   }
 
   /// The global keyboard handler.
@@ -1154,22 +1381,26 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
       _driveUp = down;
+      _walkUp = down;
     } else if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.keyS) {
       _driveDown = down;
+      _walkDown = down;
     } else if (key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.keyA) {
       _driveLeft = down;
+      _walkLeft = down;
     } else if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.keyD) {
       _driveRight = down;
+      _walkRight = down;
     } else {
       return false;
     }
-    // Consume the key — the key-up included — only while driving, so the
-    // framework does not steal the arrows for focus traversal; the other modes
-    // leave them to the UI.
-    return _mode == _DemoMode.drive;
+    // Consume the key — the key-up included — only while a mode reads it
+    // (Drive and Village), so the framework does not steal the arrows for
+    // focus traversal; the other modes leave them to the UI.
+    return _mode == _DemoMode.drive || _mode == _DemoMode.village;
   }
 
   void _onTick(Duration elapsed) {
@@ -1208,6 +1439,8 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _fieldYaw += delta * 0.16;
           _moveFieldHero(dt);
           _field?.update(dt);
+        case _DemoMode.village:
+          _stepVillage(dt);
       }
     }
     _renderOnce();
@@ -1312,6 +1545,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         scene.drawOutlines = _outlines;
         scene.drawShadows = _shadows;
         image = _renderScene(renderer, scene);
+      case _DemoMode.village:
+        final scene = _village!;
+        scene.drawOutlines = _outlines;
+        scene.drawShadows = _shadows;
+        image = _renderScene(renderer, scene, ground: _villageGround);
     }
     setState(() => _frame = image);
   }
@@ -1432,9 +1670,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       _DemoMode.stress => _stressZoom,
       _DemoMode.place => _placeZoom,
       _DemoMode.field => _fieldZoom,
+      _DemoMode.village => _villageZoom,
       _ => _sceneZoom,
     };
-    if (_spinning) setState(() => _spinning = false);
+    // The Village walk is driven by the ticker, not by the auto-orbit the
+    // pause button stops, so a drag that only orbits the camera must not
+    // freeze the hero mid-step.
+    if (_spinning && _mode != _DemoMode.village) {
+      setState(() => _spinning = false);
+    }
     if (_mode == _DemoMode.place) {
       // A second finger turns the gesture into orbit / zoom: never pick a prop
       // with it, or a pinch starting on a table would drag the table along.
@@ -1486,6 +1730,16 @@ class _GpuDemoPageState extends State<GpuDemoPage>
               .clamp(0.06, SpriteStackCamera.maxPitch)
               .toDouble();
           _fieldZoom = (_pinchZoom * details.scale).clamp(0.4, 4.0).toDouble();
+        case _DemoMode.village:
+          // The chase camera owns the view while following; the overview keeps
+          // the whole town framed but can still be orbited and zoomed a little.
+          if (_villageFollow) break;
+          _villageYaw += dx * 0.01;
+          _villagePitch = (_villagePitch + dy * 0.004)
+              .clamp(0.3, SpriteStackCamera.maxPitch)
+              .toDouble();
+          _villageZoom =
+              (_pinchZoom * details.scale).clamp(0.3, 1.0).toDouble();
       }
     });
     _renderOnce();
@@ -1579,12 +1833,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
 
   void _setMode(_DemoMode mode) {
     if (mode == _mode) return;
-    _clearDriveInput();
+    _clearInput();
     if (_mode == _DemoMode.place) _endPlaceDrag();
     setState(() => _mode = mode);
     if (mode == _DemoMode.drive) {
       _syncCar(0);
       _snapCamera();
+    }
+    if (mode == _DemoMode.village) {
+      _applyVillageCamera();
     }
     _renderOnce();
   }
@@ -1619,7 +1876,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _stressZoom = 1.0;
         case _DemoMode.drive:
           _driveCar.reset();
-          _clearDriveInput();
+          _clearInput();
           _syncCar(0);
           _snapCamera();
         case _DemoMode.place:
@@ -1634,6 +1891,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _fieldHeroDirection = 1;
           _fieldHero?.position =
               const SpriteStackPoint(-_kFieldHeroPath, _kFieldHeroY, 0);
+        case _DemoMode.village:
+          _walker.reset();
+          _villageFollow = false;
+          _villageYaw = kVillageOverviewYaw;
+          _villagePitch = kVillageOverviewPitch;
+          _villageZoom = kVillageOverviewZoom;
+          _syncVillageHero();
+          _villageHeroAnimation?.play('idle', restart: true);
+          _applyVillageCamera();
       }
     });
   }
@@ -1676,7 +1942,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             tooltip: _spinning ? 'Pause' : 'Play',
             icon: Icon(_spinning ? Icons.pause : Icons.play_arrow),
             onPressed: () {
-              if (_spinning) _clearDriveInput();
+              if (_spinning) _clearInput();
               setState(() => _spinning = !_spinning);
             },
           ),
@@ -1702,11 +1968,15 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                                     : SystemMouseCursors.grab,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
-                                  onScaleStart: _mode == _DemoMode.drive
+                                  onScaleStart: _mode == _DemoMode.drive ||
+                                          (_mode == _DemoMode.village &&
+                                              _villageFollow)
                                       ? null
                                       : (details) =>
                                           _onScaleStart(details, box),
-                                  onScaleUpdate: _mode == _DemoMode.drive
+                                  onScaleUpdate: _mode == _DemoMode.drive ||
+                                          (_mode == _DemoMode.village &&
+                                              _villageFollow)
                                       ? null
                                       : (details) =>
                                           _onScaleUpdate(details, box),
@@ -1753,6 +2023,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   _DemoMode.drive => 'arrows / WASD, or hold the buttons',
                   _DemoMode.place =>
                     'tap: select · drag: move · drag empty: orbit · pinch: zoom',
+                  _DemoMode.village => _villageFollow
+                      ? 'up / down: walk · left / right: turn'
+                      : 'arrows / WASD, or hold the buttons · drag: orbit · pinch: zoom',
                   _ => 'drag: orbit · pinch: zoom',
                 },
                 style: Theme.of(context).textTheme.labelSmall,
@@ -1788,6 +2061,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   ButtonSegment<_DemoMode>(
                     value: _DemoMode.field,
                     label: Text('Field'),
+                  ),
+                  ButtonSegment<_DemoMode>(
+                    value: _DemoMode.village,
+                    label: Text('Village'),
                   ),
                 ],
                 style: const ButtonStyle(
@@ -2039,6 +2316,78 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             ),
           ),
         ];
+      case _DemoMode.village:
+        return <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilterChip(
+                  label: Text(
+                    _villageFollow
+                        ? 'camera: follow hero'
+                        : 'camera: whole town',
+                  ),
+                  selected: _villageFollow,
+                  onSelected: (value) => _update(() {
+                    _villageFollow = value;
+                    _clearInput();
+                    _applyVillageCamera();
+                  }),
+                ),
+                FilterChip(
+                  label: const Text('outline'),
+                  selected: _outlines,
+                  onSelected: (value) => _update(() => _outlines = value),
+                ),
+                FilterChip(
+                  label: const Text('shadow'),
+                  selected: _shadows,
+                  onSelected: (value) => _update(() => _shadows = value),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    _HoldButton(
+                      icon: Icons.chevron_left,
+                      label: _villageFollow ? 'turn left' : 'walk left',
+                      onChanged: (value) => _walkLeft = value,
+                    ),
+                    const SizedBox(width: 8),
+                    _HoldButton(
+                      icon: Icons.chevron_right,
+                      label: _villageFollow ? 'turn right' : 'walk right',
+                      onChanged: (value) => _walkRight = value,
+                    ),
+                  ],
+                ),
+                Row(
+                  children: <Widget>[
+                    _HoldButton(
+                      icon: Icons.keyboard_arrow_down,
+                      label: _villageFollow ? 'walk back' : 'walk down',
+                      onChanged: (value) => _walkDown = value,
+                    ),
+                    const SizedBox(width: 8),
+                    _HoldButton(
+                      icon: Icons.keyboard_arrow_up,
+                      label: _villageFollow ? 'walk forward' : 'walk up',
+                      onChanged: (value) => _walkUp = value,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ];
       case _DemoMode.drive:
         return <Widget>[
           Padding(
@@ -2123,6 +2472,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       case _DemoMode.field:
         return 'grass floor · ${stats ?? ''} · '
             '${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
+      case _DemoMode.village:
+        return '${_villageFollow ? 'follow' : 'overview'} camera · '
+            '${stats ?? ''} · ${_cpuMs.toStringAsFixed(1)} ms · $fps fps';
     }
   }
 

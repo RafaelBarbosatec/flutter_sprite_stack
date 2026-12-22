@@ -109,10 +109,22 @@ no GPU context). The view is verified on a device.
   where it was. `objectAt` ignores culling, so check your own visibility rule
   (or keep `minimumProjectedPixels` low in build/move modes).
 - **Groups for articulated props.** A car's steering wheels, a turret, a
-  windmill rotor are `SpriteStackGroup`s on the **flat path**; the scene path
-  takes one stack per prop. Use the scene for the world and a flat overlay pass
-  only if you really need an articulated prop inside it (the core scene cannot
-  host a group).
+  windmill rotor are `SpriteStackGroup`s, drawn by both paths: the flat path
+  (`render(draws:)` with `GpuSpriteStackDraw(group: ...)`) and the scene path
+  (`SpriteStackSceneObject(stack: parent, group: group)` → `addGroup`,
+  `addGroupInk`, `addGroupFootprint`). The scene path merges the children into
+  the prop's depth band with one outline and one union shadow; the shadow
+  needs the group in `SpriteStackFootprintAtlas.pack(groups: [group])`, and
+  the collision volume is still the parent alone unless you pass an explicit
+  `SpriteStackCollider.size`.
+- **A walkable diorama** (the example's Village mode): keep the layout as data
+  (`VillagePatch` rects for the floor, `VillageProp` positions for the stacks),
+  the walker as a plain class and the camera as a constant table. Two control
+  schemes are worth having: screen-relative walking with an overview orbit
+  camera (arrows move in the camera's frame: right = `(cos yaw, sin yaw)`,
+  up = `(-sin yaw, cos yaw)`) and forward/turn with a chase camera
+  (`SpriteStackFollowCamera`, the `Drive` recipe). Snap the camera on the
+  toggle instead of letting the follow rates swing it across the town.
 
 ## Budgets (starting points, measure on device)
 
