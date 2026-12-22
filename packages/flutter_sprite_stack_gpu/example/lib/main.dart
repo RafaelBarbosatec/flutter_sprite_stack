@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'drive_car.dart';
 import 'place_board.dart';
+import 'village_page.dart';
 
 /// Side of the GPU render target, in target pixels. One target pixel is one
 /// sprite-stack art pixel, so the result is blown up with nearest filtering
@@ -1577,6 +1578,17 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     });
   }
 
+  /// Pushes the Village page: there the town diorama fills the whole window,
+  /// with its own loader, renderer and controls. Inputs held on the way out
+  /// are dropped, so the car never comes back with the throttle stuck.
+  Future<void> _openVillage() async {
+    _clearDriveInput();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const VillagePage()),
+    );
+    if (mounted) _clearDriveInput();
+  }
+
   void _setMode(_DemoMode mode) {
     if (mode == _mode) return;
     _clearDriveInput();
@@ -1798,6 +1810,16 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                 ),
                 selected: <_DemoMode>{_mode},
                 onSelectionChanged: (selection) => _setMode(selection.first),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Center(
+                child: ActionChip(
+                  avatar: const Icon(Icons.landscape, size: 18),
+                  label: const Text('Village — full screen'),
+                  onPressed: _openVillage,
+                ),
               ),
             ),
             ..._controls(),

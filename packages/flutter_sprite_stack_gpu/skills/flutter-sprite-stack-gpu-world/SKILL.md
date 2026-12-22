@@ -109,10 +109,61 @@ no GPU context). The view is verified on a device.
   where it was. `objectAt` ignores culling, so check your own visibility rule
   (or keep `minimumProjectedPixels` low in build/move modes).
 - **Groups for articulated props.** A car's steering wheels, a turret, a
-  windmill rotor are `SpriteStackGroup`s on the **flat path**; the scene path
-  takes one stack per prop. Use the scene for the world and a flat overlay pass
-  only if you really need an articulated prop inside it (the core scene cannot
-  host a group).
+  windmill rotor are `SpriteStackGroup`s, drawn by both paths: the flat path
+  (`render(draws:)` with `GpuSpriteStackDraw(group: ...)`) and the scene path
+  (`SpriteStackSceneObject(stack: parent, group: group)` → `addGroup`,
+  `addGroupInk`, `addGroupFootprint`). The scene path merges the children into
+  the prop's depth band with one outline and one union shadow; the shadow
+  needs the group in `SpriteStackFootprintAtlas.pack(groups: [group])`, and
+  the collision volume is still the parent alone unless you pass an explicit
+  `SpriteStackCollider.size`.
+- **A walkable diorama** (the example's Village page): keep the layout as data
+  (`VillagePatch` rects for the floor, `VillageProp` positions for the stacks),
+  the walker as a plain class and the camera as a constant table. Two control
+  schemes are worth having: screen-relative walking with an overview orbit
+  camera (arrows move in the camera's frame: right = `(cos yaw, sin yaw)`,
+  up = `(-sin yaw, cos yaw)`) and forward/turn with a chase camera
+  (`SpriteStackFollowCamera`, the `Drive` recipe). Snap the camera on the
+  toggle instead of letting the follow rates swing it across the town. For a
+  full-screen page pick the render target from the window's aspect ratio
+  (shorter side fixed, longer side up to 2×) and solve the overview zoom and
+  pan with the scene's own `projectPoint` over the terrain corners and prop
+  tops — the projection is linear in `zoom` about the screen centre, so one
+  bounds measurement gives the fit for any target shape. A horizontal drag can
+  turn the overview and a two-finger pinch can zoom it: one `onScaleStart` /
+  `onScaleUpdate` pair covers both (`details.pointerCount >= 2` → pinch,
+  otherwise read `focalPointDelta.dx`), which avoids the `GestureDetector`
+  assertion that forbids a horizontal drag and a scale on the same widget. Ignore
+  the vertical axis so a swipe up or down leaves the camera alone, refit after
+  every rotation step, absorb the frame where `pointerCount` changes (the focal
+  point jumps), and keep the world point under the fingers in place while
+  zooming (solve the target pan: moving the target by `delta` moves the image
+  by `-delta * zoom * distance / depth`, and iterate once — the projection is
+  not quite affine). Give the hold buttons their own
+  `GestureDetector(onHorizontalDragStart: ...)` so a press that slides off a
+  button does not leak to the page gesture. Guard both controls with
+  `!follow` — with the chase camera the yaw is the hero's.
+- **Framing a whole scene is `SpriteStackScene.fitCamera`.** Don't hand-roll the
+  diorama fit: `fitCamera(points, size, yaw:, pitch:)` sets the camera's yaw,
+  pitch, distance and target and returns (and sets) `scene.zoom`. It solves a
+  far distance from the bounds (400 × their radius) on purpose — see the next
+  bullet — and works for any target aspect ratio. Re-run it whenever the target
+  size changes or the user turns the scene; it costs a handful of projections.
+- **A diorama needs a parallel projection, and distance is what buys it.** The
+  core scales a prop by `zoom * distance / depth` and takes its elevation from
+  the eye (`atan2(height, horizontalDistance)`). With a short camera distance
+  and a scene this wide, the near houses come out 10–15% bigger and with a
+  steeper roof than the far ones — identical props look crooked against the
+  grid — and with a travelling chase camera every house creeps through those
+  shapes as the subject walks past (measured on the Village: 1.7–2.0× scale and
+  26–34° of elevation spread across the six houses at distance 520). The fix is
+  free: pull the eye far away. At distance 60000 the spread is under 0.5% and
+  the town reads as the isometric projection it is laid out for. The scale at
+  the subject is `zoom` whatever the distance (`zoom * distance / depth` with
+  `depth ≈ distance`), so the framing does not change — for the overview the
+  fit solves the zoom, and for the chase camera zoom 1 keeps the hero the same
+  size. Assert it in a test: max/min `focal / depth` and max−min elevation
+  across the props, from `camera.basis`.
 
 ## Budgets (starting points, measure on device)
 

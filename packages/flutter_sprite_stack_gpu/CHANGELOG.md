@@ -1,3 +1,16 @@
+## 0.11.0
+
+- Core dependency is `flutter_sprite_stack: ^0.13.0` (no library code changed):
+  every scene the GPU renders now has `SpriteStackScene.fitCamera`, the diorama
+  overview camera — it solves a far, parallel-reading distance, the target pan
+  and the zoom for any target shape.
+- **Example — Village**: the overview is framed by `fitVillageOverview`, a thin
+  wrapper over `scene.fitCamera` (the local pan/zoom loop is gone), so the
+  houses keep one shape across the town. **Pinch to zoom** in the overview:
+  two fingers scale the fitted zoom between 0.8× and 4× and keep the world point
+  under the fingers in place (`villageTargetOnto`); the chase camera ignores
+  pinch and drag.
+
 ## 0.10.0
 
 - **Groups in `renderScene`.** A core `SpriteStackSceneObject` with a
