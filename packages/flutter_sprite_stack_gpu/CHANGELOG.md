@@ -1,3 +1,24 @@
+## 0.9.9
+
+- **Fix: the frame upload no longer runs off the end of a `HostBuffer` block.**
+  `flutter_gpu`'s `HostBuffer` (Flutter 3.41 and earlier, fixed upstream in
+  flutter/engine#198120) only moves to the next device-buffer block when the
+  *start* of an emplacement passes the end of the current one — it never checks
+  that the payload fits. Since 0.9.8 the ink stream is a quarter of its old
+  size, so a Stress frame of 250+ props no longer trips the "oversized"
+  one-block-per-stream path and the streams start sharing a block; the moment
+  they add up past it, `emplace` throws
+  `Failed to write range (...) to HostBuffer-managed DeviceBuffer` and the
+  frame dies. The renderer now stages the frame through `GpuFrameUploads`
+  (`lib/src/frame_uploads.dart`): its own ring of host-visible device buffers
+  with the bounds check done on the payload, every emplacement aligned to the
+  engine's uniform alignment, and one reused block list per ring slot. Same
+  4-deep ring idea as `HostBuffer`, no per-frame allocation after warm-up, and
+  it works on both the old and the fixed SDK.
+- README: vertex layout updated to 11 floats (the `shift` attribute from
+  0.9.8) and the frame upload described as `GpuFrameUploads`.
+- Roadmap: host-buffer item notes the swap.
+
 ## 0.9.8
 
 - **The outline pass emits one quad per slice instead of four.** The ink stream

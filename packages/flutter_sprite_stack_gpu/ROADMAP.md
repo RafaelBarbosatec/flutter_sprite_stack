@@ -141,11 +141,14 @@ share of unchanged props; moving camera → no regression; vertex counts identic
       compositing the previous frame's image when the next one starts). Still
       created per frame: the command buffer, the vertex host buffer and the
       `ui.Image` handle.
-- [x] **Reuse the host buffer** (0.9.6) — one `HostBuffer` on the renderer,
+- [x] **Reuse the host buffer** (0.9.6) — one staging ring on the renderer,
       `reset()` at the start of each submit. Its own ring of four frames of
-      device buffers (the API's design: `reset()` advances the frame cursor,
-      `emplace` bump-allocates inside it) is what keeps the reuse safe while
-      previous frames are still in flight.
+      device buffers is what keeps the reuse safe while previous frames are
+      still in flight. Since 0.9.9 the ring is `GpuFrameUploads` instead of
+      `gpu.HostBuffer`: the SDK's bump allocator (Flutter 3.41) does not check
+      that a payload fits in the current block, so a frame that outgrew its
+      1 MB block threw `Failed to write range` (fixed upstream in
+      flutter/engine#198120).
 - [ ] **Command buffer** — stays per frame: `CommandBuffer.submit()` throws on
       a second call and the API has no reset, so there is nothing to reuse.
       Documented in the class docs; revisit if the SDK gains a reset.

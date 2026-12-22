@@ -6,6 +6,7 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'footprint_atlas.dart';
+import 'frame_uploads.dart';
 import 'gpu_backdrop_batch.dart';
 import 'gpu_scene_batch.dart';
 import 'ground_quad_batch.dart';
@@ -224,10 +225,11 @@ class SpriteStackGpuRenderer {
   final SolidQuadBatch _backdropBatch = SolidQuadBatch();
   final GroundQuadBatch _floorBatch = GroundQuadBatch();
 
-  /// The staging buffer the frame's vertices and uniforms are written into.
-  /// Kept across frames and reset through its own ring of four device-buffer
-  /// frames (see `HostBuffer.reset`), instead of creating one per frame.
-  gpu.HostBuffer? _host;
+  /// The staging area the frame's vertices and uniforms are written into.
+  /// Kept across frames and cycled through a ring of device-buffer slots,
+  /// instead of creating buffers per frame. See [GpuFrameUploads] for why it
+  /// is not a `gpu.HostBuffer`.
+  GpuFrameUploads? _uploads;
 
   gpu.ShaderLibrary? _library;
   gpu.Shader? _vertexShader;
@@ -617,7 +619,7 @@ class SpriteStackGpuRenderer {
     );
 
     if (!batch.isEmpty || hasBackdrop || hasFloor || hasInk || hasShadows) {
-      final host = (_host ??= context.createHostBuffer())..reset();
+      final host = (_uploads ??= GpuFrameUploads(context))..reset();
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
         height.toDouble(),
@@ -1042,7 +1044,7 @@ class SpriteStackGpuRenderer {
     _atlasTexture = null;
     _footprintTexture = null;
     _groundTextures.clear();
-    _host = null;
+    _uploads = null;
     _targets.clear();
     _targetWidth = 0;
     _targetHeight = 0;

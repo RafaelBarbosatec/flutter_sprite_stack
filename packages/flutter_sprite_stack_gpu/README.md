@@ -161,16 +161,20 @@ retires the ring and builds a new one lazily (one target per frame).
 
 The frame's vertex streams are reused too: the quad batches live on the
 renderer and are `clear()`ed each call (the growable float buffer stays), and
-the upload goes into one `HostBuffer` that is reset through its own ring of
-four frames. The command buffer is the one thing still created per frame —
-`CommandBuffer.submit` throws on a second call and the API has no reset.
+the upload goes through `GpuFrameUploads`, a small ring of host-visible device
+buffers the renderer keeps for itself (it does its own bounds check and block
+reuse, because `gpu.HostBuffer` in Flutter 3.41 lets an emplacement straddle
+the end of its block). The command buffer is the one thing still created per
+frame — `CommandBuffer.submit` throws on a second call and the API has no
+reset.
 
 The geometry half can be reused without the GPU:
 
 ```dart
 final batch = SliceQuadBatch(atlas)
   ..addStack(car, position: const ui.Offset(120, 200), yaw: 0.4);
-// batch.vertices: vertexCount * 10 floats (r, g, b, a, x, y, u, v, depth, cut)
+// batch.vertices: vertexCount * 11 floats
+// (r, g, b, a, x, y, u, v, depth, cut, shift)
 ```
 
 ## Scene
