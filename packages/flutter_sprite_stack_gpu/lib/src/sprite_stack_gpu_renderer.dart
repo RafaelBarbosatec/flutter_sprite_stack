@@ -168,10 +168,17 @@ class GpuSpriteStackDraw {
 ///
 /// The render targets (colour + depth) are reused: a ring of two per viewport
 /// size is allocated once and cycled, so a steady frame rate creates no
-/// textures — only the command buffer, the vertex upload and the `ui.Image`
-/// handle per frame. Two targets, not one, because the previous frame's image
-/// may still be on its way through the raster thread when the next frame
-/// starts drawing.
+/// textures — only the command buffer and the `ui.Image` handle per frame.
+/// Two targets, not one, because the previous frame's image may still be on
+/// its way through the raster thread when the next frame starts drawing.
+///
+/// The vertex streams the frame is built into are reused too: the batches are
+/// cleared (`clear()` keeps the growable buffer) and the upload goes into one
+/// `HostBuffer` that the renderer keeps and resets each submit — its own ring
+/// of four frames of device buffers, so a block is not overwritten while the
+/// previous frames may still be reading it. The command buffer cannot be
+/// reused (`CommandBuffer.submit` throws on a second call and the API has no
+/// reset), so that one is still created per frame.
 class SpriteStackGpuRenderer {
   SpriteStackGpuRenderer({required this.atlas, this.footprints})
       : sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
@@ -194,6 +201,21 @@ class SpriteStackGpuRenderer {
   /// Counters from the last [renderScene] call: props drawn, culled and the
   /// slice LOD saving.
   GpuSceneStats lastSceneStats = const GpuSceneStats();
+
+  /// The scratch streams a frame is built into, reused across calls: `clear()`
+  /// keeps the growable float buffer, so a steady scene stops re-allocating it
+  /// every frame. Only the renderer touches them and each call clears what it
+  /// fills, so nothing from the previous frame can leak into the next.
+  late final SliceQuadBatch _bodyBatch = SliceQuadBatch(atlas);
+  late final SliceQuadBatch _inkBatch = SliceQuadBatch(atlas);
+  late final SliceQuadBatch _shadowBatch = SliceQuadBatch(atlas);
+  final SolidQuadBatch _backdropBatch = SolidQuadBatch();
+  final GroundQuadBatch _floorBatch = GroundQuadBatch();
+
+  /// The staging buffer the frame's vertices and uniforms are written into.
+  /// Kept across frames and reset through its own ring of four device-buffer
+  /// frames (see `HostBuffer.reset`), instead of creating one per frame.
+  gpu.HostBuffer? _host;
 
   gpu.ShaderLibrary? _library;
   gpu.Shader? _vertexShader;
@@ -397,9 +419,9 @@ class SpriteStackGpuRenderer {
     ui.Color clearColor = const ui.Color(0x00000000),
   }) {
     _requireInitialized();
-    final batch = SliceQuadBatch(atlas);
-    final ink = SliceQuadBatch(atlas);
-    final shadows = SliceQuadBatch(atlas);
+    final batch = _bodyBatch..clear();
+    final ink = _inkBatch..clear();
+    final shadows = _shadowBatch..clear();
     _buildBatch(batch, ink, shadows, draws);
     return _submit(
       batch: batch,
@@ -457,9 +479,9 @@ class SpriteStackGpuRenderer {
     List<GpuGroundPatch>? ground,
   }) {
     _requireInitialized();
-    final batch = SliceQuadBatch(atlas);
-    final ink = SliceQuadBatch(atlas);
-    final shadows = SliceQuadBatch(atlas);
+    final batch = _bodyBatch..clear();
+    final ink = _inkBatch..clear();
+    final shadows = _shadowBatch..clear();
     final size = ui.Size(width.toDouble(), height.toDouble());
     final stats = sceneBatch.addScene(
       scene,
@@ -468,8 +490,8 @@ class SpriteStackGpuRenderer {
       ink: ink,
       shadows: shadows,
     );
-    final backdrop = SolidQuadBatch();
-    final floor = GroundQuadBatch();
+    final backdrop = _backdropBatch..clear();
+    final floor = _floorBatch..clear();
     final backdropStats = backdropBatch.addBackdrop(
       scene,
       size,
@@ -583,7 +605,7 @@ class SpriteStackGpuRenderer {
     );
 
     if (!batch.isEmpty || hasBackdrop || hasFloor || hasInk || hasShadows) {
-      final host = context.createHostBuffer();
+      final host = (_host ??= context.createHostBuffer())..reset();
       final viewportBytes = Float32List.fromList(<double>[
         width.toDouble(),
         height.toDouble(),
@@ -982,6 +1004,7 @@ class SpriteStackGpuRenderer {
     _atlasTexture = null;
     _footprintTexture = null;
     _groundTextures.clear();
+    _host = null;
     _targets.clear();
     _targetWidth = 0;
     _targetHeight = 0;

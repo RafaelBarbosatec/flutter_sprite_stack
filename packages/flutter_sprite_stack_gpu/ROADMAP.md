@@ -11,7 +11,7 @@ the core (`flutter_sprite_stack`); this package owns the GPU paint and its
 performance path. The flat path and the scene path must keep the staircase
 silhouette.
 
-## Where we are (0.9.3)
+## Where we are (0.9.6)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
   `StackMotion`, `SliceCut`, `roll`, frames, outline, shadow.
@@ -19,10 +19,13 @@ silhouette.
   ground (cells, checker, `colorAt`, mosaic texture, perspective texture mesh,
   `GpuGroundPatch`), ground shadows, ink outline, cutout window, slice LOD,
   culling, slice/footprint atlases. Projection, picking and LOD decisions come
-  from the core scene. The render targets are a reusable ring (0.9.2, item 3).
-- **Known gaps** — groups in `renderScene`; every frame still rebuilds its
-  batches, allocates a host buffer, a command buffer and the `ui.Image` handle;
-  no device benchmark numbers are recorded yet.
+  from the core scene. The render targets are a reusable ring (0.9.2, item 3);
+  the quad batches and the host buffer the frame is written into are reused
+  (0.9.6).
+- **Known gaps** — groups in `renderScene`; every frame still rewrites every
+  prop's vertices (the buffers are reused, not the geometry), allocates a
+  command buffer and the `ui.Image` handle; no device benchmark numbers are
+  recorded yet.
 
 ## Measure first
 
@@ -76,11 +79,10 @@ Estimativa: **L** (shader + batch + atlas record redesign). Last in the wave.
 
 ### 2. Static/dynamic batching (proposal 4.1, 4.2)
 
-- [ ] **Reuse the batch backing buffers.** `render()` / `renderScene()` create
-      fresh `SliceQuadBatch` / `SolidQuadBatch` objects each call, so the
-      growable `Float32List` starts at zero and re-allocates every frame
-      (`SliceQuadBatch.clear()` already keeps the buffer — the renderer just
-      never uses it). Keep the batches on the renderer and `clear()` them.
+- [x] **Reuse the batch backing buffers** (0.9.6) — the body / ink / shadow /
+      backdrop / floor batches live on the renderer and are `clear()`ed each
+      call, so the growable `Float32List` grown on the first frame is reused
+      instead of starting from zero every time.
 - [ ] **Cache static geometry.** A prop whose stack, frame, slice step, cut,
       motion phase-independent pose and camera projection did not change
       produces the same quads. With a still camera (paused orbit, decoration
@@ -104,8 +106,14 @@ share of unchanged props; moving camera → no regression; vertex counts identic
       compositing the previous frame's image when the next one starts). Still
       created per frame: the command buffer, the vertex host buffer and the
       `ui.Image` handle.
-- [ ] **Reuse the command buffer and host buffer** — the other two per-frame
-      allocations; the ring currently recycles the textures only.
+- [x] **Reuse the host buffer** (0.9.6) — one `HostBuffer` on the renderer,
+      `reset()` at the start of each submit. Its own ring of four frames of
+      device buffers (the API's design: `reset()` advances the frame cursor,
+      `emplace` bump-allocates inside it) is what keeps the reuse safe while
+      previous frames are still in flight.
+- [ ] **Command buffer** — stays per frame: `CommandBuffer.submit()` throws on
+      a second call and the API has no reset, so there is nothing to reuse.
+      Documented in the class docs; revisit if the SDK gains a reset.
 - [ ] **Design the image contract.** `SpriteStackGpuFrame` currently *owns*
       the `ui.Image` it is handed (it disposes the previous frame). A reused
       target cannot be disposed by the widget: either the frame stays owned by

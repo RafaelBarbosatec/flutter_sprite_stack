@@ -158,6 +158,12 @@ frame being drawn never reuses the texture the previous frame's image may still
 be compositing from. A steady frame rate allocates the target once; a resize
 retires the ring and builds a new one lazily (one target per frame).
 
+The frame's vertex streams are reused too: the quad batches live on the
+renderer and are `clear()`ed each call (the growable float buffer stays), and
+the upload goes into one `HostBuffer` that is reset through its own ring of
+four frames. The command buffer is the one thing still created per frame —
+`CommandBuffer.submit` throws on a second call and the API has no reset.
+
 The geometry half can be reused without the GPU:
 
 ```dart

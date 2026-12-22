@@ -110,12 +110,16 @@ void main() {
       final batch = SolidQuadBatch()
         ..addRect(const Rect.fromLTWH(0, 0, 1, 1), const Color(0xFF000000));
       expect(batch.isEmpty, isFalse);
+      final buffer = batch.vertices.buffer;
+      final capacity = buffer.lengthInBytes;
       batch.clear();
       expect(batch.isEmpty, isTrue);
       expect(batch.vertexCount, 0);
       expect(batch.vertices, isEmpty);
       batch.addRect(const Rect.fromLTWH(0, 0, 1, 1), const Color(0xFF000000));
       expect(batch.vertexCount, 6);
+      expect(batch.vertices.buffer.hashCode, buffer.hashCode);
+      expect(batch.vertices.buffer.lengthInBytes, capacity);
     });
 
     test('the stream grows for a large batch', () {
