@@ -30,8 +30,9 @@ void main() {
       final system = _system();
       system.emit(position: _origin, life: 1, fadeIn: 0.2, fadeOut: 0.4);
       final particle = system.particleAt(0);
-      expect(particle.fadeIn, 0.2);
-      expect(particle.fadeOut, 0.4);
+      // Float32 storage: the fractions come back as close as a float holds.
+      expect(particle.fadeIn, closeTo(0.2, 1e-6));
+      expect(particle.fadeOut, closeTo(0.4, 1e-6));
       // A snapshot built by hand defaults to no fade at all.
       const bare = SpriteStackParticle(
         position: _origin,
