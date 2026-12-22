@@ -427,14 +427,19 @@ described below):
   camera, where up / down walk and left / right turn, as the car is driven in
   Drive). In the overview a horizontal drag turns the town: only the sideways
   axis is listened to (`villageDraggedYaw`), and the framing is refitted for
-  each step, so the diorama keeps filling the window while it rotates; the
-  follow camera is not draggable because its yaw belongs to the hero. Both
-  cameras sit very far away (distance 60000) on purpose: the core projects with
-  `zoom * distance / depth` and takes each prop's elevation from the eye, so a
-  close camera gave the near houses a bigger scale and a steeper roof than the
-  far ones — and, with the chase camera travelling, changing shapes as the hero
-  walked past. At that distance the spread is under 0.5% and the town reads as
-  the parallel (isometric) projection it is laid out for. The render target
+  each step, so the diorama keeps filling the window while it rotates; two
+  fingers pinch to zoom (`villagePinchFactor`, 0.8×–4× of the fitted zoom),
+  zooming into the point between the fingers (`villageTargetOnto`) instead of
+  the middle of the town. The follow camera ignores both gestures because its
+  yaw belongs to the hero. The overview framing is the core's
+  `SpriteStackScene.fitCamera`: it pulls the camera far enough back
+  (`400 × the bounds radius`) that the projection reads as the parallel,
+  isometric one the town is laid out for. That matters because the core scales a
+  prop by `zoom * distance / depth` and takes each prop's elevation from the
+  eye, so a close camera gave the near houses a bigger scale and a steeper roof
+  than the far ones — and, with the chase camera travelling, changing shapes as
+  the hero walked past. The chase camera keeps its own far distance (60000) for
+  the same reason. The render target
   follows the window's shape
   (`villageTargetSize`: shorter side 256 target pixels, longer side up to 512)
   and `fitVillageOverview` solves the zoom and pan for that size, so the same

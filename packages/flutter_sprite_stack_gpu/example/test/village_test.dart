@@ -190,9 +190,9 @@ void main() {
       const Size(512, 240),
     ]) {
       for (final yaw in <double>[kVillageOverviewYaw, 0, 1.9, 3.4]) {
-        final camera = SpriteStackCamera.orbit();
-        final zoom = fitVillageOverview(camera, size, yaw: yaw);
-        final scene = SpriteStackScene(camera: camera, zoom: zoom);
+        final scene = SpriteStackScene(camera: SpriteStackCamera.orbit());
+        final zoom = fitVillageOverview(scene, size, yaw: yaw);
+        expect(scene.zoom, zoom);
         for (final point in villageOverviewPoints) {
           final screen = scene.projectPoint(point, size);
           expect(screen, isNotNull, reason: '$size: behind the camera $point');
@@ -217,10 +217,11 @@ void main() {
     // elevation from the eye, so a short distance drew the near houses bigger
     // and with a steeper roof than the far ones — the same house leaning
     // differently depending on where it stood, and (with the chase camera)
-    // changing as the hero walked past. The huge overview distance keeps both
+    // changing as the hero walked past. The distance the fit solves keeps both
     // spreads under 1% across the whole town.
     final camera = SpriteStackCamera.orbit();
-    final zoom = fitVillageOverview(camera, const Size(256, 256));
+    final scene = SpriteStackScene(camera: camera);
+    final zoom = fitVillageOverview(scene, const Size(256, 256));
     final basis = camera.basis;
     final focal = zoom * camera.distance;
     var minScale = double.infinity;
@@ -256,5 +257,59 @@ void main() {
     final right = villageDraggedYaw(kVillageOverviewYaw, 40);
     expect(right, lessThan(kVillageOverviewYaw));
     expect(villageDraggedYaw(right, -40), closeTo(kVillageOverviewYaw, 1e-12));
+  });
+
+  test('a pinch scales the zoom factor within the town range', () {
+    expect(villagePinchFactor(1, 1), 1);
+    expect(villagePinchFactor(1, 2), 2);
+    expect(villagePinchFactor(2, 0.5), 1);
+    expect(villagePinchFactor(1, 10), kVillageMaxZoomFactor);
+    expect(villagePinchFactor(1, 0.01), kVillageMinZoomFactor);
+    // Past the clamp the factor stays put instead of drifting.
+    expect(
+      villagePinchFactor(kVillageMaxZoomFactor, 4),
+      kVillageMaxZoomFactor,
+    );
+  });
+
+  test('a pinch keeps the world point under the fingers in place', () {
+    const size = Size(453, 256);
+    final camera = SpriteStackCamera.orbit();
+    final scene = SpriteStackScene(camera: camera);
+    final fit = fitVillageOverview(scene, size);
+    const focal = Offset(120, 90);
+    final anchor = scene.groundPointAt(focal, size);
+    expect(anchor, isNotNull);
+    final world = anchor!;
+
+    // Zoom in on the plaza: the point under the fingers must stay there while
+    // the rest of the town grows around it.
+    final zoom = fit * 2.5;
+    for (var pass = 0; pass < 2; pass++) {
+      scene.zoom = zoom;
+      camera.target = villageTargetOnto(
+        camera: camera,
+        zoom: zoom,
+        world: world,
+        screen: focal,
+        size: size,
+      );
+    }
+    final screen = scene.projectPoint(world, size);
+    expect(screen, isNotNull);
+    expect(screen!.dx, closeTo(focal.dx, 0.05));
+    expect(screen.dy, closeTo(focal.dy, 0.05));
+
+    // And the town grew by the pinch factor: a point 100 units away is 2.5x
+    // further from the anchored one on screen than it is in the fitted view.
+    final other = SpriteStackPoint(world.x + 100, world.y, 0);
+    final zoomedGap = (scene.projectPoint(other, size)! - screen).distance;
+    final fitted = SpriteStackScene(camera: SpriteStackCamera.orbit());
+    final fitZoom = fitVillageOverview(fitted, size);
+    final fitGap =
+        (fitted.projectPoint(other, size)! - fitted.projectPoint(world, size)!)
+            .distance;
+    expect(fitZoom, closeTo(fit, 1e-9));
+    expect(zoomedGap / fitGap, closeTo(2.5, 0.1));
   });
 }

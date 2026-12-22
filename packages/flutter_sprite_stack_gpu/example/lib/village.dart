@@ -28,20 +28,15 @@ const double kVillageRim = 9;
 
 /// The overview ("camera far away, whole town") camera orientation.
 ///
-/// [kVillageOverviewDistance] is huge on purpose. The core projects with
-/// `zoom * distance / depth` and takes each prop's elevation from the eye
-/// (`atan2(height, horizontalDistance)`), so a close camera viewing a town this
-/// wide came out with a strong lens: the houses near the eye were drawn larger
-/// and with a steeper roof than the ones across the plaza, and — in follow
-/// mode, where the eye travels — every house crept through those shapes as the
-/// hero walked past. At this distance the depth spread over the whole diorama
-/// is under 0.5% and the elevation barely moves from [kVillageOverviewPitch],
-/// which is the parallel (isometric) look the town is laid out for. The zoom
-/// is not fixed: [fitVillageOverview] solves it for the actual target size, so
-/// the same town fits a square, a portrait phone or a wide window.
+/// The distance is not here: `SpriteStackScene.fitCamera` (through
+/// [fitVillageOverview]) solves it from the bounds — 400 × their radius — so
+/// the projection reads as the parallel, isometric one the town is laid out
+/// for. The core scales a prop by `zoom * distance / depth` and takes its
+/// elevation from the eye, so with a close camera the houses near the eye came
+/// out bigger and with a steeper roof than the ones across the plaza, and a
+/// travelling chase camera changed their shapes as the hero walked past.
 const double kVillageOverviewYaw = 0.75;
 const double kVillageOverviewPitch = 0.62;
-const double kVillageOverviewDistance = 60000;
 
 /// The chase camera the "follow" toggle swaps in: it sits behind the hero at
 /// [kVillageFollowPitch] and [kVillageFollowDistance], zooms to
@@ -429,63 +424,74 @@ Size villageTargetSize(Size box) {
 }
 
 /// Fits the overview camera onto the whole town for a target of [size] target
-/// pixels, and returns the zoom to draw with.
+/// pixels — a thin wrapper around the core's [SpriteStackScene.fitCamera] that
+/// feeds it [villageOverviewPoints] and the village's [yaw] and [pitch].
 ///
-/// [camera] is set to [yaw], the overview pitch and distance and its `target`
-/// is panned until the projected bounds of [villageOverviewPoints] sit in the
-/// middle of the target, [margin] pixels from its edges. The zoom is solved
-/// for that size — the projection is linear in the zoom about the screen
-/// centre, so one measurement of the bounds gives it — which is what lets the
-/// same town frame a square, a portrait phone or a wide window. Call it again
-/// whenever the target size changes or the dragged [yaw] turns the town, and
-/// copy the camera into the scene.
+/// [camera] is set to [yaw] (default [kVillageOverviewYaw]), the overview
+/// pitch, a far (parallel-reading) distance solved from the bounds, and the
+/// target pan that centres the town; the scene's zoom is set and returned, so
+/// the same town frames a square, a portrait phone or a wide window. Call it
+/// again whenever the target size changes or the dragged [yaw] turns the town,
+/// and copy the camera into the scene.
 double fitVillageOverview(
-  SpriteStackCamera camera,
+  SpriteStackScene scene,
   Size size, {
   double yaw = kVillageOverviewYaw,
-  double margin = 10,
 }) {
-  if (size.isEmpty) return 1;
-  final scene = SpriteStackScene(camera: camera, zoom: 1);
-  camera
-    ..yaw = yaw
-    ..pitch = kVillageOverviewPitch
-    ..distance = kVillageOverviewDistance
-    ..target = const SpriteStackPoint(0, 0, 8);
-  var zoom = 1.0;
-  for (var pass = 0; pass < 4; pass++) {
-    scene.zoom = 1;
-    var minX = double.infinity;
-    var maxX = double.negativeInfinity;
-    var minY = double.infinity;
-    var maxY = double.negativeInfinity;
-    for (final point in villageOverviewPoints) {
-      final screen = scene.projectPoint(point, size);
-      if (screen == null) continue;
-      if (screen.dx < minX) minX = screen.dx;
-      if (screen.dx > maxX) maxX = screen.dx;
-      if (screen.dy < minY) minY = screen.dy;
-      if (screen.dy > maxY) maxY = screen.dy;
-    }
-    if (!minX.isFinite || maxX <= minX || maxY <= minY) break;
-    // Pan: the bounds' centre goes to the middle of the target. At zoom 1 a
-    // world unit along the camera's right / up axes is one target pixel, and
-    // moving target (with the eye) by `delta` moves the image by `-delta`.
-    final basis = camera.basis;
-    final alongRight = (minX + maxX) / 2 - size.width / 2;
-    final alongUp = size.height / 2 - (minY + maxY) / 2;
-    camera.target = SpriteStackPoint(
-      camera.target.x + basis.right.x * alongRight + basis.up.x * alongUp,
-      camera.target.y + basis.right.y * alongRight + basis.up.y * alongUp,
-      camera.target.z + basis.right.z * alongRight + basis.up.z * alongUp,
-    );
-    zoom = math.min(
-      (size.width - 2 * margin) / (maxX - minX),
-      (size.height - 2 * margin) / (maxY - minY),
-    );
-  }
-  scene.zoom = zoom;
-  return zoom;
+  return scene.fitCamera(
+    villageOverviewPoints,
+    size,
+    yaw: yaw,
+    pitch: kVillageOverviewPitch,
+  );
+}
+
+/// Smallest and largest pinch zoom, as a multiple of the fitted zoom.
+const double kVillageMinZoomFactor = 0.8;
+const double kVillageMaxZoomFactor = 4;
+
+/// The zoom factor after a pinch: [startFactor] scaled by [scale] (the pinch
+/// gesture's cumulative scale since its fingers landed) and clamped to
+/// [kVillageMinZoomFactor]..[kVillageMaxZoomFactor], so a pinch can zoom in on
+/// the town but never lose it or turn it into a single pixel.
+double villagePinchFactor(double startFactor, double scale) =>
+    (startFactor * scale)
+        .clamp(kVillageMinZoomFactor, kVillageMaxZoomFactor)
+        .toDouble();
+
+/// The camera target that puts the world point [world] on the target pixel
+/// [screen]: what a pinch uses to zoom *into* the spot between the fingers
+/// instead of the middle of the town.
+///
+/// Moving the target (and with it the eye) by `delta` moves the image by
+/// `-delta * scale`, where `scale = zoom * distance / depth` is the projection
+/// factor at [world]. One pass gets close; the caller may iterate, because the
+/// projection is not quite affine.
+SpriteStackPoint villageTargetOnto({
+  required SpriteStackCamera camera,
+  required double zoom,
+  required SpriteStackPoint world,
+  required Offset screen,
+  required Size size,
+}) {
+  if (size.isEmpty) return camera.target;
+  final basis = camera.basis;
+  final relative = world - basis.eye;
+  final depth = relative.dot(basis.forward);
+  if (depth < camera.near) return camera.target;
+  final scale = zoom * camera.distance / depth;
+  if (!(scale.abs() > 1e-9)) return camera.target;
+  final projected = Offset(
+    size.width / 2 + relative.dot(basis.right) * scale,
+    size.height / 2 - relative.dot(basis.up) * scale,
+  );
+  final alongRight = (projected.dx - screen.dx) / scale;
+  final alongUp = (screen.dy - projected.dy) / scale;
+  return SpriteStackPoint(
+    camera.target.x + basis.right.x * alongRight + basis.up.x * alongUp,
+    camera.target.y + basis.right.y * alongRight + basis.up.y * alongUp,
+    camera.target.z + basis.right.z * alongRight + basis.up.z * alongUp,
+  );
 }
 
 /// Obstacles the hero bumps into: a body-sized rectangle per house, a trunk per

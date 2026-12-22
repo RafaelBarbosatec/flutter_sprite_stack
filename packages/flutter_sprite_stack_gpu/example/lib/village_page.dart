@@ -66,14 +66,24 @@ class _VillagePageState extends State<VillagePage>
     height: 20,
   );
 
-  /// The fitted overview camera: [fitVillageOverview] sets its yaw, pitch,
-  /// distance and target, and returns the zoom for the current target size.
+  /// The fitted overview camera: [fitVillageOverview] (the core's
+  /// `SpriteStackScene.fitCamera`) sets its yaw, pitch, distance and target;
+  /// [_overviewZoom] adds the pinch on top. The scene's own camera is
+  /// overwritten by the chase camera, so the overview is kept here.
   final SpriteStackCamera _overview = SpriteStackCamera.orbit(
     yaw: kVillageOverviewYaw,
     pitch: kVillageOverviewPitch,
-    distance: kVillageOverviewDistance,
   );
-  double _overviewZoom = 1;
+
+  /// Zoom the fit solved for the current target size and yaw.
+  double _fitZoom = 1;
+
+  /// User zoom on top of the fit: `1` frames the whole town, a pinch scales it
+  /// inside [kVillageMinZoomFactor]..[kVillageMaxZoomFactor].
+  double _zoomFactor = 1;
+
+  /// Zoom the overview is drawn with: the fit times the pinch.
+  double get _overviewZoom => _fitZoom * _zoomFactor;
 
   /// Yaw the overview camera is currently fitted to: [kVillageOverviewYaw]
   /// until the user drags the town sideways, which turns it around the town's
@@ -87,6 +97,20 @@ class _VillagePageState extends State<VillagePage>
 
   bool _follow = false;
   Size _targetSize = const Size(256, 256);
+
+  /// Logical size of the frame the gestures arrive in (the render target keeps
+  /// the same aspect, so a focal point maps across with [_targetPoint]).
+  Size _box = Size.zero;
+
+  /// Pointer count seen by the scale gesture, to notice a finger landing or
+  /// lifting: the focal point jumps when it does, so that frame is absorbed.
+  int _pointers = 1;
+  bool _pinching = false;
+  double _pinchBaseFactor = 1;
+  double _pinchBaseScale = 1;
+  Offset _pinchFocal = Offset.zero;
+  SpriteStackPoint? _pinchAnchor;
+
   bool _up = false;
   bool _down = false;
   bool _left = false;
@@ -252,7 +276,6 @@ class _VillagePageState extends State<VillagePage>
       camera: SpriteStackCamera.orbit(
         yaw: kVillageOverviewYaw,
         pitch: kVillageOverviewPitch,
-        distance: kVillageOverviewDistance,
       ),
       zoom: 1,
       sky: const SpriteStackSky(
@@ -269,27 +292,94 @@ class _VillagePageState extends State<VillagePage>
     );
   }
 
-  /// Solves the overview zoom for the current target size, panning [_overview]
-  /// so the whole town stays framed at [_overviewYaw].
+  /// Frames the whole town for the current target size and [_overviewYaw] with
+  /// [fitVillageOverview] (the core's `SpriteStackScene.fitCamera`) and keeps
+  /// the result in [_overview]: the fit resolves the far, parallel-reading
+  /// distance, the target pan and the zoom, and the chase camera is free to
+  /// overwrite the scene's own camera later.
   void _fitOverview() {
-    _overviewZoom = fitVillageOverview(
-      _overview,
-      _targetSize,
-      yaw: _overviewYaw,
+    final scene = _scene;
+    if (scene == null) return;
+    _fitZoom = fitVillageOverview(scene, _targetSize, yaw: _overviewYaw);
+    _overview
+      ..yaw = scene.camera.yaw
+      ..pitch = scene.camera.pitch
+      ..distance = scene.camera.distance
+      ..target = scene.camera.target;
+  }
+
+  /// The point [local] in the frame's logical pixels, in render-target pixels.
+  Offset _targetPoint(Offset local) {
+    if (_box.isEmpty) return local;
+    return Offset(
+      local.dx * _targetSize.width / _box.width,
+      local.dy * _targetSize.height / _box.height,
     );
   }
 
-  /// Turns the town with a sideways drag: only the horizontal axis moves the
-  /// camera's yaw ([villageDraggedYaw]), the pitch stays where the fit put it.
+  void _onScaleStart(ScaleStartDetails details) {
+    _pointers = details.pointerCount;
+    _pinching = false;
+  }
+
+  /// One gesture recognizer for both overview controls: one finger sideways
+  /// turns the town ([villageDraggedYaw]), two fingers pinch to zoom
+  /// ([villagePinchFactor]) into the spot between them ([villageTargetOnto]).
   ///
-  /// Only the overview is draggable — with the chase camera on, the yaw
-  /// belongs to the hero's facing (the follow camera steers it). The framing is
-  /// refitted for every step so the whole diorama keeps filling the window
-  /// while it turns.
-  void _dragTurn(DragUpdateDetails details) {
-    if (_follow || _scene == null) return;
+  /// Only the overview is controllable this way: with the chase camera on the
+  /// yaw belongs to the hero's facing (the follow camera steers it) and the
+  /// frame is the hero's. Nothing here reads the vertical axis, so a swipe up
+  /// or down leaves the camera alone.
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    final scene = _scene;
+    if (scene == null || _follow) return;
+    if (details.pointerCount != _pointers) {
+      // A finger landed or lifted: the focal point jumped, so absorb it.
+      _pointers = details.pointerCount;
+      _pinching = false;
+      return;
+    }
+    if (details.pointerCount >= 2) {
+      final focal = _targetPoint(details.localFocalPoint);
+      if (!_pinching) {
+        _pinching = true;
+        _pinchBaseFactor = _zoomFactor;
+        _pinchBaseScale = details.scale;
+        _pinchFocal = focal;
+        _pinchAnchor = scene.groundPointAt(focal, _targetSize);
+        return;
+      }
+      setState(() {
+        _zoomFactor = villagePinchFactor(
+          _pinchBaseFactor,
+          details.scale / _pinchBaseScale,
+        );
+      });
+      _applyCamera();
+      final anchor = _pinchAnchor;
+      if (anchor != null) {
+        // Zoom into the spot between the fingers, not the middle of the town:
+        // nudge the target until that world point stays under them.
+        for (var pass = 0; pass < 2; pass++) {
+          _overview.target = villageTargetOnto(
+            camera: _overview,
+            zoom: _overviewZoom,
+            world: anchor,
+            screen: _pinchFocal,
+            size: _targetSize,
+          );
+          _applyCamera();
+        }
+      }
+      _renderOnce();
+      return;
+    }
+    // One finger: a sideways drag turns the town, refitting the framing so the
+    // diorama keeps filling the window while it rotates.
+    final dx = details.focalPointDelta.dx;
+    if (dx == 0) return;
     setState(() {
-      _overviewYaw = villageDraggedYaw(_overviewYaw, details.delta.dx);
+      _overviewYaw = villageDraggedYaw(_overviewYaw, dx);
     });
     _fitOverview();
     _applyCamera();
@@ -460,6 +550,7 @@ class _VillagePageState extends State<VillagePage>
     setState(() {
       _follow = false;
       _overviewYaw = kVillageOverviewYaw;
+      _zoomFactor = 1;
       _clearInput();
     });
     _fitOverview();
@@ -519,6 +610,7 @@ class _VillagePageState extends State<VillagePage>
   Widget _buildSceneView() {
     return LayoutBuilder(
       builder: (context, constraints) {
+        _box = constraints.biggest;
         final next = villageTargetSize(constraints.biggest);
         if (next != _targetSize) {
           // The window changed shape (first layout, rotation, resize): solve
@@ -532,12 +624,15 @@ class _VillagePageState extends State<VillagePage>
         }
         final hint = _follow
             ? 'up / down: walk · left / right: turn'
-            : 'arrows / WASD or the buttons walk · drag sideways turns the town';
+            : 'arrows / WASD or the buttons walk · drag sideways turns · '
+                'pinch to zoom';
         return GestureDetector(
-          // Only the horizontal axis turns the town: no vertical-drag callback,
-          // so a swipe up or down leaves the camera alone.
+          // One scale recognizer for both overview controls: one finger reads
+          // only its sideways delta (so a vertical swipe leaves the camera
+          // alone), two fingers pinch to zoom. Both are ignored in follow mode.
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragUpdate: _dragTurn,
+          onScaleStart: _onScaleStart,
+          onScaleUpdate: _onScaleUpdate,
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[

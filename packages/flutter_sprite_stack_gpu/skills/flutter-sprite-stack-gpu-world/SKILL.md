@@ -130,12 +130,26 @@ no GPU context). The view is verified on a device.
   pan with the scene's own `projectPoint` over the terrain corners and prop
   tops — the projection is linear in `zoom` about the screen centre, so one
   bounds measurement gives the fit for any target shape. A horizontal drag can
-  turn the overview: listen to `onHorizontalDragUpdate` only (no vertical
-  callback, so a vertical swipe leaves it alone) and refit on every step. Guard
-  it with `!follow` — with the chase camera the yaw is the hero's — and give
-  the hold buttons their own `GestureDetector(onHorizontalDragStart: ...)` so
-  a press that slides off a button does not rotate the town.
-- **A diorama wants a parallel projection, and distance is what buys it.** The
+  turn the overview and a two-finger pinch can zoom it: one `onScaleStart` /
+  `onScaleUpdate` pair covers both (`details.pointerCount >= 2` → pinch,
+  otherwise read `focalPointDelta.dx`), which avoids the `GestureDetector`
+  assertion that forbids a horizontal drag and a scale on the same widget. Ignore
+  the vertical axis so a swipe up or down leaves the camera alone, refit after
+  every rotation step, absorb the frame where `pointerCount` changes (the focal
+  point jumps), and keep the world point under the fingers in place while
+  zooming (solve the target pan: moving the target by `delta` moves the image
+  by `-delta * zoom * distance / depth`, and iterate once — the projection is
+  not quite affine). Give the hold buttons their own
+  `GestureDetector(onHorizontalDragStart: ...)` so a press that slides off a
+  button does not leak to the page gesture. Guard both controls with
+  `!follow` — with the chase camera the yaw is the hero's.
+- **Framing a whole scene is `SpriteStackScene.fitCamera`.** Don't hand-roll the
+  diorama fit: `fitCamera(points, size, yaw:, pitch:)` sets the camera's yaw,
+  pitch, distance and target and returns (and sets) `scene.zoom`. It solves a
+  far distance from the bounds (400 × their radius) on purpose — see the next
+  bullet — and works for any target aspect ratio. Re-run it whenever the target
+  size changes or the user turns the scene; it costs a handful of projections.
+- **A diorama needs a parallel projection, and distance is what buys it.** The
   core scales a prop by `zoom * distance / depth` and takes its elevation from
   the eye (`atan2(height, horizontalDistance)`). With a short camera distance
   and a scene this wide, the near houses come out 10–15% bigger and with a
