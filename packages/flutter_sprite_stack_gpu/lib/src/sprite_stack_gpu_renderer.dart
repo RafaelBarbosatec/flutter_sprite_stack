@@ -501,6 +501,7 @@ class SpriteStackGpuRenderer {
     final batch = _bodyBatch..clear();
     final ink = _inkBatch..clear();
     final shadows = _shadowBatch..clear();
+    final particleBatch = _particleBatch..clear();
     final size = ui.Size(width.toDouble(), height.toDouble());
     final stats = sceneBatch.addScene(
       scene,
@@ -512,7 +513,6 @@ class SpriteStackGpuRenderer {
     );
     final backdrop = _backdropBatch..clear();
     final floor = _floorBatch..clear();
-    final particleBatch = _particleBatch..clear();
     final backdropStats = backdropBatch.addBackdrop(
       scene,
       size,
