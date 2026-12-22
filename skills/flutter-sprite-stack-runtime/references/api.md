@@ -406,6 +406,8 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `hasLineOfSight(from, to, {ignore, ignoreAll, stepHeight})` | `bool` — nothing entered between two world points (pass the target in `ignoreAll`) |
 | `inFieldOfView(origin, direction, target, {halfAngle, maxDistance})` | `bool` — target inside a cone; pure geometry, compose with `hasLineOfSight` |
 | `horizonY(size)` | Screen y of the ground plane's vanishing line; may be off-canvas |
+| `particles` | Optional `SpriteStackParticleSystem` painted in depth order with the props; `stats.particles` counts the last frame |
+| `SpriteStackParticleSystem({capacity, seed, gravity, drag})` | Pooled particles: `emit(position:, count:, velocity:, scatter:, spread:, radius:, life:, size:, endSize:, color:, endColor:, fadeIn:, fadeOut:, spin:, stack:, frame:)`, `update(dt)`, `paused`, `clear()`, `particleAt(i)` |
 | `move(position, {delta, radius, ignore, stepHeight, maxSubsteps, bounds})` | Sweeps a ground circle and returns a `SpriteStackMoveResult`; `bounds` keeps it inside a playable region |
 | `SpriteStackWorldBounds.rect(rect, {softMargin})` / `.circle(centre, radius, {softMargin})` | A playable region; a body may travel `softMargin` past the edge before the move is clamped |
 | `bounds.constrain(point, {radius})` / `.contains(...)` / `.penetrationOf(...)` | Clamp a ground point, or query it, without a move |

@@ -191,6 +191,41 @@ what the painter's algorithm draws — it also fires for the shallow overlaps a
 player perceives as "it's in front of me" — but walking far behind a low house
 places the subject above the roof instead, where nothing needs cutting.
 
+## Particles
+
+`SpriteStackParticleSystem` is a pooled simulation the scene draws with its
+props:
+
+```dart
+final sparks = SpriteStackParticleSystem(
+  capacity: 256,
+  gravity: const SpriteStackPoint(0, 0, -60),
+);
+scene.particles = sparks;
+
+sparks.emit(
+  position: hit,
+  count: 40,
+  velocity: const SpriteStackPoint(0, 0, 30),
+  scatter: 70, spread: 1.2,
+  size: 2, endSize: 1,
+  color: const Color(0xFFFFE08A), endColor: const Color(0xFFE0561F),
+  life: 0.7, fadeOut: 0.6,
+);
+```
+
+`emit` runs one particle or a burst; a continuous emitter is that call in an
+accumulator (`carry += rate * dt; while (carry >= 1) { carry--; emit... }`). A
+particle is either a **pixel** one — a square of `size` art pixels tinted by
+`color` → `endColor`, no atlas — or a **stack** one (`stack:`, `frame:`), drawn
+like a tiny prop at the camera's yaw with `size` as its art scale and dissolved
+by slices on the fade-out. `spin` rotates pixels in screen space and turns
+stacks around the vertical.
+
+Smoke behind a house stays behind it: the scene depth-sorts the particles with
+the props, and the still-frame cache knows when the simulation moved (the
+system's `revision`). `scene.stats.particles` counts the last frame.
+
 ## Sky and horizon
 
 `SpriteStackSky` paints a vertical gradient behind everything, anchored to the

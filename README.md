@@ -596,6 +596,67 @@ The software rasterizer works at 1x art-pixel resolution, so motion shifts
 slices in whole art pixels. That is the native grid of pixel art; for sub-pixel
 smoothness at high display scales, animate the component position instead.
 
+## Particles
+
+`SpriteStackParticleSystem` is a pooled simulation the scene paints with its
+props: `scene.particles = system`, `scene.update(dt)` advances it and the paint
+depth-sorts every particle against the props, so smoke behind a house stays
+behind it.
+
+```dart
+final smoke = SpriteStackParticleSystem(
+  capacity: 256,
+  gravity: const SpriteStackPoint(0, 0, 26), // it rises, so gravity is up
+  drag: 0.6,
+);
+scene.particles = smoke;
+
+// A continuous emitter is emit() in an accumulator:
+var carry = 0.0;
+void tick(double dt) {
+  carry += 30 * dt;
+  while (carry >= 1) {
+    carry -= 1;
+    smoke.emit(
+      position: campfire,
+      velocity: const SpriteStackPoint(10, 0, 0),
+      scatter: 8, spread: 0.5,
+      color: const Color(0xFFBFB4A8), endColor: const Color(0x009A9088),
+      size: 3, endSize: 6,
+      life: 1.8, fadeOut: 0.5,
+    );
+  }
+  scene.update(dt);
+}
+
+// A burst is one call:
+smoke.emit(position: hit, count: 40, scatter: 70, spread: math.pi,
+    size: 2, color: const Color(0xFFFFD45A), life: 0.6);
+```
+
+Two kinds of particle share the pool:
+
+| kind | what it draws | use for |
+| --- | --- | --- |
+| pixel (default) | a square of `size` art pixels, tinted by `color` → `endColor`, snapped to the art-pixel grid | sparks, dust, embers, rain — no atlas needed |
+| stack (`stack: myStack`) | a `SpriteStack` + `frame`, drawn like a tiny prop at the camera's yaw, `size`/`endSize` as the art scale | leaves, petals, puffs built from a 2–4 slice stack |
+
+`emit` takes the cone (`velocity` as the axis, `scatter` its top speed, `spread`
+its half-angle in radians — `math.pi` is a sphere), `radius` for a ground-disc
+spawn, jitter fractions (`lifeJitter`, `speedJitter`, `sizeJitter`,
+`spinJitter`), the size ramp (`size` → `endSize`), the colour ramp
+(`color` → `endColor`) and `fadeIn`/`fadeOut` as fractions of the lifetime.
+`spin` rotates a pixel particle in screen space and turns a stack particle
+around the vertical.
+
+A stack particle ignores the colour ramp and dissolves from its top slice
+during the fade-out (`SliceCut`) instead of lowering an alpha, so the pixel grid
+survives. `paused` freezes the simulation, `clear()` empties the pool, a full
+pool recycles its oldest slots round-robin, and `seed` makes a run repeatable
+(the tests rely on it). `scene.stats.particles` reports how many the last frame
+drew; the still-frame cache hashes the system's `revision`, so a paused system
+still caches and a moving one never replays a stale frame.
+
 ## Cutaways (roof off)
 
 `SliceCut` hides slices above (or below) a continuous frontier. Hide a house's
@@ -1127,6 +1188,8 @@ produces.
 | `scene.move(position, delta:, radius:, capsuleAxis:, ignore:, stepHeight:, maxSubsteps:)` | Swept, sliding movement of a circle or capsule; returns `SpriteStackMoveResult` |
 | `scene.paintCollisionDebug(canvas, size, ...)` | Outlines every resolved collision box (and a character circle) over the frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen; `null` behind the camera |
+| `SpriteStackParticleSystem(capacity:, seed:, gravity:, drag:)` | Pooled particle simulation: `emit(...)` for a particle or a burst, `update(dt)`, `paused`, `clear()` |
+| `scene.particles` | The system painted in depth order with the props; `scene.stats.particles` counts the last frame |
 | `SpriteStackCollisionBody` / `SpriteStackMoveResult` | Resolved box (`overlaps`, `resolve`, `resolveCapsule`, `bounds`) and move outcome (`position`, `applied`, `hits`) |
 | `SpriteStackSceneDetail` | Detail preset: cull size, ink/shadow size floors, the two passes and the slice LOD budget |
 | `scene.applyDetail(detail)` | Applies a preset to the scene |

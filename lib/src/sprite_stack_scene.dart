@@ -13,6 +13,7 @@ import 'sprite_stack_ground_clip.dart';
 import 'sprite_stack_ground_texture.dart';
 import 'sprite_stack_homography.dart';
 import 'sprite_stack_motion.dart';
+import 'sprite_stack_particles.dart';
 import 'sprite_stack_point.dart';
 import 'sprite_stack_quality.dart';
 import 'sprite_stack_raycast.dart';
@@ -419,6 +420,7 @@ class SpriteStackSceneStats {
     this.cutouts = 0,
     this.slicesDrawn = 0,
     this.slicesTotal = 0,
+    this.particles = 0,
   });
 
   /// Props that reached `SpriteStack.render`.
@@ -447,6 +449,10 @@ class SpriteStackSceneStats {
   /// Cross-sections [drawn] props would have asked for without slice LOD.
   final int slicesTotal;
 
+  /// Particles the last frame painted, from
+  /// [SpriteStackScene.particles]; `0` without a particle system.
+  final int particles;
+
   /// How much slice LOD saved, as a fraction of [slicesTotal].
   double get sliceLodSaving =>
       slicesTotal == 0 ? 0 : 1 - slicesDrawn / slicesTotal;
@@ -456,7 +462,8 @@ class SpriteStackSceneStats {
 
   @override
   String toString() => 'drawn $drawn, culled $culled, behind $behindCamera, '
-      'tiny $tooSmall, cut $cutouts, slices $slicesDrawn/$slicesTotal';
+      'tiny $tooSmall, cut $cutouts, slices $slicesDrawn/$slicesTotal'
+      '${particles > 0 ? ', particles $particles' : ''}';
 }
 
 /// A set of sprite stacks drawn with an orbiting 3D camera.
@@ -490,6 +497,7 @@ class SpriteStackScene {
     this.sky,
     this.ground,
     this.cutout,
+    this.particles,
     List<SpriteStackSceneObject>? objects,
   })  : camera = camera ?? SpriteStackCamera.orbit(),
         objects = objects ?? <SpriteStackSceneObject>[];
@@ -522,6 +530,14 @@ class SpriteStackScene {
 
   /// Props in the scene. Order only breaks depth ties.
   List<SpriteStackSceneObject> objects;
+
+  /// Particle system drawn with the props, or `null` for none.
+  ///
+  /// The scene advances it in [update] and paints it in depth order among the
+  /// props ([SpriteStackParticleSystem.paintFarTo]): smoke behind a house
+  /// stays behind it. [SpriteStackSceneStats.particles] counts what the last
+  /// frame drew.
+  SpriteStackParticleSystem? particles;
 
   /// Seconds accumulated by [update].
   ///
@@ -1777,6 +1793,7 @@ class SpriteStackScene {
   void update(double dt) {
     if (!dt.isFinite || dt <= 0) return;
     time += dt;
+    particles?.update(dt);
     for (final object in objects) {
       object.time += dt;
       final animation = object.animation;
@@ -1876,6 +1893,12 @@ class SpriteStackScene {
       return byDepth != 0 ? byDepth : a.index.compareTo(b.index);
     });
 
+    // Particles join the same depth order as the props: the scene asks the
+    // system to project and sort once, then flushes the ones behind each prop
+    // just before it.
+    final particles = this.particles;
+    particles?.beginFrame(camera, zoom, size);
+
     final cutout = this.cutout;
     final window = cutout?.resolve(this, size);
     final layerPaint = Paint();
@@ -1886,6 +1909,7 @@ class SpriteStackScene {
     for (final item in drawables) {
       final object = item.object;
       final projection = item.projection;
+      particles?.paintFarTo(canvas, projection.depth);
       final projectedWidth = projection.bounds.width;
       final projectedHeight = projection.bounds.height;
       // Detail tiers: ink and shadow are each a full sweep of the rasterizer's
@@ -1968,6 +1992,9 @@ class SpriteStackScene {
       }
     }
 
+    final particleCount =
+        particles?.paintFarTo(canvas, double.negativeInfinity) ?? 0;
+
     stats = SpriteStackSceneStats(
       drawn: drawables.length,
       culled: culled,
@@ -1976,6 +2003,7 @@ class SpriteStackScene {
       cutouts: cutouts,
       slicesDrawn: slicesDrawn,
       slicesTotal: slicesTotal,
+      particles: particleCount,
     );
   }
 
@@ -2099,6 +2127,11 @@ class SpriteStackScene {
         cutout.center?.z,
       );
     }
+
+    final particles = this.particles;
+    hash = particles == null
+        ? Object.hash(hash, 0)
+        : Object.hash(hash, 1, particles.revision);
 
     final objects = this.objects;
     hash = Object.hash(hash, objects.length);
