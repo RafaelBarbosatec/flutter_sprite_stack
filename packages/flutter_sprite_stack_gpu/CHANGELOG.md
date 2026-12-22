@@ -1,3 +1,52 @@
+## 0.9.9
+
+- **Fix: the frame upload no longer runs off the end of a `HostBuffer` block.**
+  `flutter_gpu`'s `HostBuffer` (Flutter 3.41 and earlier, fixed upstream in
+  flutter/engine#198120) only moves to the next device-buffer block when the
+  *start* of an emplacement passes the end of the current one — it never checks
+  that the payload fits. Since 0.9.8 the ink stream is a quarter of its old
+  size, so a Stress frame of 250+ props no longer trips the "oversized"
+  one-block-per-stream path and the streams start sharing a block; the moment
+  they add up past it, `emplace` throws
+  `Failed to write range (...) to HostBuffer-managed DeviceBuffer` and the
+  frame dies. The renderer now stages the frame through `GpuFrameUploads`
+  (`lib/src/frame_uploads.dart`): its own ring of host-visible device buffers
+  with the bounds check done on the payload, every emplacement aligned to the
+  engine's uniform alignment, and one reused block list per ring slot. Same
+  4-deep ring idea as `HostBuffer`, no per-frame allocation after warm-up, and
+  it works on both the old and the fixed SDK.
+- README: vertex layout updated to 11 floats (the `shift` attribute from
+  0.9.8) and the frame upload described as `GpuFrameUploads`.
+- Roadmap: host-buffer item notes the swap.
+
+## 0.9.8
+
+- **The outline pass emits one quad per slice instead of four.** The ink stream
+  used to carry four shifted copies of every slice (the four-connected ring,
+  ±1 art pixel on the screen axes) — 78% of all quads in the Stress bench. The
+  stream now holds one quad per slice with the shift in a new `shift` vertex
+  attribute (11 floats per vertex, `kSpriteStackVertexFloats` is 11) and the
+  renderer draws it four times, once per direction, through a new `InkShift`
+  uniform the vertex shader multiplies by the attribute. Same ring, same depth,
+  a quarter of the vertex work; the GPU does the same fragments in four draws.
+  - `SliceQuadBatch.addInk` / `addGroupInk` emit one quad per slice; the
+    `shift` argument becomes the vertex attribute.
+  - `GpuSceneStats.inkQuads` now counts the quads in the stream (one per inked
+    slice) — the pass paints each four times.
+  - Body and shadow vertices carry `shift = 0`; `slice.vert` binds `InkShift`
+    to `(0, 0)` for those draws.
+
+## 0.9.7
+
+- **Example: `bench` chip in the Stress controls.** Runs every preset for 130
+  frames (10 warm-up + 120 timed) with a still camera straight through
+  `renderScene` and prints one line per preset — `ms/frame`, the fps
+  equivalent and the frame's drawn / culled / slices / ink counters — so two
+  builds can be compared without reading a live fps counter. No ticker, no
+  `setState`, no compositing: the number is the renderer, not the example UI.
+- Roadmap: benchmark harness checked, first device numbers recorded (MacBook
+  Pro 75/74 fps at 1000/5000 props; Redmi Note 14 25/23 fps).
+
 ## 0.9.6
 
 - **The frame's vertex streams are reused.** The quad batches (body, ink,

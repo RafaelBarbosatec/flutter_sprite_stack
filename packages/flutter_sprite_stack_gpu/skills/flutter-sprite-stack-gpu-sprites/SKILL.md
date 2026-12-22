@@ -4,7 +4,7 @@ description: Create sprite-stack art for flutter_sprite_stack_gpu — turn four 
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.6"
+  version: "0.9.9"
 ---
 
 # Sprite-stack art
@@ -30,8 +30,9 @@ a frame atlas (animation): frame 0 on top, frame 1 below it, …
 - Background **transparent**, alpha **hard** (0 or 255). The renderer keeps the
   stepped silhouette with nearest filtering — anti-aliased edges read as a halo.
 - **The renderer draws the outline and the shadow**, not the art: the ink ring
-  is four shifted copies of the slices and the shadow is the union of the
-  slices' alpha. Do **not** outline each slice; carve with the views' 1 px
+  is one quad per slice shifted one pixel in the four screen directions (the
+  vertex shader does the shift; the stream holds one copy) and the shadow is
+  the union of the slices' alpha. Do **not** outline each slice; carve with the views' 1 px
   outline stripped (the carver below does that).
 
 ## Decide what the prop needs

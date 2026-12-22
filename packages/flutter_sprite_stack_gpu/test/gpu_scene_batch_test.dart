@@ -272,9 +272,10 @@ void main() {
       );
 
       expect(stats.outlined, 1);
-      // Two slices, four shifted copies each.
-      expect(stats.inkQuads, 8);
-      expect(ink.inkQuadCount, 8);
+      // Two slices, one quad each: the four shifted copies are the pass's
+      // four draws, and the shift rides in the vertex.
+      expect(stats.inkQuads, 2);
+      expect(ink.inkQuadCount, 2);
       expect(ink.sliceCount, 0);
       expect(batch.sliceCount, 2);
 
@@ -298,17 +299,13 @@ void main() {
         );
       }
 
-      // The first copy is the body quad shifted one art pixel to the right,
-      // the second one shifted to the left.
+      // The quad is the body's, the shift is its last float: one art pixel of
+      // the projected scale, which the vertex shader multiplies by the draw's
+      // direction.
       final scale = scene.projectObject(object, size)!.scale;
-      expect(ink.vertices[4], closeTo(batch.vertices[4] + scale, 1e-4));
+      expect(ink.vertices[4], closeTo(batch.vertices[4], 1e-4));
       expect(ink.vertices[5], closeTo(batch.vertices[5], 1e-4));
-      final secondCopy = 6 * kSpriteStackVertexFloats;
-      expect(
-        ink.vertices[secondCopy + 4],
-        closeTo(batch.vertices[4] - scale, 1e-4),
-      );
-      expect(ink.vertices[secondCopy + 5], closeTo(batch.vertices[5], 1e-4));
+      expect(ink.vertices[10], closeTo(scale, 1e-4));
       // Same source rectangle as the body slice.
       expect(ink.vertices[6], batch.vertices[6]);
       expect(ink.vertices[7], batch.vertices[7]);
@@ -337,7 +334,7 @@ void main() {
         batch.addScene(scene, size, SliceQuadBatch(atlas), ink: ink).outlined,
         1,
       );
-      expect(ink.inkQuadCount, 4);
+      expect(ink.inkQuadCount, 1);
 
       // The prop turns it off.
       final offInk = SliceQuadBatch(atlas);
@@ -400,7 +397,7 @@ void main() {
         ink: ink,
       );
       expect(stats.outlined, 2);
-      expect(stats.inkQuads, (2 + 1) * 4);
+      expect(stats.inkQuads, 2 + 1);
 
       // Three body depths (far slice, two near slices) and two ink depths.
       List<double> depths(SliceQuadBatch source) {
@@ -469,7 +466,7 @@ void main() {
       }
       // shadow < ink < body, all inside the same prop band.
       expect(shadowDepth, lessThan(inkDepth));
-      expect(ink.inkQuadCount, 8);
+      expect(ink.inkQuadCount, 2);
       for (var vertex = 0; vertex < batch.vertexCount; vertex++) {
         expect(
           batch.vertices[vertex * kSpriteStackVertexFloats + 8],
@@ -757,7 +754,7 @@ void main() {
       // Both slices still draw (one whole, one dissolved); only the whole one
       // is inked.
       expect(stats.slicesDrawn, 2);
-      expect(stats.inkQuads, 4);
+      expect(stats.inkQuads, 1);
 
       final projection = scene.projectObject(object, size)!;
       const stride = 0.96;
@@ -795,7 +792,7 @@ void main() {
         ink: SliceQuadBatch(atlas),
       );
       expect(cutStats.slicesDrawn, 1);
-      expect(cutStats.inkQuads, 4);
+      expect(cutStats.inkQuads, 1);
     });
   });
 }

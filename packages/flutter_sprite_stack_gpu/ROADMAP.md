@@ -38,9 +38,67 @@ No optimisation lands without a before/after on a device.
       proposal's scenarios A–D (5 000 repeated trees, 500 animated characters,
       10 000 mixed props, 2 000 particles) become presets as the features that
       need them land.
-- [ ] **Benchmark harness in the example** — a "Bench" preset set that runs a
-      fixed camera path for N frames and prints a single line per run, so two
-      builds can be compared without reading a live fps counter.
+
+      First numbers (0.9.7, `bench` chip, 256 px target, outline + shadow +
+      slice LOD + culling on; Mac runs agree within ~5%):
+
+      | props | drawn | slices | ink quads | MacBook Pro ms | Galaxy M34 ms |
+      | --- | --- | --- | --- | --- | --- |
+      | 250 | 250 | 2573 | 10292 | 1.86 | 6.10 |
+      | 500 | 474 | 4849 | 19396 | 3.35 | 10.96 |
+      | 1000 | 711 | 7240 | 28960 | 4.97 | 16.63 |
+      | 2000 | 905 | 9052 | 36208 | 6.30 | 20.61 |
+      | 5000 | 944 | 9379 | 37516 | 7.09 | 22.56 |
+
+      Read: the cost is linear in **drawn** props, and in quads, on both
+      machines — ~7 µs per drawn prop / 0.14 µs per quad on the MacBook Pro,
+      ~23.5 µs per drawn prop / 0.46 µs per quad on the Galaxy M34 (3.3× the
+      Mac per quad, same shape, so the Mac numbers transfer). `drawn`
+      saturates near 950 because the culling drops the rest: 5000 props cost
+      1.4× the 1000-prop frame, not 5×. **Ink is 78% of the quads** (4 per
+      drawn slice against 1 for the body) — the outline pass is where the
+      vertex work is. Predicted with ink at 1 quad per slice: 16.6 → ~7 ms
+      (1000 props) and 22.6 → ~9 ms (5000) on the M34.
+
+      Live fps in the same builds: 75 / 74 on the Mac at 1000 / 5000 (pinned
+      to the display refresh, measures nothing about this budget) and 25 / 23
+      on the Redmi Note 14. That Note 14 number is a different device from the
+      M34 above, so its gap to the bench is not yet a measurement: the live
+      fps + `cpu X ms` footer on the M34 is what will separate the renderer's
+      Dart time from the example's UI and compositing.
+
+      After 0.9.9 (ink one quad per slice + `GpuFrameUploads`; same Galaxy
+      M34, debug, same 256 px target):
+
+      | props | drawn | slices | ink quads | M34 ms | vs 0.9.7 |
+      | --- | --- | --- | --- | --- | --- |
+      | 250 | 250 | 2573 | 2573 | 4.82 | −21% |
+      | 500 | 456 | 4673 | 4673 | 8.49 | −23% |
+      | 1000 | 727 | 7427 | 7427 | 12.71 | −24% |
+      | 2000 | 922 | 9218 | 9218 | 16.51 | −20% |
+      | 5000 | 956 | 9496 | 9496 | 19.24 | −15% |
+
+      The prediction above (16.6 → ~7 ms, 22.6 → ~9 ms) did not materialize:
+      the four shifted copies were never redundant vertex work on the GPU —
+      the four draws over one stream still run the same vertex and fragment
+      invocations. What 0.9.8 removed is the Dart-side quad building (the
+      stream the renderer fills drops from 5 quads per slice to 2), which is
+      most of the frame only in debug/JIT. The remaining ~4/5 of a slice's
+      vertex work is still the four ink passes, and the ring's fragment work
+      is unchanged — that is the "shader edge" / pre-dilated outline item
+      under Later (4.5). Bench numbers are per-run noisy (drawn and slices
+      differ a little between runs because the Stress props move), so treat
+      the percentages as ±5%.
+
+      Pending: Flutter / GPU versions for both machines, and the live footer on
+      the M34.
+
+- [x] **Benchmark harness in the example** (0.9.7) — the Stress controls have
+      a `bench` chip: every preset runs 130 frames (10 warm-up + 120 timed) at a
+      still camera, straight through `renderScene`, and prints one line per
+      preset (`ms/frame`, the fps equivalent, drawn / culled / slices / ink).
+      No ticker, no `setState`, no compositing, so the number is the renderer
+      and not the example's UI.
 
 ## Now — the five items
 
@@ -106,11 +164,14 @@ share of unchanged props; moving camera → no regression; vertex counts identic
       compositing the previous frame's image when the next one starts). Still
       created per frame: the command buffer, the vertex host buffer and the
       `ui.Image` handle.
-- [x] **Reuse the host buffer** (0.9.6) — one `HostBuffer` on the renderer,
+- [x] **Reuse the host buffer** (0.9.6) — one staging ring on the renderer,
       `reset()` at the start of each submit. Its own ring of four frames of
-      device buffers (the API's design: `reset()` advances the frame cursor,
-      `emplace` bump-allocates inside it) is what keeps the reuse safe while
-      previous frames are still in flight.
+      device buffers is what keeps the reuse safe while previous frames are
+      still in flight. Since 0.9.9 the ring is `GpuFrameUploads` instead of
+      `gpu.HostBuffer`: the SDK's bump allocator (Flutter 3.41) does not check
+      that a payload fits in the current block, so a frame that outgrew its
+      1 MB block threw `Failed to write range` (fixed upstream in
+      flutter/engine#198120).
 - [ ] **Command buffer** — stays per frame: `CommandBuffer.submit()` throws on
       a second call and the API has no reset, so there is nothing to reuse.
       Documented in the class docs; revisit if the SDK gains a reset.
@@ -221,10 +282,17 @@ running through it.
   cached batches, bounds and colliders baked per chunk; hierarchy culling
   inside the chunk. Ground patches already cover streets and lawns; this is
   for worlds that outgrow one scene.
-- **Outline and shadow cost** (4.5): ink is a second pass of four shifted
-  quads per slice; a shader edge (sample the atlas neighbours) or a
-  pre-computed outline texture per stack is the candidate, and static shadows
-  could be baked per prop. Measure against the current numbers first.
+- **Outline and shadow cost** (4.5): the ink stream is one quad per slice since
+  0.9.8 (the four shifted copies are four draws with a direction uniform), so
+  the Dart-side vertex work is a quarter of what the 0.9.7 bench measured —
+  re-measure before going further. Note the GPU still runs the same vertex and
+  fragment work (four draws over the same stream), so the 0.9.8 win is on the
+  CPU side only and four draws replace one; if a release-mode bench shows that
+  costing more than it saves, the alternative is the shader edge below, which
+  changes the ring's look. What is left of ink is the four-fold fragment work and
+  the extra draws; a shader edge (sample the atlas neighbours) or a pre-computed
+  outline texture per stack would collapse it to one draw, and static shadows
+  could be baked per prop.
 - **Adaptive LOD / quality governor on the GPU path** (4.7): the core has a
   `SpriteStackQualityGovernor` for the CPU scene; the GPU path only has
   `sliceLod` + `minimumProjectedPixels` today.

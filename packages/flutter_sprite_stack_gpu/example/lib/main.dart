@@ -307,6 +307,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   /// GPU's own execution, which happens after the call returns.
   double _cpuMs = 0;
 
+  /// True while the bench runs, so the button cannot start a second run on the
+  /// same renderer.
+  bool _benching = false;
+
   @override
   void initState() {
     super.initState();
@@ -1318,6 +1322,77 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     return image;
   }
 
+  /// The roadmap's benchmark harness: runs every Stress preset for a fixed
+  /// number of frames with a still camera and prints one line per preset, so
+  /// two builds can be compared without reading a live fps counter.
+  ///
+  /// The number is wall-clock time per `renderScene` call on the UI thread.
+  /// The submit is synchronous, so it is the Dart cost of a frame plus any
+  /// back-pressure from the GPU — no ticker, no `setState`, no widget rebuild,
+  /// no compositing. That is the renderer, not the example's UI.
+  Future<void> _runBench() async {
+    final renderer = _renderer;
+    if (renderer == null || _benching) return;
+    setState(() => _benching = true);
+    const frames = 120;
+    const warmup = 10;
+    final handles = <ui.Image>[];
+    final lines = <String>[
+      'bench · ${_kTargetSide}x$_kTargetSide · outline $_outlines · '
+          'shadow $_shadows · slice LOD $_sliceLod · culling $_culling',
+    ];
+    for (final count in _kStressCounts) {
+      final scene = _buildStressScene(count);
+      scene.camera
+        ..yaw = _stressYaw
+        ..pitch = _stressPitch;
+      scene.zoom = _stressZoom;
+      scene.drawOutlines = _outlines;
+      scene.drawShadows = _shadows;
+      scene.sliceLod = _sliceLod;
+      scene.minimumProjectedPixels = _culling ? 0.5 : 0;
+      for (var i = 0; i < warmup; i++) {
+        handles.add(
+          renderer.renderScene(
+            scene: scene,
+            width: _kTargetSide,
+            height: _kTargetSide,
+            clearColor: _kClearColor,
+          ),
+        );
+      }
+      final stopwatch = Stopwatch()..start();
+      for (var i = 0; i < frames; i++) {
+        handles.add(
+          renderer.renderScene(
+            scene: scene,
+            width: _kTargetSide,
+            height: _kTargetSide,
+            clearColor: _kClearColor,
+          ),
+        );
+      }
+      stopwatch.stop();
+      final ms = stopwatch.elapsedMicroseconds / frames / 1000;
+      final stats = renderer.lastSceneStats;
+      lines.add(
+        'bench stress $count: ${ms.toStringAsFixed(2)} ms/frame '
+        '(${ms > 0 ? (1000 / ms).round() : 0} fps) · '
+        'drawn ${stats.drawn} · culled ${stats.culled} · '
+        'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
+        'ink ${stats.inkQuads} quads',
+      );
+      // Let the UI breathe between presets so a long run does not freeze the
+      // screen; the timed loop itself stays synchronous.
+      await Future<void>.delayed(Duration.zero);
+    }
+    for (final handle in handles) {
+      handle.dispose();
+    }
+    debugPrint(lines.join('\n'));
+    if (mounted) setState(() => _benching = false);
+  }
+
   GpuSpriteStackDraw _spriteDraw(
     SpriteStack stack,
     Offset position, {
@@ -1899,6 +1974,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   label: const Text('culling'),
                   selected: _culling,
                   onSelected: (value) => _update(() => _culling = value),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.speed, size: 18),
+                  label: Text(_benching ? 'benching…' : 'bench'),
+                  onPressed: _benching ? null : _runBench,
                 ),
               ],
             ),

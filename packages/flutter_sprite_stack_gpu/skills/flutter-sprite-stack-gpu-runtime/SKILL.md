@@ -4,7 +4,7 @@ description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRe
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.9.6"
+  version: "0.9.9"
 ---
 
 # Sprite-stack GPU runtime
@@ -128,7 +128,8 @@ State machine that most bugs come from:
 
 `yaw`/`pitch`/`scale`/`spacing`, `sliceStep` / scene `sliceLod` +
 `sliceLodPixels`, culling (`minimumProjectedPixels`), 1 px outline (a second
-pipeline, 4 shifted copies of every slice), ground shadow from the footprint
+pipeline, one quad per slice drawn four times — a shift direction per draw —
+so `inkQuads` is one per drawn slice), ground shadow from the footprint
 atlas, `StackMotion`, `SliceCut`, `roll` / `rollPivot`, the cutout window.
 
 Groups (`SpriteStackGroup`) are **flat path only**: the scene object takes one

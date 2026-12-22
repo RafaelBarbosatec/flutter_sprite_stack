@@ -33,7 +33,8 @@ the 3D scene and the many-props path.
   paints its props with the scene's own camera, projection, culling and slice
   LOD — same numbers the CPU scene uses, so picking (`scene.objectAt`) keeps
   working.
-- **Pixel-art finish**: 1 px ink outline (four shifted copies per slice), ground
+- **Pixel-art finish**: 1 px ink outline (one quad per slice, shifted four ways
+  by the vertex shader), ground
   shadow from a `SpriteStackFootprintAtlas`, `StackMotion`, `SliceCut`, `roll`,
   and the `SpriteStackSceneCutout` window — body, ink and shadow all respect
   them.
@@ -160,16 +161,20 @@ retires the ring and builds a new one lazily (one target per frame).
 
 The frame's vertex streams are reused too: the quad batches live on the
 renderer and are `clear()`ed each call (the growable float buffer stays), and
-the upload goes into one `HostBuffer` that is reset through its own ring of
-four frames. The command buffer is the one thing still created per frame —
-`CommandBuffer.submit` throws on a second call and the API has no reset.
+the upload goes through `GpuFrameUploads`, a small ring of host-visible device
+buffers the renderer keeps for itself (it does its own bounds check and block
+reuse, because `gpu.HostBuffer` in Flutter 3.41 lets an emplacement straddle
+the end of its block). The command buffer is the one thing still created per
+frame — `CommandBuffer.submit` throws on a second call and the API has no
+reset.
 
 The geometry half can be reused without the GPU:
 
 ```dart
 final batch = SliceQuadBatch(atlas)
   ..addStack(car, position: const ui.Offset(120, 200), yaw: 0.4);
-// batch.vertices: vertexCount * 10 floats (r, g, b, a, x, y, u, v, depth, cut)
+// batch.vertices: vertexCount * 11 floats
+// (r, g, b, a, x, y, u, v, depth, cut, shift)
 ```
 
 ## Scene
@@ -410,7 +415,12 @@ modes:
   the Dart time of the `renderScene` call (projection + vertex stream + submit;
   the GPU's own time is not visible from Dart). Turning the LOD and the culling
   off with a few thousand props is deliberately slow — it shows where the CPU
-  half of the renderer hits its limit.
+  half of the renderer hits its limit. The **bench** chip runs every preset for
+  130 frames (10 warm-up + 120 timed) with a still camera straight through
+  `renderScene` and prints one line per preset — `ms/frame`, the fps
+  equivalent and the counters — so two builds can be compared without reading
+  a live fps counter. No ticker, no `setState`, no compositing: the number is
+  the renderer, not this example's UI.
 
 `flutter test` inside the package only runs the geometry half (the
 `SliceQuadBatch` / `GpuSceneBatch` / `GpuBackdropBatch` vertex streams and the

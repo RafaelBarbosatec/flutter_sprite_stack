@@ -261,7 +261,7 @@ frame: rotor.frame, ...)`.
 final s = renderer.lastSceneStats;
 // drawn / culled / behindCamera / tooSmall
 // slicesDrawn / slicesTotal   -> LOD saving
-// outlined, inkQuads          -> outline cost (4 quads per drawn slice)
+// outlined, inkQuads          -> outline cost (1 quad per drawn slice; drawn 4x)
 // shadowed, cutouts
 // groundCells, groundPatches, groundLines, sky
 ```
