@@ -941,8 +941,9 @@ void main() {
       scene.particles = system;
       const size = ui.Size(200, 200);
       final forward = scene.camera.basis.forward;
-      // The prop stands on the camera target at depth 100: the first particle
-      // is 10 units further (depth 110), the second 10 units nearer (depth 90).
+      // The prop stands on the camera target at depth 100 (the eye is at
+      // -100 * forward): the first particle is 10 units towards the eye (depth
+      // 90), the second 10 units past the target (depth 110).
       system.emit(
         position: forward * -10,
         life: 10,
@@ -979,8 +980,8 @@ void main() {
       expect(farDepth, lessThan(bodyLow));
       expect(nearDepth, greaterThan(kGpuPropDepthLow + stride));
       final propDepth = scene.projectObject(object, size)!.depth;
-      expect(scene.camera.basis.depthOf(forward * -10), greaterThan(propDepth));
-      expect(scene.camera.basis.depthOf(forward * 10), lessThan(propDepth));
+      expect(scene.camera.basis.depthOf(forward * 10), greaterThan(propDepth));
+      expect(scene.camera.basis.depthOf(forward * -10), lessThan(propDepth));
     });
 
     test('a stack particle rides the body stream and dissolves by slices',
