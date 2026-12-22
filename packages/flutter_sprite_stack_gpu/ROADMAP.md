@@ -39,19 +39,29 @@ No optimisation lands without a before/after on a device.
       10 000 mixed props, 2 000 particles) become presets as the features that
       need them land.
 
-      First numbers (0.9.6, Stress preset, fps read from the live footer — no
-      bench line yet):
+      First numbers (0.9.7, MacBook Pro, `bench` chip, 256 px target, outline
+      + shadow + slice LOD + culling on; three runs agree within ~5%):
 
-      | device | 1000 props | 5000 props |
-      | --- | --- | --- |
-      | MacBook Pro (macOS) | 75 fps, flat | 74 fps |
-      | Redmi Note 14 (Android) | 25 fps | 23 fps |
+      | props | drawn | culled | slices drawn | ink quads | ms/frame |
+      | --- | --- | --- | --- | --- | --- |
+      | 250 | 250 | 0 | 2573 | 10292 | 1.86 |
+      | 500 | 474 | 26 | 4849 | 19396 | 3.35 |
+      | 1000 | 711 | 289 | 7240 | 28960 | 4.97 |
+      | 2000 | 905 | 1095 | 9052 | 36208 | 6.30 |
+      | 5000 | 944 | 4056 | 9379 | 37516 | 7.09 |
 
-      The Mac number is pinned to its display refresh, so it says little about
-      headroom. The Android numbers barely move from 1000 to 5000 props
-      (25 → 23): that points at a fixed per-frame cost rather than vertex
-      building. The bench lines (ms/frame, drawn, slices, ink) and the device
-      / Flutter / GPU versions still have to be filled in for both.
+      Read: the cost is linear in **drawn** props (~7 µs each, `drawn` saturates
+      at ~950 because the culling drops the rest — 5000 props cost 1.4× the
+      1000-prop frame, not 5×), and linear in quads (~0.14 µs each on this
+      machine). **Ink is 78% of the quads** (4 per drawn slice against 1 for
+      the body): the outline pass is where the vertex work is. Live fps in the
+      same build was 75 / 74 at 1000 / 5000 — pinned to the display refresh,
+      so it measures nothing about this budget.
+
+      Pending: the Android `bench` lines (the live fps there was 25 / 23 with
+      the counters in the footer: `cpu X ms`), and the Flutter / GPU versions
+      for both. Those go in this table as the real baseline.
+
 - [x] **Benchmark harness in the example** (0.9.7) — the Stress controls have
       a `bench` chip: every preset runs 130 frames (10 warm-up + 120 timed) at a
       still camera, straight through `renderScene`, and prints one line per
