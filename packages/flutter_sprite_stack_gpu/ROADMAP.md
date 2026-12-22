@@ -67,6 +67,29 @@ No optimisation lands without a before/after on a device.
       fps + `cpu X ms` footer on the M34 is what will separate the renderer's
       Dart time from the example's UI and compositing.
 
+      After 0.9.9 (ink one quad per slice + `GpuFrameUploads`; same Galaxy
+      M34, debug, same 256 px target):
+
+      | props | drawn | slices | ink quads | M34 ms | vs 0.9.7 |
+      | --- | --- | --- | --- | --- | --- |
+      | 250 | 250 | 2573 | 2573 | 4.82 | −21% |
+      | 500 | 456 | 4673 | 4673 | 8.49 | −23% |
+      | 1000 | 727 | 7427 | 7427 | 12.71 | −24% |
+      | 2000 | 922 | 9218 | 9218 | 16.51 | −20% |
+      | 5000 | 956 | 9496 | 9496 | 19.24 | −15% |
+
+      The prediction above (16.6 → ~7 ms, 22.6 → ~9 ms) did not materialize:
+      the four shifted copies were never redundant vertex work on the GPU —
+      the four draws over one stream still run the same vertex and fragment
+      invocations. What 0.9.8 removed is the Dart-side quad building (the
+      stream the renderer fills drops from 5 quads per slice to 2), which is
+      most of the frame only in debug/JIT. The remaining ~4/5 of a slice's
+      vertex work is still the four ink passes, and the ring's fragment work
+      is unchanged — that is the "shader edge" / pre-dilated outline item
+      under Later (4.5). Bench numbers are per-run noisy (drawn and slices
+      differ a little between runs because the Stress props move), so treat
+      the percentages as ±5%.
+
       Pending: Flutter / GPU versions for both machines, and the live footer on
       the M34.
 
