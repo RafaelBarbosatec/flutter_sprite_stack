@@ -52,6 +52,14 @@ void main() {
     }
   });
 
+  test('the houses all face the same way, square with the world axes', () {
+    for (final prop in villageProps.where(
+      (prop) => prop.kind == VillagePropKind.house,
+    )) {
+      expect(prop.yaw, 0, reason: '${prop.position} is turned');
+    }
+  });
+
   test('every floor patch fits the ground extent the scene emits', () {
     final extent = Rect.fromCircle(center: Offset.zero, radius: 240);
     for (final patch in villagePatches) {

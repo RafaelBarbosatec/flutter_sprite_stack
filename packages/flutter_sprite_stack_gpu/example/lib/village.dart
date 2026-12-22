@@ -262,16 +262,15 @@ final List<VillageProp> villageProps = _buildVillageProps();
 
 List<VillageProp> _buildVillageProps() {
   final props = <VillageProp>[
-    // Houses: five around the plaza and a cottage across the river.
-    const VillageProp(VillagePropKind.house, Offset(-122, 100), 2.05,
-        yaw: 0.12),
-    const VillageProp(VillagePropKind.house, Offset(-142, 4), 1.6, yaw: -0.1),
-    const VillageProp(VillagePropKind.house, Offset(-130, -98), 1.85,
-        yaw: 0.16),
-    const VillageProp(VillagePropKind.house, Offset(-52, -112), 1.8,
-        yaw: -0.12),
-    const VillageProp(VillagePropKind.house, Offset(-20, 118), 1.85, yaw: 0.08),
-    const VillageProp(VillagePropKind.house, Offset(166, 44), 0.9, yaw: 0.06),
+    // Houses: five around the plaza and a cottage across the river. All of
+    // them face the same way (`yaw: 0`), square with the world axes, so the
+    // town reads as a grid instead of a row of crooked roofs.
+    const VillageProp(VillagePropKind.house, Offset(-122, 100), 2.05),
+    const VillageProp(VillagePropKind.house, Offset(-142, 4), 1.6),
+    const VillageProp(VillagePropKind.house, Offset(-130, -98), 1.85),
+    const VillageProp(VillagePropKind.house, Offset(-52, -112), 1.8),
+    const VillageProp(VillagePropKind.house, Offset(-20, 118), 1.85),
+    const VillageProp(VillagePropKind.house, Offset(166, 44), 0.9),
     // Trees: edges, river banks and the big one in the middle of the plaza.
     const VillageProp(VillagePropKind.tree, Offset(-176, 158), 1.01, yaw: 0.4),
     const VillageProp(VillagePropKind.tree, Offset(-172, 72), 0.9, yaw: 1.1),
