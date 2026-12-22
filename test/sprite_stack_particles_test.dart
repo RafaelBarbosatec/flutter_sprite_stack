@@ -26,6 +26,28 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('SpriteStackParticleSystem', () {
+    test('the snapshot carries the fade fractions of the particle', () {
+      final system = _system();
+      system.emit(position: _origin, life: 1, fadeIn: 0.2, fadeOut: 0.4);
+      final particle = system.particleAt(0);
+      expect(particle.fadeIn, 0.2);
+      expect(particle.fadeOut, 0.4);
+      // A snapshot built by hand defaults to no fade at all.
+      const bare = SpriteStackParticle(
+        position: _origin,
+        velocity: _origin,
+        age: 0,
+        life: 1,
+        size: 1,
+        color: Color(0xFFFFFFFF),
+        angle: 0,
+        stack: null,
+        frame: 0,
+      );
+      expect(bare.fadeIn, 0);
+      expect(bare.fadeOut, 0);
+    });
+
     test('a particle lives its lifetime and then leaves the pool', () {
       final system = _system();
       system.emit(position: _origin, life: 1, fadeIn: 0, fadeOut: 0);
