@@ -38,9 +38,26 @@ No optimisation lands without a before/after on a device.
       proposal's scenarios A–D (5 000 repeated trees, 500 animated characters,
       10 000 mixed props, 2 000 particles) become presets as the features that
       need them land.
-- [ ] **Benchmark harness in the example** — a "Bench" preset set that runs a
-      fixed camera path for N frames and prints a single line per run, so two
-      builds can be compared without reading a live fps counter.
+
+      First numbers (0.9.6, Stress preset, fps read from the live footer — no
+      bench line yet):
+
+      | device | 1000 props | 5000 props |
+      | --- | --- | --- |
+      | MacBook Pro (macOS) | 75 fps, flat | 74 fps |
+      | Redmi Note 14 (Android) | 25 fps | 23 fps |
+
+      The Mac number is pinned to its display refresh, so it says little about
+      headroom. The Android numbers barely move from 1000 to 5000 props
+      (25 → 23): that points at a fixed per-frame cost rather than vertex
+      building. The bench lines (ms/frame, drawn, slices, ink) and the device
+      / Flutter / GPU versions still have to be filled in for both.
+- [x] **Benchmark harness in the example** (0.9.7) — the Stress controls have
+      a `bench` chip: every preset runs 130 frames (10 warm-up + 120 timed) at a
+      still camera, straight through `renderScene`, and prints one line per
+      preset (`ms/frame`, the fps equivalent, drawn / culled / slices / ink).
+      No ticker, no `setState`, no compositing, so the number is the renderer
+      and not the example's UI.
 
 ## Now — the five items
 

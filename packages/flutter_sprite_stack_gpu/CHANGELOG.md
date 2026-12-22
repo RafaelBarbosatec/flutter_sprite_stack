@@ -1,3 +1,14 @@
+## 0.9.7
+
+- **Example: `bench` chip in the Stress controls.** Runs every preset for 130
+  frames (10 warm-up + 120 timed) with a still camera straight through
+  `renderScene` and prints one line per preset — `ms/frame`, the fps
+  equivalent and the frame's drawn / culled / slices / ink counters — so two
+  builds can be compared without reading a live fps counter. No ticker, no
+  `setState`, no compositing: the number is the renderer, not the example UI.
+- Roadmap: benchmark harness checked, first device numbers recorded (MacBook
+  Pro 75/74 fps at 1000/5000 props; Redmi Note 14 25/23 fps).
+
 ## 0.9.6
 
 - **The frame's vertex streams are reused.** The quad batches (body, ink,

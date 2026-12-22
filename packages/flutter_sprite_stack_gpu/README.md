@@ -410,7 +410,12 @@ modes:
   the Dart time of the `renderScene` call (projection + vertex stream + submit;
   the GPU's own time is not visible from Dart). Turning the LOD and the culling
   off with a few thousand props is deliberately slow — it shows where the CPU
-  half of the renderer hits its limit.
+  half of the renderer hits its limit. The **bench** chip runs every preset for
+  130 frames (10 warm-up + 120 timed) with a still camera straight through
+  `renderScene` and prints one line per preset — `ms/frame`, the fps
+  equivalent and the counters — so two builds can be compared without reading
+  a live fps counter. No ticker, no `setState`, no compositing: the number is
+  the renderer, not this example's UI.
 
 `flutter test` inside the package only runs the geometry half (the
 `SliceQuadBatch` / `GpuSceneBatch` / `GpuBackdropBatch` vertex streams and the
