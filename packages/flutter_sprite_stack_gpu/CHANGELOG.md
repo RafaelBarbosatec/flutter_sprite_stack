@@ -10,6 +10,13 @@
   two fingers scale the fitted zoom between 0.8× and 4× and keep the world point
   under the fingers in place (`villageTargetOnto`); the chase camera ignores
   pinch and drag.
+- **Example — one `renderScene` per frame.** The Village page and the home demo
+  rendered from their gesture callbacks as well as from the ticker, so a drag
+  put two frames into one vsync and, with the renderer's two-target ring, the
+  target still on screen was cleared and redrawn underneath: props flickered
+  while dragging the overview (the chase camera never rendered from a gesture,
+  which is why it was fine). Gesture, chip and button handlers now only change
+  state; the ticker paints. `renderScene`'s docs say it too.
 
 ## 0.10.0
 

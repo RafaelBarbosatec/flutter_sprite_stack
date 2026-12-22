@@ -474,6 +474,12 @@ class SpriteStackGpuRenderer {
   /// renderer's reusable ring (see the class docs), not a texture allocated
   /// for this frame.
   ///
+  /// Call it at most once per frame. With a ring of two targets, a second call
+  /// in the same frame clears and redraws the target behind the image that is
+  /// still on screen — which is what makes props flicker while dragging if a
+  /// gesture callback renders on top of the ticker. Change state in the
+  /// callback and let the ticker paint.
+  ///
   /// [ground] paints extra floor rectangles on top of the scene's own ground
   /// cells (streets, sidewalks, lawns — see [GpuGroundPatch]). They need a
   /// `scene.ground` with a positive `extent` to be emitted; the scene's grid
