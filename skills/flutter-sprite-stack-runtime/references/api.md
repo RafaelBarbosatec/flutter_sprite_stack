@@ -398,6 +398,7 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `paint(Canvas, Size)` | Draws backdrop, ground and every visible prop, far to near |
 | `projectObject(object, size)` | `SpriteStackSceneProjection?` — null when behind the camera |
 | `projectPoint(point, size)` | Raw world → screen projection; `null` behind the near plane |
+| `fitCamera(points, size, {yaw, pitch, margin, distance})` | Frames a whole scene like a diorama: picks a far (near-parallel) distance, pans the target and sets `zoom` so the points fit; returns the zoom |
 | `groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane (`z = 0`); `null` above the horizon or behind the eye |
 | `objectAt(screen, size, {padding, ignore})` | The prop under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
 | `raycastGround(from, direction, {maxDistance, ignore, stepHeight})` | `SpriteStackRayHit?` — first collider a ground ray enters |

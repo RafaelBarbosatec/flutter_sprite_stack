@@ -124,6 +124,39 @@ never gimbal-locks.
 | `scene.projectObject(object, size)` | Screen footprint centre, depth, scale, render yaw, render pitch and bounds |
 | `scene.horizonY(size)` | Screen y of the horizon; can fall outside the canvas |
 
+### Framing a whole scene
+
+`scene.fitCamera(points, size, yaw:, pitch:, margin:)` is the overview camera: it
+frames every world point you give it — terrain corners, the top of each prop —
+in a target of `size` pixels and sets `scene.camera` and `scene.zoom` for it.
+
+```dart
+final zoom = scene.fitCamera(
+  points,                 // what has to stay visible
+  size,
+  yaw: 0.75, pitch: 0.62,
+  margin: 10,             // target pixels kept clear at the edges
+);
+```
+
+It solves the distance from the bounds (400 × their radius — pass `distance` to
+choose one yourself) and that is the point of it. The projection scales a prop by
+`zoom * distance / depth` and takes each prop's elevation from the eye, so a
+camera close to a wide scene draws the near props bigger and with a steeper roof
+than the far ones. Identical props then look crooked against each other, and a
+chase camera travelling past them changes their shape: at distance 2000 across a
+500-unit town the scale and roof of the same house varied by 13%. At the
+distance the fit picks, the spread is under 0.5% and the scene reads as the
+parallel projection a diorama grid is drawn for. The scale at the target is
+`zoom` whatever the distance, so framing is unaffected: the same town fits a
+square, a portrait phone or a wide window, and calling the fit again after a
+size change or a drag-to-turn reframes it.
+
+With the follow camera (`SpriteStackFollowCamera`) the eye travels, so keep its
+distance far as well; `zoom` still sets the size of the subject. Only pass a
+short distance when you want the lens: a chase camera behind a car can use it
+for depth readability.
+
 ### Scene cutout
 
 When a house or a tree covers the avatar, one answer is to move the camera. The

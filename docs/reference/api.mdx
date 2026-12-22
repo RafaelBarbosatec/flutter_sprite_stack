@@ -128,6 +128,7 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `SpriteStackWorldBoundsResult.position` / `.penetration` / `.pushDirection` / `.outside` / `.clamped` / `.band` | Where the point landed, how far out it was, the unit vector towards the inside, and whether the clamp ran |
 | `scene.paintCollisionDebug(canvas, size, ...)` | Draws every resolved collision box (and optionally a character circle) over a painted frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen, or `null` behind the camera; useful for overlays and hit testing |
+| `scene.fitCamera(points, size, yaw:, pitch:, margin:, distance:)` | Frames a whole scene like a diorama: solves the distance (far enough to read as parallel), the target pan and the zoom so every point fits the target; sets `scene.zoom` and returns it |
 | `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
 | `scene.objectAt(screen, size, padding:, ignore:)` | The prop drawn under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
 | `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
