@@ -1,0 +1,717 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'village.dart';
+
+/// Assets the page loads. The slices of the stacks are the ones the other
+/// example modes use; the boulder strip comes from
+/// `example/sprites/rock/make_volume.py` in the core example.
+const String _kHouseAsset = 'assets/house_stack.png';
+const int _kHouseSlices = 29;
+const String _kTreeAsset = 'assets/tree_stack.png';
+const int _kTreeSlices = 43;
+const String _kRockAsset = 'assets/rock_stack.png';
+const int _kRockSlices = 15;
+const String _kTuftAsset = 'assets/tuft_stack.png';
+const int _kTuftSlices = 8;
+const String _kHeroAsset = 'assets/hero_frames.png';
+const int _kHeroSlices = 30;
+const int _kHeroFrames = 12;
+const double _kHeroIdleFrame = 0.16;
+const double _kHeroRunFrame = 0.07;
+
+/// Sky blue that also clears the target, so a frame with no sky yet matches
+/// the gradient instead of flashing black.
+const Color _kClearColor = Color(0xFF9CC4DE);
+
+/// The Village page: the town diorama fills the whole window, with the camera
+/// toggle, the walk buttons and a back button floating over it.
+///
+/// It loads its own stacks, atlas and renderer (and disposes them on pop) so
+/// the home demo does not pay for the town until this page is opened. The
+/// window's shape decides the render target ([villageTargetSize]) and the
+/// overview zoom ([fitVillageOverview]), so the diorama fills a square, a
+/// portrait phone or a landscape window without stretching a pixel.
+class VillagePage extends StatefulWidget {
+  const VillagePage({super.key});
+
+  @override
+  State<VillagePage> createState() => _VillagePageState();
+}
+
+class _VillagePageState extends State<VillagePage>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  SpriteStack? _house;
+  SpriteStack? _tree;
+  SpriteStack? _rock;
+  SpriteStack? _tuft;
+  SpriteStack? _hero;
+  SpriteStackAnimator? _heroAnimation;
+  SpriteStackAtlas? _atlas;
+  SpriteStackGpuRenderer? _renderer;
+  SpriteStackScene? _scene;
+  SpriteStackSceneObject? _heroObject;
+
+  final VillageWalker _walker = VillageWalker(solids: villageSolids);
+  final SpriteStackFollowCamera _followCamera = SpriteStackFollowCamera(
+    positionRate: 5,
+    yawRate: 4,
+    lookAhead: 30,
+    height: 20,
+  );
+
+  /// The fitted overview camera: [fitVillageOverview] sets its yaw, pitch,
+  /// distance and target, and returns the zoom for the current target size.
+  final SpriteStackCamera _overview = SpriteStackCamera.orbit(
+    yaw: kVillageOverviewYaw,
+    pitch: kVillageOverviewPitch,
+    distance: kVillageOverviewDistance,
+  );
+  double _overviewZoom = 1;
+
+  final List<GpuGroundPatch> _ground = <GpuGroundPatch>[
+    for (final patch in villagePatches)
+      GpuGroundPatch(rect: patch.rect, color: patch.color),
+  ];
+
+  bool _follow = false;
+  Size _targetSize = const Size(256, 256);
+  bool _up = false;
+  bool _down = false;
+  bool _left = false;
+  bool _right = false;
+
+  ui.Image? _frame;
+  String? _error;
+  Ticker? _ticker;
+  Duration _lastTick = Duration.zero;
+  double _fps = 0;
+
+  /// Smoothed Dart time of the `renderScene` call, in milliseconds.
+  double _cpuMs = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Read straight from the hardware keyboard: the FocusManager's default
+    // shortcut for the arrow keys moves focus to the nearest control, so the
+    // key-up would go elsewhere and the hero would keep walking.
+    HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addObserver(this);
+    _bootstrap();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _clearInput();
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker?.dispose();
+    _renderer?.dispose();
+    _atlas?.dispose();
+    _house?.dispose();
+    _tree?.dispose();
+    _rock?.dispose();
+    _tuft?.dispose();
+    _hero?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _bootstrap() async {
+    try {
+      final house = await SpriteStack.load(
+        _kHouseAsset,
+        sliceCount: _kHouseSlices,
+      );
+      final tree = await SpriteStack.load(
+        _kTreeAsset,
+        sliceCount: _kTreeSlices,
+      );
+      final rock = await SpriteStack.load(
+        _kRockAsset,
+        sliceCount: _kRockSlices,
+      );
+      final tuft = await SpriteStack.load(
+        _kTuftAsset,
+        sliceCount: _kTuftSlices,
+      );
+      final hero = await SpriteStack.load(
+        _kHeroAsset,
+        sliceCount: _kHeroSlices,
+        frameCount: _kHeroFrames,
+      );
+      // One sheet, two clips as ranges of frames: idle on 0..3, run on 4..11.
+      final animation = SpriteStackAnimator(<String, SpriteStackClip>{
+        'idle': SpriteStackClip(
+          hero,
+          firstFrame: 0,
+          frameCount: 4,
+          frameDuration: _kHeroIdleFrame,
+        ),
+        'run': SpriteStackClip(
+          hero,
+          firstFrame: 4,
+          frameCount: 8,
+          frameDuration: _kHeroRunFrame,
+        ),
+      }, clip: 'idle');
+      final stacks = <SpriteStack>[house, tree, rock, tuft, hero];
+      final atlas = await SpriteStackAtlas.pack(stacks);
+      final footprints = SpriteStackFootprintAtlas.pack(stacks);
+      final renderer = SpriteStackGpuRenderer(
+        atlas: atlas,
+        footprints: footprints,
+      );
+      await renderer.initialize();
+      if (!mounted) {
+        renderer.dispose();
+        atlas.dispose();
+        for (final stack in stacks) {
+          stack.dispose();
+        }
+        return;
+      }
+      setState(() {
+        _house = house;
+        _tree = tree;
+        _rock = rock;
+        _tuft = tuft;
+        _hero = hero;
+        _heroAnimation = animation;
+        _atlas = atlas;
+        _renderer = renderer;
+        _scene = _buildScene();
+        _fitOverview();
+        _applyCamera();
+      });
+      _renderOnce();
+      _ticker = createTicker(_onTick)..start();
+    } catch (error, stackTrace) {
+      if (!mounted) return;
+      setState(() => _error = '$error\n\n$stackTrace');
+    }
+  }
+
+  /// The town scene: every prop of [villageProps] on the flat floor of
+  /// [villagePatches] (drawn as `GpuGroundPatch`es, so the scene's own grid is
+  /// off and only its `extent` matters), plus the playable hero.
+  SpriteStackScene _buildScene() {
+    final objects = <SpriteStackSceneObject>[];
+    for (final prop in villageProps) {
+      final stack = switch (prop.kind) {
+        VillagePropKind.house => _house!,
+        VillagePropKind.tree => _tree!,
+        VillagePropKind.rock => _rock!,
+        VillagePropKind.tuft => _tuft!,
+      };
+      objects.add(
+        SpriteStackSceneObject(
+          stack: stack,
+          position: SpriteStackPoint(prop.position.dx, prop.position.dy, 0),
+          scale: prop.scale,
+          yaw: prop.yaw,
+          motion: prop.kind == VillagePropKind.house ||
+                  prop.kind == VillagePropKind.rock
+              ? null
+              : StackMotion(
+                  sway: prop.kind == VillagePropKind.tree ? 1.0 : 1.2,
+                  speed: 1.5,
+                  wave: 0.6,
+                  // Tied to the world position so the wind reads as a wave
+                  // crossing the town instead of every prop moving in sync.
+                  phase: prop.position.dx * 0.05 + prop.position.dy * 0.02,
+                ),
+        ),
+      );
+    }
+    final hero = SpriteStackSceneObject(
+      stack: _hero!,
+      position: SpriteStackPoint(_walker.position.dx, _walker.position.dy, 0),
+      scale: kVillageHeroScale,
+      yaw: _walker.yaw,
+      animation: _heroAnimation,
+    );
+    _heroObject = hero;
+    objects.add(hero);
+    return SpriteStackScene(
+      camera: SpriteStackCamera.orbit(
+        yaw: kVillageOverviewYaw,
+        pitch: kVillageOverviewPitch,
+        distance: kVillageOverviewDistance,
+      ),
+      zoom: 1,
+      sky: const SpriteStackSky(
+        top: Color(0xFF9CC4DE),
+        horizon: Color(0xFFDCEAF1),
+        bottom: Color(0xFFB9D2E2),
+      ),
+      ground: const SpriteStackGround(
+        extent: kVillageHalf + 40,
+        step: 0,
+        cellSize: 0,
+      ),
+      objects: objects,
+    );
+  }
+
+  /// Solves the overview zoom for the current target size, panning [_overview]
+  /// so the whole town stays framed.
+  void _fitOverview() {
+    _overviewZoom = fitVillageOverview(_overview, _targetSize);
+  }
+
+  /// Points the scene camera the way the follow toggle asks: the chase camera
+  /// right behind the hero, or the fitted overview of the whole town. Snapping
+  /// on the toggle keeps the switch instant in both directions.
+  void _applyCamera() {
+    final scene = _scene;
+    if (scene == null) return;
+    final camera = scene.camera;
+    if (_follow) {
+      final facing = SpriteStackFollowCamera.forwardOf(_walker.yaw);
+      camera
+        ..yaw = _walker.yaw
+        ..pitch = kVillageFollowPitch
+        ..distance = kVillageFollowDistance
+        ..target = SpriteStackPoint(
+          _walker.position.dx + facing.x * _followCamera.lookAhead,
+          _walker.position.dy + facing.y * _followCamera.lookAhead,
+          _followCamera.height,
+        );
+      scene.zoom = kVillageFollowZoom;
+    } else {
+      camera
+        ..yaw = _overview.yaw
+        ..pitch = _overview.pitch
+        ..distance = _overview.distance
+        ..target = _overview.target;
+      scene.zoom = _overviewZoom;
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final delta = (elapsed - _lastTick).inMicroseconds / 1000000;
+    _lastTick = elapsed;
+    if (delta > 0) {
+      final instant = 1 / delta;
+      _fps = _fps == 0 ? instant : _fps * 0.9 + instant * 0.1;
+    }
+    _step(delta.clamp(0.0, 0.1));
+    _renderOnce();
+  }
+
+  /// Walks the hero with the held input, picks its `idle` / `run` clip and,
+  /// with the follow toggle on, chases it with the chase camera.
+  ///
+  /// In the overview the arrows move the hero in the camera's frame (up is
+  /// away from the eye, right is screen right), so it walks where the key
+  /// points on screen. With the follow camera the view turns behind the hero,
+  /// so left / right steer and up / down walk — the way the car in Drive is
+  /// driven.
+  void _step(double dt) {
+    final scene = _scene;
+    if (scene == null) return;
+    if (_follow) {
+      final forward = (_up ? 1.0 : 0.0) - (_down ? 1.0 : 0.0);
+      final turn = (_right ? 1.0 : 0.0) - (_left ? 1.0 : 0.0);
+      _walker.step(dt, forward: forward, turn: turn);
+    } else {
+      final x = (_right ? 1.0 : 0.0) - (_left ? 1.0 : 0.0);
+      final y = (_up ? 1.0 : 0.0) - (_down ? 1.0 : 0.0);
+      if (x == 0 && y == 0) {
+        _walker.step(dt);
+      } else {
+        // Screen right and screen up (away from the eye) on the ground plane.
+        final yaw = _overview.yaw;
+        final right = Offset(math.cos(yaw), math.sin(yaw));
+        final up = Offset(-math.sin(yaw), math.cos(yaw));
+        _walker.step(dt, direction: right * x + up * y);
+      }
+    }
+    _heroAnimation?.play(_walker.walking ? 'run' : 'idle');
+    _syncHero();
+    if (_follow) {
+      final facing = SpriteStackFollowCamera.forwardOf(_walker.yaw);
+      _followCamera.update(
+        scene.camera,
+        subject: SpriteStackPoint(_walker.position.dx, _walker.position.dy, 0),
+        yaw: _walker.yaw,
+        velocity: _walker.walking
+            ? SpriteStackPoint(
+                facing.x * VillageWalker.speed,
+                facing.y * VillageWalker.speed,
+                0,
+              )
+            : null,
+        dt: dt,
+      );
+    }
+    // Steps the sway and the hero's clip and copies its frame into the prop.
+    scene.update(dt);
+  }
+
+  void _syncHero() {
+    final hero = _heroObject;
+    if (hero == null) return;
+    hero
+      ..position = SpriteStackPoint(_walker.position.dx, _walker.position.dy, 0)
+      ..yaw = _walker.yaw;
+  }
+
+  void _renderOnce() {
+    final renderer = _renderer;
+    final scene = _scene;
+    if (renderer == null || scene == null || !mounted) return;
+    scene.drawOutlines = true;
+    scene.drawShadows = true;
+    final stopwatch = Stopwatch()..start();
+    final image = renderer.renderScene(
+      scene: scene,
+      width: _targetSize.width.toInt(),
+      height: _targetSize.height.toInt(),
+      clearColor: _kClearColor,
+      ground: _ground,
+    );
+    stopwatch.stop();
+    final ms = stopwatch.elapsedMicroseconds / 1000;
+    _cpuMs = _cpuMs == 0 ? ms : _cpuMs * 0.8 + ms * 0.2;
+    setState(() => _frame = image);
+  }
+
+  /// The global keyboard handler: arrows / WASD walk the hero. Every key it
+  /// recognises — the key-up included — is consumed, so the framework does not
+  /// steal the arrows for focus traversal.
+  bool _onKey(KeyEvent event) {
+    final down = event is KeyDownEvent || event is KeyRepeatEvent;
+    final up = event is KeyUpEvent;
+    if (!down && !up) return false;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
+      _up = down;
+    } else if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.keyS) {
+      _down = down;
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.keyA) {
+      _left = down;
+    } else if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.keyD) {
+      _right = down;
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  void _clearInput() {
+    _up = false;
+    _down = false;
+    _left = false;
+    _right = false;
+  }
+
+  void _reset() {
+    _walker.reset();
+    _heroAnimation?.play('idle', restart: true);
+    final hero = _heroObject;
+    if (hero != null) {
+      hero
+        ..position =
+            SpriteStackPoint(_walker.position.dx, _walker.position.dy, 0)
+        ..yaw = _walker.yaw
+        ..frame = 0;
+    }
+    setState(() {
+      _follow = false;
+      _clearInput();
+    });
+    _applyCamera();
+    _renderOnce();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = _error;
+    return Scaffold(
+      backgroundColor: _kClearColor,
+      body: error != null ? _buildError(error) : _buildSceneView(),
+    );
+  }
+
+  Widget _buildError(String error) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                _OverlayButton(
+                  icon: Icons.arrow_back,
+                  tooltip: 'Back',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'The GPU renderer failed to start:',
+                  style: TextStyle(color: Color(0xFFFFFFFF)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  error,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: Color(0xFFFFFFFF),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSceneView() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final next = villageTargetSize(constraints.biggest);
+        if (next != _targetSize) {
+          // The window changed shape (first layout, rotation, resize): solve
+          // the framing for the new target and paint once the build is done.
+          _targetSize = next;
+          _fitOverview();
+          _applyCamera();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _renderOnce();
+          });
+        }
+        final hint = _follow
+            ? 'up / down: walk · left / right: turn'
+            : 'arrows / WASD, or the buttons · the camera chip swaps the view';
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            if (_frame == null)
+              const Center(child: CircularProgressIndicator())
+            else
+              SpriteStackGpuFrame(image: _frame!),
+            // Top bar: back, camera toggle and the frame numbers.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          _OverlayButton(
+                            icon: Icons.arrow_back,
+                            tooltip: 'Back',
+                            onPressed: () => Navigator.of(context).maybePop(),
+                          ),
+                          const SizedBox(width: 8),
+                          FilterChip(
+                            label: Text(
+                              _follow
+                                  ? 'camera: follow hero'
+                                  : 'camera: whole town',
+                            ),
+                            selected: _follow,
+                            onSelected: (value) {
+                              setState(() {
+                                _follow = value;
+                                _clearInput();
+                              });
+                              _applyCamera();
+                              _renderOnce();
+                            },
+                          ),
+                          const Spacer(),
+                          _OverlayLabel(
+                            '${_fps.toStringAsFixed(0)} fps · '
+                            '${_cpuMs.toStringAsFixed(1)} ms',
+                          ),
+                          const SizedBox(width: 8),
+                          _OverlayButton(
+                            icon: Icons.refresh,
+                            tooltip: 'Reset view',
+                            onPressed: _reset,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Center(child: _OverlayLabel(hint)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Bottom: the walk buttons at the two corners.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          _HoldButton(
+                            icon: Icons.chevron_left,
+                            label: _follow ? 'turn left' : 'walk left',
+                            onChanged: (value) => _left = value,
+                          ),
+                          const SizedBox(width: 10),
+                          _HoldButton(
+                            icon: Icons.chevron_right,
+                            label: _follow ? 'turn right' : 'walk right',
+                            onChanged: (value) => _right = value,
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: <Widget>[
+                          _HoldButton(
+                            icon: Icons.keyboard_arrow_down,
+                            label: _follow ? 'walk back' : 'walk down',
+                            onChanged: (value) => _down = value,
+                          ),
+                          const SizedBox(width: 10),
+                          _HoldButton(
+                            icon: Icons.keyboard_arrow_up,
+                            label: _follow ? 'walk forward' : 'walk up',
+                            onChanged: (value) => _up = value,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A round, translucent icon button for the overlays over the frame.
+class _OverlayButton extends StatelessWidget {
+  const _OverlayButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0x88000000),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: IconButton(
+        tooltip: tooltip,
+        icon: Icon(icon, color: const Color(0xFFFFFFFF)),
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
+
+/// Small white text with a dark drop shadow: readable over the light sky and
+/// the grass without a panel behind it.
+class _OverlayLabel extends StatelessWidget {
+  const _OverlayLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: const TextStyle(
+        color: Color(0xFFFFFFFF),
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        shadows: <Shadow>[
+          Shadow(color: Color(0xCC000000), blurRadius: 4),
+        ],
+      ),
+    );
+  }
+}
+
+/// A press-and-hold button for walking: it reports `true` on pointer down and
+/// `false` on up or cancel, so the ticker can read it as an input.
+///
+/// A raw [Listener] rather than a `GestureDetector` tap: the pointer events
+/// arrive without waiting for the gesture arena, so the hero stops the instant
+/// the finger lifts.
+class _HoldButton extends StatelessWidget {
+  const _HoldButton({
+    required this.icon,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String label;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (_) => onChanged(true),
+          onPointerUp: (_) => onChanged(false),
+          onPointerCancel: (_) => onChanged(false),
+          child: Container(
+            width: 62,
+            height: 62,
+            decoration: const BoxDecoration(
+              color: Color(0x88000000),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 32, color: const Color(0xFFFFFFFF)),
+          ),
+        ),
+      ),
+    );
+  }
+}

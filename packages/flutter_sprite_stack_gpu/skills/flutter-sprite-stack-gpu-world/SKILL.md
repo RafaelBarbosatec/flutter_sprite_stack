@@ -117,14 +117,19 @@ no GPU context). The view is verified on a device.
   needs the group in `SpriteStackFootprintAtlas.pack(groups: [group])`, and
   the collision volume is still the parent alone unless you pass an explicit
   `SpriteStackCollider.size`.
-- **A walkable diorama** (the example's Village mode): keep the layout as data
+- **A walkable diorama** (the example's Village page): keep the layout as data
   (`VillagePatch` rects for the floor, `VillageProp` positions for the stacks),
   the walker as a plain class and the camera as a constant table. Two control
   schemes are worth having: screen-relative walking with an overview orbit
   camera (arrows move in the camera's frame: right = `(cos yaw, sin yaw)`,
   up = `(-sin yaw, cos yaw)`) and forward/turn with a chase camera
   (`SpriteStackFollowCamera`, the `Drive` recipe). Snap the camera on the
-  toggle instead of letting the follow rates swing it across the town.
+  toggle instead of letting the follow rates swing it across the town. For a
+  full-screen page pick the render target from the window's aspect ratio
+  (shorter side fixed, longer side up to 2×) and solve the overview zoom and
+  pan with the scene's own `projectPoint` over the terrain corners and prop
+  tops — the projection is linear in `zoom` about the screen centre, so one
+  bounds measurement gives the fit for any target shape.
 
 ## Budgets (starting points, measure on device)
 

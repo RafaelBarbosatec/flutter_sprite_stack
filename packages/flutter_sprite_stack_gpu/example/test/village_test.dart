@@ -14,14 +14,20 @@ void walk(VillageWalker walker, Offset direction, double seconds) {
   }
 }
 
-/// Height of a prop's art, in art pixels: the slice counts of the example's
-/// stacks.
-double heightOf(VillagePropKind kind) => switch (kind) {
-      VillagePropKind.house => 29,
-      VillagePropKind.tree => 43,
-      VillagePropKind.rock => 15,
-      VillagePropKind.tuft => 8,
-    };
+/// The solid rectangle a prop stands on, mirroring [villageSolids].
+Rect bodyOf(VillageProp prop) {
+  final (width, height) = switch (prop.kind) {
+    VillagePropKind.house => (48 * prop.scale * 0.72, 48 * prop.scale * 0.72),
+    VillagePropKind.tree => (13 * prop.scale, 13 * prop.scale),
+    VillagePropKind.rock => (18 * prop.scale, 16 * prop.scale),
+    VillagePropKind.tuft => (0.0, 0.0),
+  };
+  return Rect.fromCenter(
+    center: prop.position,
+    width: width,
+    height: height,
+  );
+}
 
 void main() {
   test('every prop stands on the terrain and clear of the water', () {
@@ -29,22 +35,10 @@ void main() {
       expect(prop.position.dx.abs(), lessThan(kVillageHalf));
       expect(prop.position.dy.abs(), lessThan(kVillageHalf));
       if (prop.kind == VillagePropKind.tuft) continue;
-      final width = switch (prop.kind) {
-        VillagePropKind.house => 48 * prop.scale * 0.72,
-        VillagePropKind.tree => 13 * prop.scale,
-        VillagePropKind.rock => 18 * prop.scale,
-        VillagePropKind.tuft => 0.0,
-      };
-      final height =
-          prop.kind == VillagePropKind.rock ? 16 * prop.scale : width;
-      final rect = Rect.fromCenter(
-        center: prop.position,
-        width: width,
-        height: height,
-      );
+      final body = bodyOf(prop);
       for (final water in kVillageWaterSolids) {
         expect(
-          rect.overlaps(water),
+          body.overlaps(water),
           isFalse,
           reason: '${prop.kind.name} at ${prop.position} overlaps water $water',
         );
@@ -61,7 +55,10 @@ void main() {
   });
 
   test('every floor patch fits the ground extent the scene emits', () {
-    final extent = Rect.fromCircle(center: Offset.zero, radius: 240);
+    final extent = Rect.fromCircle(
+      center: Offset.zero,
+      radius: kVillageHalf + 40,
+    );
     for (final patch in villagePatches) {
       expect(extent.contains(patch.rect.topLeft), isTrue);
       expect(extent.contains(patch.rect.bottomRight), isTrue);
@@ -72,7 +69,7 @@ void main() {
     final tufts = villageProps
         .where((prop) => prop.kind == VillagePropKind.tuft)
         .toList();
-    expect(tufts, isNotEmpty);
+    expect(tufts, hasLength(72));
     for (final tuft in tufts) {
       final ground = villageGroundAt(tuft.position.dx, tuft.position.dy);
       expect(kVillageGrass.contains(ground), isTrue,
@@ -87,8 +84,9 @@ void main() {
     expect(kVillageWalkBounds.contains(kVillageHeroSpawn), isTrue);
     for (final solid in villageSolids) {
       expect(
-          solid.inflate(VillageWalker.bodyRadius).contains(kVillageHeroSpawn),
-          isFalse);
+        solid.inflate(VillageWalker.bodyRadius).contains(kVillageHeroSpawn),
+        isFalse,
+      );
     }
   });
 
@@ -97,8 +95,10 @@ void main() {
     walker.step(1, direction: const Offset(1, 0));
     expect(walker.walking, isTrue);
     expect(walker.yaw, closeTo(-math.pi / 2, 1e-9));
-    expect(walker.position.dx,
-        closeTo(kVillageHeroSpawn.dx + VillageWalker.speed, 1e-6));
+    expect(
+      walker.position.dx,
+      closeTo(kVillageHeroSpawn.dx + VillageWalker.speed, 1e-6),
+    );
     expect(walker.position.dy, closeTo(kVillageHeroSpawn.dy, 1e-6));
 
     // The art faces +Y at yaw 0, so this direction walks along +X.
@@ -108,8 +108,10 @@ void main() {
 
     walker.step(1, direction: Offset.zero);
     expect(walker.walking, isFalse);
-    expect(walker.position.dx,
-        closeTo(kVillageHeroSpawn.dx + VillageWalker.speed, 1e-6));
+    expect(
+      walker.position.dx,
+      closeTo(kVillageHeroSpawn.dx + VillageWalker.speed, 1e-6),
+    );
   });
 
   test('the chase controls walk along the facing and steer like the car', () {
@@ -117,8 +119,10 @@ void main() {
 
     walker.step(1, forward: 1);
     expect(walker.walking, isTrue);
-    expect(walker.position.dy,
-        closeTo(kVillageHeroSpawn.dy + VillageWalker.speed, 1e-6));
+    expect(
+      walker.position.dy,
+      closeTo(kVillageHeroSpawn.dy + VillageWalker.speed, 1e-6),
+    );
     expect(walker.position.dx, closeTo(kVillageHeroSpawn.dx, 1e-6));
 
     walker.reset();
@@ -143,18 +147,21 @@ void main() {
 
   test('the hero crosses the river on the bridges but stops at the water', () {
     final across = VillageWalker(solids: villageSolids)
-      ..position = const Offset(90, 118);
+      ..position = const Offset(120, 160);
     walk(across, const Offset(1, 0), 1.6);
-    expect(across.position.dx, greaterThan(150),
-        reason: 'the upper bridge is open to the hero');
+    expect(
+      across.position.dx,
+      greaterThan(220),
+      reason: 'the upper bridge is open to the hero',
+    );
 
     final blocked = VillageWalker(solids: villageSolids)
-      ..position = const Offset(90, 85);
+      ..position = const Offset(120, 70);
     walk(blocked, const Offset(1, 0), 1.0);
     expect(
       blocked.position.dx,
-      closeTo(118 - VillageWalker.bodyRadius, 0.5),
-      reason: 'the water west of the upper stretch stops the hero',
+      closeTo(142 - VillageWalker.bodyRadius, 0.5),
+      reason: 'the water west of the middle stretch stops the hero',
     );
   });
 
@@ -166,38 +173,38 @@ void main() {
     expect(walker.position.dx, kVillageWalkBounds.left);
   });
 
-  test('the overview camera fits the whole diorama in a 256 px target', () {
-    final scene = SpriteStackScene(
-      camera: SpriteStackCamera.orbit(
-        yaw: kVillageOverviewYaw,
-        pitch: kVillageOverviewPitch,
-        distance: kVillageOverviewDistance,
-        target: kVillageTarget,
-      ),
-      zoom: kVillageOverviewZoom,
-    );
-    const size = Size(256, 256);
-    final points = <SpriteStackPoint>[
-      for (final x in <double>[-kVillageHalf, kVillageHalf])
-        for (final y in <double>[-kVillageHalf, kVillageHalf])
-          SpriteStackPoint(x, y, 0),
-      for (final prop in villageProps)
-        SpriteStackPoint(
-          prop.position.dx,
-          prop.position.dy,
-          prop.scale * heightOf(prop.kind),
-        ),
-      SpriteStackPoint(
-        kVillageHeroSpawn.dx,
-        kVillageHeroSpawn.dy,
-        kVillageHeroScale * 30,
-      ),
-    ];
-    for (final point in points) {
-      final screen = scene.projectPoint(point, size);
-      expect(screen, isNotNull, reason: 'behind the camera: $point');
-      expect(screen!.dx, inInclusiveRange(2, 254), reason: '$point -> $screen');
-      expect(screen.dy, inInclusiveRange(2, 254), reason: '$point -> $screen');
+  test('the render target follows the window shape', () {
+    expect(villageTargetSize(const Size(400, 400)), const Size(256, 256));
+    expect(villageTargetSize(const Size(800, 400)), const Size(512, 256));
+    expect(villageTargetSize(const Size(400, 800)), const Size(256, 512));
+    expect(villageTargetSize(const Size(1000, 400)), const Size(512, 205));
+    expect(villageTargetSize(Size.zero), const Size(256, 256));
+  });
+
+  test('the overview camera fits the whole town in any target shape', () {
+    for (final size in <Size>[
+      const Size(256, 256),
+      const Size(453, 256),
+      const Size(256, 455),
+      const Size(512, 240),
+    ]) {
+      final camera = SpriteStackCamera.orbit();
+      final zoom = fitVillageOverview(camera, size);
+      final scene = SpriteStackScene(camera: camera, zoom: zoom);
+      for (final point in villageOverviewPoints) {
+        final screen = scene.projectPoint(point, size);
+        expect(screen, isNotNull, reason: '$size: behind the camera $point');
+        expect(
+          screen!.dx,
+          inInclusiveRange(2, size.width - 2),
+          reason: '$size: $point -> $screen',
+        );
+        expect(
+          screen.dy,
+          inInclusiveRange(2, size.height - 2),
+          reason: '$size: $point -> $screen',
+        );
+      }
     }
   });
 }
