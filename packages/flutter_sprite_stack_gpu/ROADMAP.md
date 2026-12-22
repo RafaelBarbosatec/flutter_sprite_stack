@@ -39,28 +39,36 @@ No optimisation lands without a before/after on a device.
       10 000 mixed props, 2 000 particles) become presets as the features that
       need them land.
 
-      First numbers (0.9.7, MacBook Pro, `bench` chip, 256 px target, outline
-      + shadow + slice LOD + culling on; three runs agree within ~5%):
+      First numbers (0.9.7, `bench` chip, 256 px target, outline + shadow +
+      slice LOD + culling on; Mac runs agree within ~5%):
 
-      | props | drawn | culled | slices drawn | ink quads | ms/frame |
+      | props | drawn | slices | ink quads | MacBook Pro ms | Galaxy M34 ms |
       | --- | --- | --- | --- | --- | --- |
-      | 250 | 250 | 0 | 2573 | 10292 | 1.86 |
-      | 500 | 474 | 26 | 4849 | 19396 | 3.35 |
-      | 1000 | 711 | 289 | 7240 | 28960 | 4.97 |
-      | 2000 | 905 | 1095 | 9052 | 36208 | 6.30 |
-      | 5000 | 944 | 4056 | 9379 | 37516 | 7.09 |
+      | 250 | 250 | 2573 | 10292 | 1.86 | 6.10 |
+      | 500 | 474 | 4849 | 19396 | 3.35 | 10.96 |
+      | 1000 | 711 | 7240 | 28960 | 4.97 | 16.63 |
+      | 2000 | 905 | 9052 | 36208 | 6.30 | 20.61 |
+      | 5000 | 944 | 9379 | 37516 | 7.09 | 22.56 |
 
-      Read: the cost is linear in **drawn** props (~7 µs each, `drawn` saturates
-      at ~950 because the culling drops the rest — 5000 props cost 1.4× the
-      1000-prop frame, not 5×), and linear in quads (~0.14 µs each on this
-      machine). **Ink is 78% of the quads** (4 per drawn slice against 1 for
-      the body): the outline pass is where the vertex work is. Live fps in the
-      same build was 75 / 74 at 1000 / 5000 — pinned to the display refresh,
-      so it measures nothing about this budget.
+      Read: the cost is linear in **drawn** props, and in quads, on both
+      machines — ~7 µs per drawn prop / 0.14 µs per quad on the MacBook Pro,
+      ~23.5 µs per drawn prop / 0.46 µs per quad on the Galaxy M34 (3.3× the
+      Mac per quad, same shape, so the Mac numbers transfer). `drawn`
+      saturates near 950 because the culling drops the rest: 5000 props cost
+      1.4× the 1000-prop frame, not 5×. **Ink is 78% of the quads** (4 per
+      drawn slice against 1 for the body) — the outline pass is where the
+      vertex work is. Predicted with ink at 1 quad per slice: 16.6 → ~7 ms
+      (1000 props) and 22.6 → ~9 ms (5000) on the M34.
 
-      Pending: the Android `bench` lines (the live fps there was 25 / 23 with
-      the counters in the footer: `cpu X ms`), and the Flutter / GPU versions
-      for both. Those go in this table as the real baseline.
+      Live fps in the same builds: 75 / 74 on the Mac at 1000 / 5000 (pinned
+      to the display refresh, measures nothing about this budget) and 25 / 23
+      on the Redmi Note 14. That Note 14 number is a different device from the
+      M34 above, so its gap to the bench is not yet a measurement: the live
+      fps + `cpu X ms` footer on the M34 is what will separate the renderer's
+      Dart time from the example's UI and compositing.
+
+      Pending: Flutter / GPU versions for both machines, and the live footer on
+      the M34.
 
 - [x] **Benchmark harness in the example** (0.9.7) — the Stress controls have
       a `bench` chip: every preset runs 130 frames (10 warm-up + 120 timed) at a
