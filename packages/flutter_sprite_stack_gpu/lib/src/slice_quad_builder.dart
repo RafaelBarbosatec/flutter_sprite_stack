@@ -327,17 +327,17 @@ class SliceQuadBatch {
     final v0 = -halfHeight;
     final v1 = halfHeight;
     _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform);
+        depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u1, v0, uvRect.right, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform);
+        depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform);
+        depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform);
+        depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform);
+        depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u0, v1, uvRect.left, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform);
+        depth, color, Offset.zero, 1, rollTransform, 0);
     _footprintQuadCount++;
   }
 
