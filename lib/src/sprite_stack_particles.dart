@@ -23,6 +23,8 @@ class SpriteStackParticle {
     required this.angle,
     required this.stack,
     required this.frame,
+    this.fadeIn = 0,
+    this.fadeOut = 0,
   });
 
   /// World position, in scene units (`z` is up).
@@ -50,6 +52,14 @@ class SpriteStackParticle {
 
   /// The frame of [stack] drawn (stack particles only).
   final int frame;
+
+  /// Fade-in and fade-out, as fractions of the lifetime, as passed to
+  /// [SpriteStackParticleSystem.emit]. A pixel particle's alpha runs over the
+  /// envelope they describe (already folded into [color]); a stack particle
+  /// dissolves its top slices over [fadeOut] instead, and a tool that draws
+  /// particles itself needs both numbers to reproduce either.
+  final double fadeIn;
+  final double fadeOut;
 
   /// Where in its life the particle is, `0` at birth to `1` at death.
   double get progress => life <= 0 ? 1 : (age / life).clamp(0.0, 1.0);
@@ -343,6 +353,8 @@ class SpriteStackParticleSystem {
       angle: _angle[index],
       stack: _stack[index],
       frame: _frame[index],
+      fadeIn: _fadeIn[index],
+      fadeOut: _fadeOut[index],
     );
   }
 

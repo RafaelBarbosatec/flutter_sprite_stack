@@ -1,3 +1,22 @@
+## 0.15.0 — 2026-12-22
+
+Additive release: the particle snapshot exposes its fade fractions, so a
+renderer that is not a `Canvas` can reproduce the fade-out of a stack
+particle.
+
+### Added
+
+- **`SpriteStackParticle.fadeIn` / `.fadeOut`** — the fractions passed to
+  `emit`, carried by the snapshot (default `0` when a snapshot is built by
+  hand). A pixel particle folds them into `color`'s alpha; a stack particle
+  dissolves its top slices over `fadeOut` instead, and drawing that needs the
+  fraction. The GPU renderer does exactly that.
+
+### Notes
+
+- Nothing else changes; `SpriteStackParticle` has the same fields as before
+  plus these two.
+
 ## 0.14.0 — 2026-12-22
 
 Additive release: `SpriteStackParticleSystem` — pooled particles in a scene.
