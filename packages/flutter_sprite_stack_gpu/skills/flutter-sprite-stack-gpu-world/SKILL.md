@@ -199,6 +199,13 @@ If the scene is over budget: raise `minimumProjectedPixels` (drop specks), keep
 7. **No web.** For a web build use the core `SpriteStackScene` (Canvas). If the
    game must run on both, put the renderer behind an interface and select at
    runtime with `kIsWeb`.
+8. **One `renderScene` per vsync — only the ticker paints.** The renderer keeps
+   a ring of two targets, so a second render in the same frame clears and
+   redraws the target still on screen: props flicker while dragging. Gesture
+   callbacks, chips and buttons must only change state (`yaw`, `zoom`, a
+   pending resize); the ticker paints the next frame. A `_renderOnce()` that
+   paints only when the ticker is still `null` (boot) is a good shape for it —
+   don't call `renderScene` from `onScaleUpdate`, `onTap` or `setState`.
 
 ## Validate before calling it done
 

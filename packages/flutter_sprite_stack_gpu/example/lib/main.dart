@@ -1211,10 +1211,23 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           _field?.update(dt);
       }
     }
-    _renderOnce();
+    _paintFrame();
   }
 
+  /// Asks for a frame. The ticker ([_onTick]) is the only thing that paints:
+  /// one `renderScene` per vsync.
+  ///
+  /// Rendering from a gesture callback as well put two frames into one vsync,
+  /// and the renderer keeps a ring of two targets: the second render cleared
+  /// and redrew the target still on screen and the props flickered while
+  /// dragging. State changes from gestures, chips and buttons are painted by
+  /// the next tick (the ticker runs even when the demo is paused). Before the
+  /// ticker exists, at boot, paint at once.
   void _renderOnce() {
+    if (_ticker == null) _paintFrame();
+  }
+
+  void _paintFrame() {
     final renderer = _renderer;
     if (renderer == null || !mounted) return;
 

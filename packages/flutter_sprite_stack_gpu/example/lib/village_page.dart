@@ -223,7 +223,6 @@ class _VillagePageState extends State<VillagePage>
         _fitOverview();
         _applyCamera();
       });
-      _renderOnce();
       _ticker = createTicker(_onTick)..start();
     } catch (error, stackTrace) {
       if (!mounted) return;
@@ -371,7 +370,6 @@ class _VillagePageState extends State<VillagePage>
           _applyCamera();
         }
       }
-      _renderOnce();
       return;
     }
     // One finger: a sideways drag turns the town, refitting the framing so the
@@ -383,7 +381,6 @@ class _VillagePageState extends State<VillagePage>
     });
     _fitOverview();
     _applyCamera();
-    _renderOnce();
   }
 
   /// Points the scene camera the way the follow toggle asks: the chase camera
@@ -423,7 +420,7 @@ class _VillagePageState extends State<VillagePage>
       _fps = _fps == 0 ? instant : _fps * 0.9 + instant * 0.1;
     }
     _step(delta.clamp(0.0, 0.1));
-    _renderOnce();
+    _paintFrame();
   }
 
   /// Walks the hero with the held input, picks its `idle` / `run` clip and,
@@ -484,7 +481,15 @@ class _VillagePageState extends State<VillagePage>
       ..yaw = _walker.yaw;
   }
 
-  void _renderOnce() {
+  /// Paints one frame — called by the ticker ([_onTick]) and nothing else.
+  ///
+  /// One `renderScene` per vsync is a hard rule: the renderer keeps a ring of
+  /// two targets, so a second render in the same frame clears and redraws the
+  /// target still on screen and the props flicker (they blinked while dragging
+  /// the overview, which used to render from the gesture callback too; the
+  /// chase camera never did and was fine). State changes from gestures, the
+  /// camera chip and Reset are painted by the next tick.
+  void _paintFrame() {
     final renderer = _renderer;
     final scene = _scene;
     if (renderer == null || scene == null || !mounted) return;
@@ -555,7 +560,6 @@ class _VillagePageState extends State<VillagePage>
     });
     _fitOverview();
     _applyCamera();
-    _renderOnce();
   }
 
   @override
@@ -618,9 +622,6 @@ class _VillagePageState extends State<VillagePage>
           _targetSize = next;
           _fitOverview();
           _applyCamera();
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _renderOnce();
-          });
         }
         final hint = _follow
             ? 'up / down: walk · left / right: turn'
@@ -673,7 +674,6 @@ class _VillagePageState extends State<VillagePage>
                                   _clearInput();
                                 });
                                 _applyCamera();
-                                _renderOnce();
                               },
                             ),
                             const Spacer(),
