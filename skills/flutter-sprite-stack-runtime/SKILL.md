@@ -256,6 +256,34 @@ and back walls. What works with one asset:
 If the front wall must occlude the player, split the cottage into two assets
 (back walls + front walls) and draw: back, player, front.
 
+## Particles (`SpriteStackParticleSystem`)
+
+```dart
+final smoke = SpriteStackParticleSystem(
+  capacity: 256,                 // fixed pool in typed arrays
+  gravity: const SpriteStackPoint(0, 0, 26), // rises: gravity is up
+  drag: 0.6,
+);
+scene.particles = smoke;         // painted depth-sorted with the props
+
+// Burst: one call. Continuous: emit() in an accumulator.
+smoke.emit(position: hit, count: 40, scatter: 70, spread: math.pi,
+    size: 2, color: const Color(0xFFFFD45A), life: 0.6);
+```
+
+- **Pixel particles** (default) are squares of `size` art pixels tinted by
+  `color` → `endColor` (no atlas); `fadeIn`/`fadeOut` are fractions of `life`.
+- **Stack particles** pass `stack:` (+ `frame:`): a `SpriteStack` drawn like a
+  tiny prop at the camera's yaw, `size`/`endSize` as art scale, and they
+  dissolve slice by slice (`SliceCut`) on fade-out instead of alpha.
+- `velocity` is the cone axis (up when zero), `scatter` its top kick speed,
+  `spread` its half-angle in radians; `radius` scatters the spawn over a ground
+  disc; `lifeJitter` / `speedJitter` / `sizeJitter` / `spinJitter` are fractions.
+- `paused`, `clear()`, `update(dt)`; the scene advances it too, and
+  `scene.stats.particles` counts the last frame.
+- Deterministic: `seed` replays a run exactly (the tests use it). A full pool
+  recycles the oldest slot round-robin.
+
 ## Groups — children that move on their own
 
 A strip turns as one; a group adds stacks that move by themselves (steering

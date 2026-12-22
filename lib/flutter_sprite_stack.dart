@@ -20,6 +20,7 @@ export 'src/sprite_stack_homography.dart';
 export 'src/sprite_stack_mesher.dart';
 export 'src/sprite_stack_motion.dart';
 export 'src/sprite_stack_painter.dart';
+export 'src/sprite_stack_particles.dart';
 export 'src/sprite_stack_point.dart';
 export 'src/sprite_stack_quality.dart';
 export 'src/sprite_stack_raycast.dart';

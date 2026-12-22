@@ -1,3 +1,35 @@
+## 0.14.0 — 2026-12-22
+
+Additive release: `SpriteStackParticleSystem` — pooled particles in a scene.
+
+### Added
+
+- **`SpriteStackParticleSystem`** — a fixed `capacity` of particles in typed
+  arrays, a seeded `math.Random`, `gravity`, `drag`, `paused` and `clear()`.
+  `emit(position:, count:, velocity:, scatter:, spread:, radius:, life:, size:,
+  endSize:, color:, endColor:, fadeIn:, fadeOut:, spin:, stack:, frame:, ...)`
+  spawns one particle or a burst; a continuous emitter is `emit` in an
+  accumulator over `rate * dt`. A full pool recycles its oldest slots
+  round-robin. `particleAt(i)` returns a `SpriteStackParticle` snapshot (tests,
+  tooling).
+- **Two particle kinds in one pool.** Pixel particles (the default) are
+  squares of `size` art pixels tinted by `color` → `endColor`, snapped to the
+  art-pixel grid — no atlas, no image. Stack particles pass a `SpriteStack`
+  (+ `frame`): drawn like a tiny prop at the camera's yaw, `size`/`endSize` as
+  the art scale, and they dissolve slice by slice (`SliceCut`) during the
+  fade-out instead of lowering an alpha.
+- **`scene.particles`** — the scene advances the system in `update(dt)` and
+  paints it in depth order with the props (`beginFrame` / `paintFarTo`), so
+  smoke behind a house is occluded by it. `scene.stats.particles` counts the
+  last frame; the still-frame cache hashes the system's `revision`, so a paused
+  system still caches and a moving one never replays a stale frame.
+
+### Notes
+
+- Nothing changes for scenes without a particle system.
+- Docs: a Particles section in the README and the scene guide, rows in the API
+  reference, the runtime skill's new Particles section.
+
 ## 0.13.0 — 2026-12-22
 
 Additive release: `SpriteStackScene.fitCamera` — the diorama overview camera.

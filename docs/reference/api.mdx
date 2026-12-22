@@ -129,6 +129,9 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `scene.paintCollisionDebug(canvas, size, ...)` | Draws every resolved collision box (and optionally a character circle) over a painted frame |
 | `scene.projectPoint(point, size)` | Projects any world point to screen, or `null` behind the camera; useful for overlays and hit testing |
 | `scene.fitCamera(points, size, yaw:, pitch:, margin:, distance:)` | Frames a whole scene like a diorama: solves the distance (far enough to read as parallel), the target pan and the zoom so every point fits the target; sets `scene.zoom` and returns it |
+| `SpriteStackParticleSystem(capacity:, seed:, gravity:, drag:)` | Pooled particle simulation: `emit(...)` a particle or a burst, `update(dt)`, `paused`, `clear()`, `particleAt(i)` for a snapshot |
+| `system.emit(position:, count:, velocity:, scatter:, spread:, radius:, life:, size:, endSize:, color:, endColor:, fadeIn:, fadeOut:, spin:, stack:, frame:)` | Emits pixel particles (colored squares, `size` in art pixels) or stack particles (`stack:` + `frame`, dissolved by slices on fade-out) |
+| `scene.particles` / `scene.stats.particles` | The system painted in depth order with the props, and how many the last frame drew |
 | `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
 | `scene.objectAt(screen, size, padding:, ignore:)` | The prop drawn under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
 | `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
