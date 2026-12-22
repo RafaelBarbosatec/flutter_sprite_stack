@@ -1169,7 +1169,9 @@ void main() {
         ],
       );
       final scene = SpriteStackScene(
-        camera: SpriteStackCamera.orbit(yaw: 0, pitch: 0, distance: 100),
+        // A top-down-ish pitch: at pitch 0 the slices are edge-on and paint no
+        // pixels, which would make the colour check meaningless.
+        camera: SpriteStackCamera.orbit(yaw: 0, pitch: 1, distance: 100),
         background: const ui.Color(0xFF000000),
         objects: [
           SpriteStackSceneObject(
