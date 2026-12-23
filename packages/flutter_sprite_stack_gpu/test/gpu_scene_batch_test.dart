@@ -571,14 +571,20 @@ void main() {
         plainObject,
       );
 
-      // The scene's offset moves the shadow by offset * scale screen pixels.
+      // The plain shadow sits at the anchor plus the default (+2, +3) art px,
+      // so the anchor itself is the plain centre minus that offset.
+      final anchorX = centreX(plain) - kGpuShadowOffsetX * plainScale;
+      final anchorY = centreY(plain) - kGpuShadowOffsetY * plainScale;
+
+      // The scene's offset replaces the default and moves the shadow by
+      // offset * scale screen pixels from the anchor.
       final sceneObject = SpriteStackSceneObject(stack: stack);
       final (moved, movedScale) = await shadowsFor(
         _scene([sceneObject])..shadowOffset = const ui.Offset(-4, 1),
         sceneObject,
       );
-      expect(centreX(moved), closeTo(centreX(plain) - 4 * movedScale, 1e-4));
-      expect(centreY(moved), closeTo(centreY(plain) + 1 * plainScale, 1e-4));
+      expect(centreX(moved), closeTo(anchorX - 4 * movedScale, 1e-4));
+      expect(centreY(moved), closeTo(anchorY + 1 * movedScale, 1e-4));
 
       // A prop's own offset beats the scene's.
       final propObject = SpriteStackSceneObject(
@@ -589,10 +595,8 @@ void main() {
         _scene([propObject])..shadowOffset = const ui.Offset(-4, 1),
         propObject,
       );
-      expect(
-          centreX(overridden), closeTo(centreX(plain) + 5 * propScale, 1e-4));
-      expect(
-          centreY(overridden), closeTo(centreY(plain) - 2 * propScale, 1e-4));
+      expect(centreX(overridden), closeTo(anchorX + 5 * propScale, 1e-4));
+      expect(centreY(overridden), closeTo(anchorY - 2 * propScale, 1e-4));
     });
 
     test('the shadow follows the scene flags, the prop flag and the atlas',
