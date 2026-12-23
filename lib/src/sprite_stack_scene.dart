@@ -976,6 +976,7 @@ class SpriteStackScene {
     double maxDistance = double.infinity,
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
+    int mask = kSpriteStackAllCollisionLayers,
   }) {
     final length = direction.distance;
     if (length < 1e-9 || maxDistance <= 0 || maxDistance.isNaN) return null;
@@ -986,6 +987,7 @@ class SpriteStackScene {
     for (final body in collisionBodies(
       ignore: ignore,
       stepHeight: stepHeight,
+      mask: mask,
     )) {
       final distance = body.rayDistance(
         origin,
@@ -1022,6 +1024,8 @@ class SpriteStackScene {
   ///   because its own body would stop the ray at its surface.
   /// * [stepHeight] leaves out bodies no taller than it, matching [move], so a
   ///   ray does not stop at a curb the character can walk over.
+  /// * [mask] keeps only bodies whose layer shares a bit with it; with none,
+  ///   every body is tested (see [SpriteStackCollider.layer]).
   ///
   /// ```dart
   /// final eye = player.position + const SpriteStackPoint(0, 0, 40);
@@ -1035,6 +1039,7 @@ class SpriteStackScene {
     SpriteStackSceneObject? ignore,
     Iterable<SpriteStackSceneObject> ignoreAll = const [],
     double stepHeight = 0,
+    int mask = kSpriteStackAllCollisionLayers,
   }) {
     final length = direction.length;
     if (length < 1e-9 || maxDistance <= 0 || maxDistance.isNaN) return null;
@@ -1045,6 +1050,7 @@ class SpriteStackScene {
       ignore: ignore,
       ignoreAll: ignoreAll,
       stepHeight: stepHeight,
+      mask: mask,
     )) {
       final distance = body.rayDistance3D(from, unit, maxDistance: maxDistance);
       if (distance == null) continue;
@@ -1068,7 +1074,9 @@ class SpriteStackScene {
   /// [ignore] is the observer and [ignoreAll] takes the rest — normally the
   /// target, whose own body would otherwise stop the line at its surface.
   /// [stepHeight] drops bodies short enough to walk over, so a curb does not
-  /// break sight.
+  /// break sight. [mask] tests only the bodies whose layer shares a bit with
+  /// it — a guard looking for the player ignores walls on another layer, or
+  /// sees only them.
   ///
   /// ```dart
   /// final seen = scene.hasLineOfSight(
@@ -1084,6 +1092,7 @@ class SpriteStackScene {
     SpriteStackSceneObject? ignore,
     Iterable<SpriteStackSceneObject> ignoreAll = const [],
     double stepHeight = 0,
+    int mask = kSpriteStackAllCollisionLayers,
   }) {
     final delta = to - from;
     final distance = delta.length;
@@ -1095,6 +1104,7 @@ class SpriteStackScene {
       ignore: ignore,
       ignoreAll: ignoreAll,
       stepHeight: stepHeight,
+      mask: mask,
     );
     return hit == null;
   }
@@ -1354,6 +1364,7 @@ class SpriteStackScene {
       height: height * scale,
       object: object,
       trigger: collider.trigger,
+      layer: collider.layer,
     );
   }
 
@@ -1372,11 +1383,17 @@ class SpriteStackScene {
   /// Trigger bodies (see [SpriteStackCollider.trigger]) are left out unless
   /// [includeTriggers] is set, which is what keeps [move], [blocks] and the
   /// rays from stopping on a checkpoint. [collisionsAt] asks for them.
+  ///
+  /// [mask] keeps only the bodies whose [SpriteStackCollider.layer] shares a
+  /// bit with it: `(mask & body.layer) != 0`. The default
+  /// ([kSpriteStackAllCollisionLayers]) is every bit set, so a scene that does
+  /// not use layers sees every body.
   List<SpriteStackCollisionBody> collisionBodies({
     SpriteStackSceneObject? ignore,
     Iterable<SpriteStackSceneObject> ignoreAll = const [],
     double stepHeight = 0,
     bool includeTriggers = false,
+    int mask = kSpriteStackAllCollisionLayers,
   }) {
     Set<SpriteStackSceneObject>? skipped;
     if (ignoreAll.isNotEmpty) {
@@ -1389,6 +1406,7 @@ class SpriteStackScene {
       final body = collisionBodyOf(object);
       if (body == null) continue;
       if (body.trigger && !includeTriggers) continue;
+      if ((mask & body.layer) == 0) continue;
       // A trigger is meant to be driven over, so stepHeight never hides one.
       if (!body.trigger && body.height <= stepHeight) continue;
       bodies.add(body);
@@ -1411,11 +1429,14 @@ class SpriteStackScene {
   /// * [ignore] skips one object, normally the character itself.
   /// * [stepHeight] leaves out blocking bodies no taller than it, matching
   ///   [move]. Triggers ignore it: they are meant to be driven over.
+  /// * [mask] keeps only the bodies whose layer shares a bit with it (see
+  ///   [SpriteStackCollider.layer]).
   List<SpriteStackCollisionBody> collisionsAt(
     SpriteStackPoint position, {
     double radius = 0,
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
+    int mask = kSpriteStackAllCollisionLayers,
   }) {
     final point = Offset(position.x, position.y);
     final hits = <SpriteStackCollisionBody>[];
@@ -1423,6 +1444,7 @@ class SpriteStackScene {
       ignore: ignore,
       stepHeight: stepHeight,
       includeTriggers: true,
+      mask: mask,
     )) {
       if (body.overlaps(point, radius)) hits.add(body);
     }
@@ -1581,6 +1603,7 @@ class SpriteStackScene {
     Offset capsuleAxis = Offset.zero,
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
+    int mask = kSpriteStackAllCollisionLayers,
   }) {
     final point = Offset(position.x, position.y);
     final half = capsuleAxis / 2;
@@ -1588,6 +1611,7 @@ class SpriteStackScene {
     for (final body in collisionBodies(
       ignore: ignore,
       stepHeight: stepHeight,
+      mask: mask,
     )) {
       if (capsule) {
         if (body.resolveCapsule(point - half, point + half, radius) != null) {
@@ -1669,10 +1693,15 @@ class SpriteStackScene {
     double stepHeight = 0,
     int maxSubsteps = 32,
     SpriteStackWorldBounds? bounds,
+    int mask = kSpriteStackAllCollisionLayers,
   }) {
     final start = Offset(position.x, position.y);
     final end = start + delta;
-    final bodies = collisionBodies(ignore: ignore, stepHeight: stepHeight);
+    final bodies = collisionBodies(
+      ignore: ignore,
+      stepHeight: stepHeight,
+      mask: mask,
+    );
 
     // The capsule's cap centres sit `capsuleAxis / 2` either side of the point
     // being moved; with a zero axis every branch below is the circle path.

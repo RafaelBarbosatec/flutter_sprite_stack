@@ -27,6 +27,7 @@ export 'src/sprite_stack_raycast.dart';
 export 'src/sprite_stack_scene.dart';
 export 'src/sprite_stack_sky.dart';
 export 'src/sprite_stack_socket.dart';
+export 'src/sprite_stack_state_machine.dart';
 export 'src/sprite_stack_volume.dart';
 export 'src/sprite_stack_widget.dart';
 export 'src/sprite_stack_world_bounds.dart';

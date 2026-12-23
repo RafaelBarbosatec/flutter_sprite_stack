@@ -176,7 +176,38 @@ A clip can also be a frame range of one sheet:
 | `clip`, `current`, `frameCount` | Active clip name, descriptor, frames |
 | `stop()`, `reset()`, `isPlaying`, `isFinished`, `elapsed` | Playback state |
 | `onComplete(clip)`, `onFrame(frame)` | Finish of a non-looping clip; visible frame changes |
+| `speed`, `reverse` | Rate multiplier (must be `> 0`) and playback direction; a reversed loop starts on frame 0 then walks back, a reversed one-shot starts on its last frame |
+| `SpriteStackClip(..., events: {2: 'attackHit'})`, `onEvent(name)` | Named frame events (clip-local frame index), fired for every frame the update crossed — a long `dt` does not skip them |
 | `stacks` | Distinct stacks the clips use, in clip order — `SpriteStackAtlas.pack(hero.stacks)` |
+
+### SpriteStackStateMachine
+
+States plus guarded transitions over an animator; implements
+`SpriteStackFramePlayer`, so `object.animation = machine` lets `scene.update(dt)`
+drive it.
+
+```dart
+final machine = SpriteStackStateMachine(hero)
+  ..addState('idle')
+  ..addState('run')
+  ..addState('attack', speed: 1.4)
+  ..addTransition('idle', 'run', when: (m) => m.isTrue('moving'))
+  ..addTransition('run', 'idle', when: (m) => !m.isTrue('moving'))
+  ..addTransition('idle', 'attack', onTrigger: 'attack')
+  ..addTransition('attack', 'idle', onComplete: true);
+
+machine.setParameter('moving', walking);
+machine.trigger('attack');   // one-shot, cleared at the end of the update
+machine.update(dt);
+```
+
+- `addState(name, {clip, speed, reverse, restart})` — clip defaults to `name`;
+  entering a state sets the animator's `speed`/`reverse` and calls `play`.
+- `addTransition(from, to, {when, onTrigger, onComplete})` — at least one
+  condition; first match in declaration order wins; one transition per update.
+- `setParameter`/`isTrue`/`number`/`trigger`/`isTriggered`/`state`/`isIn`.
+- Do not also set `animator.onComplete` or call `animator.update` when a
+  machine drives the animator.
 
 In a scene: `object.animation = hero`; `scene.update(dt)` steps it, copies
 `frame` and — when the clip changed stacks — points the prop at `hero.stack`
@@ -413,7 +444,7 @@ culling, collision and depth sorting. The sprite stack still draws.
 | `SpriteStackWorldBounds.rect(rect, {softMargin})` / `.circle(centre, radius, {softMargin})` | A playable region; a body may travel `softMargin` past the edge before the move is clamped |
 | `bounds.constrain(point, {radius})` / `.contains(...)` / `.penetrationOf(...)` | Clamp a ground point, or query it, without a move |
 | `blocks(position, {radius, ignore})` | `bool` — the same test `move` uses, for spawn checks |
-| `collisionBodies({ignore, ignoreAll, stepHeight, includeTriggers})` | The resolved `SpriteStackCollisionBody` list (triggers only with `includeTriggers`) |
+| `collisionBodies({ignore, ignoreAll, stepHeight, includeTriggers, mask})` | The resolved `SpriteStackCollisionBody` list (triggers only with `includeTriggers`; `mask` keeps bodies whose `layer` shares a bit) |
 | `collisionsAt(position, {radius, ignore, stepHeight})` | Bodies overlapping that circle, **triggers included** |
 | `update(dt)` / `time` | Scene clock: prop `time` (sway) and each prop's `animation` frame |
 | `collisionBodyOf(object)` | `SpriteStackCollisionBody?` for one prop |
@@ -534,7 +565,7 @@ Opt a prop into blocking by setting `object.collider`. Without one the prop is
 walk-through.
 
 `SpriteStackCollider({padding = 0, size, offset = Offset.zero, height,
-alphaThreshold = 128})`
+alphaThreshold = 128, trigger = false, layer = 1})`
 
 | Member | Meaning |
 | --- | --- |
@@ -543,6 +574,12 @@ alphaThreshold = 128})`
 | `offset` | Shift of the footprint centre in the prop's local frame; rotates with `yaw`. `zero` centres it on `object.position` |
 | `height` | Proxy height in art pixels; only used by `move(stepHeight:)` |
 | `alphaThreshold` | Alpha at or above which a voxel counts as solid when deriving the footprint |
+| `layer` | Bitmask of the collision layers the body belongs to (default `1`). Queries take `mask` and see it when `(mask & layer) != 0`; default mask is all bits (`kSpriteStackAllCollisionLayers`); `0` belongs to nothing |
+
+`mask` is accepted by `move`, `blocks`, `collisionsAt`, `raycast`,
+`raycastGround`, `hasLineOfSight`, `collisionBodies` and
+`SpriteStackCollisionTracker.updateAt`. Without it every body is considered,
+as before 0.17.
 
 By default the footprint is the tight bounds of the volume's solid voxels, so
 collision follows the geometry rather than the sprite pixels, is independent of

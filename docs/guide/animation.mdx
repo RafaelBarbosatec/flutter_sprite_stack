@@ -175,6 +175,64 @@ scene.objects.add(object);
 scene.update(dt);
 ```
 
+### Named frame events, speed and direction
+
+A clip can name frames — `events: {2: 'attackHit'}` — and the animator
+reports them through `onEvent`, walking every frame a long `dt` skipped instead
+of only the landing one (`onFrame` still reports the landing frame alone):
+
+```dart
+final attack = SpriteStackClip(
+  attackStack,
+  frameDuration: 0.05,
+  loop: false,
+  events: const {2: 'attackHit'},
+);
+hero.onEvent = (event) {
+  if (event == 'attackHit') hitTheEnemy();
+};
+```
+
+`speed` is a rate multiplier and `reverse` plays the clip backwards (a loop
+starts on frame 0 then walks back; a one-shot starts on its last frame and
+counts down to its first). Both live on the animator, so the canvas and the GPU
+renderers inherit them.
+
+### States and transitions (`SpriteStackStateMachine`)
+
+The animator leaves the `play(...)` decisions to you. When the character has
+more than a couple of clips — or a one-shot that must hand back — a state
+machine turns those decisions into data:
+
+```dart
+final machine = SpriteStackStateMachine(hero)
+  ..addState('idle')
+  ..addState('run')
+  ..addState('attack', speed: 1.4)
+  ..addTransition('idle', 'run', when: (m) => m.isTrue('moving'))
+  ..addTransition('run', 'idle', when: (m) => !m.isTrue('moving'))
+  ..addTransition('idle', 'attack', onTrigger: 'attack')
+  ..addTransition('attack', 'idle', onComplete: true);
+
+// Every tick:
+machine.setParameter('moving', walking);
+machine.trigger('attack');   // one-shot
+machine.update(dt);
+```
+
+| Member | Meaning |
+| --- | --- |
+| `addState(name, {clip, speed, reverse, restart})` | The clip defaults to the state name; entering sets the animator's `speed` / `reverse` and calls `play` |
+| `addTransition(from, to, {when, onTrigger, onComplete})` | Needs at least one condition; the first match in declaration order wins, one transition per update |
+| `setParameter(key, value)` / `isTrue(key)` / `number(key)` | Parameters read by `when` |
+| `trigger(name)` / `isTriggered(name)` | One-shot triggers, cleared at the end of the update |
+| `state` / `isIn(name)` | Where the machine is (`null` before the first update) |
+
+The machine implements `SpriteStackFramePlayer`, so assign it to the prop and
+let the scene drive it: `object.animation = machine; scene.update(dt);`. Do not
+also call `animator.update` yourself, and do not set `hero.onComplete` to hand
+over clips by hand — the machine reads `hero.isFinished` to take a transition.
+
 ---
 
 ## 2. Removing stack parts with `SliceCut` (Cutaway Effect)

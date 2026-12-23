@@ -143,6 +143,7 @@ class SpriteStackCollisionTracker {
     double radius = 0,
     SpriteStackSceneObject? ignore,
     double stepHeight = 0,
+    int mask = kSpriteStackAllCollisionLayers,
   }) =>
       update(
         scene.collisionsAt(
@@ -150,6 +151,7 @@ class SpriteStackCollisionTracker {
           radius: radius,
           ignore: ignore,
           stepHeight: stepHeight,
+          mask: mask,
         ),
       );
 

@@ -13,8 +13,9 @@ import 'demo_shadow.dart';
 /// 4–11 are one eight-frame run cycle (thighs and bent arms swinging opposite,
 /// knees folding on the recovery swing, a forward lean). The two
 /// [SpriteStackClip]s take different frame ranges of the same [SpriteStack], so
-/// [SpriteStackAnimator] switches animation with `play('idle')` /
-/// `play('run')` — no second strip, no re-render code.
+/// [SpriteStackAnimator] switches animation without a second strip or any
+/// re-render code: a [SpriteStackStateMachine] on top of it moves between
+/// `idle` and `run` on the `moving` parameter, and the scene clock steps it.
 ///
 /// The hero runs back and forth along the plate while `run` is active and
 /// faces the camera when stopped; dragging turns the camera. This is the
@@ -47,7 +48,7 @@ class _HeroScreenState extends State<HeroScreen>
   late final Ticker _ticker;
   final ValueNotifier<int> _repaint = ValueNotifier<int>(0);
 
-  SpriteStackAnimator? _animator;
+  SpriteStackStateMachine? _machine;
   SpriteStackSceneObject? _hero;
   Object? _error;
   bool _loading = true;
@@ -111,12 +112,19 @@ class _HeroScreenState extends State<HeroScreen>
           frameDuration: _runFrameDuration,
         ),
       });
+      // Two states over the animator: the `moving` parameter swaps them, and
+      // the scene clock steps the machine (it is a SpriteStackFramePlayer).
+      final machine = SpriteStackStateMachine(animator)
+        ..addState('idle')
+        ..addState('run')
+        ..addTransition('idle', 'run', when: (m) => m.isTrue('moving'))
+        ..addTransition('run', 'idle', when: (m) => !m.isTrue('moving'));
       final hero = SpriteStackSceneObject(
         stack: stack,
         position: const SpriteStackPoint(-_pathHalf, 0, 0),
         yaw: -math.pi / 2,
         shadowColor: kDemoShadow,
-        animation: animator,
+        animation: machine,
       );
       if (!mounted) {
         stack.dispose();
@@ -124,7 +132,7 @@ class _HeroScreenState extends State<HeroScreen>
       }
       _scene.objects.add(hero);
       setState(() {
-        _animator = animator;
+        _machine = machine;
         _hero = hero;
         _loading = false;
       });
@@ -144,13 +152,13 @@ class _HeroScreenState extends State<HeroScreen>
     _last = elapsed;
 
     final hero = _hero;
-    final animator = _animator;
-    if (hero != null && animator != null) {
+    final machine = _machine;
+    if (hero != null && machine != null) {
       // A stalled frame (resume from background, first tick) must not
       // teleport the hero across the plate.
       final dt = delta.clamp(0.0, 0.1);
+      machine.setParameter('moving', _running);
       if (_running) {
-        animator.play('run');
         var x = hero.position.x + _direction * _runSpeed * dt;
         if (x.abs() > _pathHalf) {
           x = x.sign * _pathHalf;
@@ -161,11 +169,11 @@ class _HeroScreenState extends State<HeroScreen>
           // The prop's art faces +y; a quarter turn makes it face +-x.
           ..yaw = _direction > 0 ? -math.pi / 2 : math.pi / 2;
       } else {
-        animator.play('idle');
         // Stand facing the camera (the prop faces +y at yaw 0).
         hero.yaw = math.pi + _scene.camera.yaw;
       }
-      // Steps the clip and copies the current frame (and stack) into the prop.
+      // Steps the machine (which steps the animator) and copies the current
+      // frame — and stack, when the state changed clip — into the prop.
       _scene.update(dt);
     }
 
@@ -186,7 +194,7 @@ class _HeroScreenState extends State<HeroScreen>
 
   @override
   Widget build(BuildContext context) {
-    final animator = _animator;
+    final machine = _machine;
     return Scaffold(
       appBar: AppBar(title: const Text('Hero (idle / run)')),
       body: Column(
@@ -224,13 +232,14 @@ class _HeroScreenState extends State<HeroScreen>
                         ),
                       ),
                     )
-                  else if (animator != null)
+                  else if (machine != null)
                     Positioned(
                       left: 12,
                       bottom: 12,
                       child: _StatusPill(
-                        text: 'clip ${animator.clip} · '
-                            'frame ${animator.frame} / ${animator.frameCount}',
+                        text: 'state ${machine.state} · '
+                            'frame ${machine.frame} / '
+                            '${machine.animator.frameCount}',
                       ),
                     ),
                 ],

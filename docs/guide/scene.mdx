@@ -567,6 +567,41 @@ Two details worth knowing:
 - Triggers ignore `stepHeight`: a low pad is still reported to a character that
   walks over it, which is the point. Walls keep the `stepHeight` behaviour.
 
+### Collision layers
+
+Every collider belongs to a **layer** (a bitmask, default `1`), and every query
+takes a **mask**: a body is considered when `(mask & body.layer) != 0`. With no
+mask given a query sees every body, so a scene that never sets a layer behaves
+exactly as before.
+
+```dart
+const wall = 1 << 0, enemy = 1 << 1, player = 1 << 2, shot = 1 << 3;
+
+SpriteStackSceneObject(
+  stack: robot,
+  collider: const SpriteStackCollider(layer: enemy),
+);
+
+// The shot flies over the scenery and stops on enemies:
+scene.raycast(eye, aim, maxDistance: 400, mask: enemy);
+
+// NPCs walk through each other but not through walls:
+scene.move(npc.position, delta: step, radius: 8, mask: wall);
+
+// Only the player trips this pad:
+SpriteStackSceneObject(
+  stack: pad,
+  collider: const SpriteStackCollider(size: Size(64, 64), trigger: true, layer: player),
+);
+final contacts = scene.collisionsAt(player.position, radius: 10, mask: player);
+```
+
+`mask` is accepted by `move`, `blocks`, `collisionsAt`, `raycast`,
+`raycastGround`, `hasLineOfSight`, `collisionBodies` and
+`SpriteStackCollisionTracker.updateAt`. A layer of `0` belongs to nothing: no
+query sees that body. `kSpriteStackDefaultCollisionLayer` is the default `1`,
+`kSpriteStackAllCollisionLayers` is the default mask (`-1`, every bit).
+
 ### Where the footprint comes from
 
 `SpriteStackCollider()` derives the footprint from `stack.toVolume()`: the tight

@@ -118,11 +118,11 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `scene.sliceLodPixels` | Maximum screen distance between drawn slices when `sliceLod` is on (default `1`) |
 | `SpriteStackSceneObject.sliceStep` | Manual slice decimation for one prop; `null` lets the scene choose |
 | `scene.collisionBodyOf(object)` | Resolves one prop's `collider` to a world-space body, or `null` |
-| `scene.collisionBodies(ignore:, ignoreAll:, stepHeight:, includeTriggers:)` | Every blocking body, skipping `ignore`/`ignoreAll` and bodies no taller than `stepHeight`; triggers only with `includeTriggers` |
-| `scene.blocks(position, radius:, capsuleAxis:, ignore:, stepHeight:)` | Whether a ground circle — or capsule, with `capsuleAxis` — overlaps a blocking body |
-| `scene.collisionsAt(position, radius:, ignore:, stepHeight:)` | The bodies (and props) overlapping a ground circle, **including triggers** |
+| `scene.collisionBodies(ignore:, ignoreAll:, stepHeight:, includeTriggers:, mask:)` | Every blocking body, skipping `ignore`/`ignoreAll`, bodies no taller than `stepHeight` and bodies whose `layer` misses `mask`; triggers only with `includeTriggers` |
+| `scene.blocks(position, radius:, capsuleAxis:, ignore:, stepHeight:, mask:)` | Whether a ground circle — or capsule, with `capsuleAxis` — overlaps a blocking body |
+| `scene.collisionsAt(position, radius:, ignore:, stepHeight:, mask:)` | The bodies (and props) overlapping a ground circle, **including triggers** |
 | `scene.update(dt)` / `scene.time` | Advances the scene clock: prop `time` (sway), each prop's `animation` frame and — when the player changed stacks — its `stack` |
-| `scene.move(position, delta:, radius:, capsuleAxis:, ignore:, stepHeight:, maxSubsteps:, bounds:)` | Sweeps a ground circle — or a capsule, with `capsuleAxis` — sliding along bodies and staying inside the optional world bounds; returns a `SpriteStackMoveResult` |
+| `scene.move(position, delta:, radius:, capsuleAxis:, ignore:, stepHeight:, maxSubsteps:, bounds:, mask:)` | Sweeps a ground circle — or a capsule, with `capsuleAxis` — sliding along bodies and staying inside the optional world bounds; returns a `SpriteStackMoveResult` |
 | `SpriteStackWorldBounds.rect(rect, softMargin:)` / `.circle(centre, radius, softMargin:)` | A playable region. A body may travel `softMargin` past the edge before the move is clamped; the penetration is reported either way |
 | `bounds.constrain(point, radius:)` | Clamps a ground point to the region and returns a `SpriteStackWorldBoundsResult` |
 | `bounds.contains(point, radius:)` / `.penetrationOf(point, radius:)` | Containment and distance outside, without allocating a result |
@@ -135,9 +135,9 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `scene.particles` / `scene.stats.particles` | The system painted in depth order with the props, and how many the last frame drew |
 | `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
 | `scene.objectAt(screen, size, padding:, ignore:)` | The prop drawn under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
-| `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
-| `scene.raycast(from, direction, maxDistance:, ignore:, ignoreAll:, stepHeight:)` | The same, in 3D: the ray is used at its real height and may point up or down |
-| `scene.hasLineOfSight(from, to, ignore:, ignoreAll:, stepHeight:)` | Whether a straight line between two world points arrives without entering a body |
+| `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:, mask:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
+| `scene.raycast(from, direction, maxDistance:, ignore:, ignoreAll:, stepHeight:, mask:)` | The same, in 3D: the ray is used at its real height and may point up or down |
+| `scene.hasLineOfSight(from, to, ignore:, ignoreAll:, stepHeight:, mask:)` | Whether a straight line between two world points arrives without entering a body |
 | `scene.inFieldOfView(origin, direction, target, halfAngle:, maxDistance:)` | Whether a target sits inside a cone; pure geometry, composes with `hasLineOfSight` |
 | `SpriteStackFollowCamera.update(camera, subject:, yaw:, velocity:, dt:)` | Moves the camera target and yaw towards a subject |
 | `SpriteStackFollowCamera.forwardOf(yaw)` | World direction a prop faces (front is `+Y`) |
@@ -151,16 +151,18 @@ box from `heightFor` is used instead, which is close enough to look right.
 
 | Member | Meaning |
 | --- | --- |
-| `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:, trigger:)` | Authored on `object.collider`; all lengths in art pixels, scaled by `object.scale` |
+| `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:, trigger:, layer:)` | Authored on `object.collider`; all lengths in art pixels, scaled by `object.scale` |
 | `SpriteStackCollider.trigger` | `true` makes the proxy a trigger: `collisionsAt` reports it, but `move`, `blocks` and the rays skip it |
+| `SpriteStackCollider.layer` | Bitmask of the layers the body belongs to (default `kSpriteStackDefaultCollisionLayer`, bit 0). A query's `mask` keeps it when `(mask & layer) != 0`; the default mask is every bit (`kSpriteStackAllCollisionLayers`); layer `0` belongs to nothing |
 | `SpriteStackCollider.size` | Explicit footprint (`width` × slice `y` depth). `null` derives it from the stack volume |
 | `SpriteStackCollider.padding` | Extra margin around the footprint, art pixels |
 | `SpriteStackCollider.offset` | Footprint centre offset from the prop's `position`, prop-local art pixels: `+y` is forward |
 | `SpriteStackCollider.height` | Proxy height, art pixels; `null` derives it from the volume (unlimited with an explicit `size`) |
 | `SpriteStackCollider.alphaThreshold` | Alpha that counts as solid when reading the volume (default `128`) |
-| `SpriteStackCollisionBody(center:, halfWidth:, halfDepth:, yaw:, height:, object:, trigger:)` | A resolved, world-space box on the ground plane |
+| `SpriteStackCollisionBody(center:, halfWidth:, halfDepth:, yaw:, height:, object:, trigger:, layer:)` | A resolved, world-space box on the ground plane |
 | `body.object` | The `SpriteStackSceneObject` this box belongs to (`null` on hand-built bodies) |
 | `body.trigger` | Whether this box is a trigger volume (`collisionsAt` only) |
+| `body.layer` | The collider's layer bits |
 | `body.overlaps(point, radius)` | Circle vs rotated box test |
 | `body.resolve(point, radius)` | Closest position outside the box, or `null` |
 | `body.resolveCapsule(from, to, radius)` | Translation that pushes the capsule whose centre line runs `from`..`to` out of the box, or `null` |
@@ -173,7 +175,7 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `SpriteStackMoveResult.bounds` / `.leftBounds` / `.clampedToBounds` | The final position against the world bounds (or `null`), whether it ended outside, and whether the hard edge stopped it |
 | `SpriteStackMoveResult.hitObjects` / `.firstHit` | The distinct props behind `hits`, in first-contact order |
 | `SpriteStackSceneObject.userData` | Free slot for your model/entity/id; copied through to collision bodies |
-| `SpriteStackSceneObject.animation` | Optional `SpriteStackFramePlayer` (`SpriteStackAnimation` or `SpriteStackAnimator`) advanced by `scene.update(dt)`, which copies its frame into `object.frame` and its stack into `object.stack` |
+| `SpriteStackSceneObject.animation` | Optional `SpriteStackFramePlayer` (`SpriteStackAnimation`, `SpriteStackAnimator` or `SpriteStackStateMachine`) advanced by `scene.update(dt)`, which copies its frame into `object.frame` and its stack into `object.stack` |
 | `SpriteStackSceneObject.stack` | Mutable: point it at another strip to change the prop's animation; the cached collision volume is dropped and rebuilt on demand |
 | `SpriteStackCollisionTracker.updateMove(move)` / `.updateAt(scene, position, ...)` | Advance the contact set and return entered/stayed/exited props |
 | `SpriteStackCollisionReport.entered` / `.stayed` / `.exited` | Props that started, continued and stopped being touched |
@@ -243,15 +245,50 @@ clock.
 
 | Member | Meaning |
 | --- | --- |
-| `SpriteStackAnimator(clips, {clip, autoPlay = true})` | `clips` maps a name to a `SpriteStackClip`; `clip` picks the initial one (default: first key) |
-| `SpriteStackClip(stack, {firstFrame, frameCount, frameDuration, loop, pingPong})` | One clip; `lastFrame` is its last row in `stack` |
+| `SpriteStackAnimator(clips, {clip, autoPlay = true, speed = 1, reverse = false})` | `clips` maps a name to a `SpriteStackClip`; `clip` picks the initial one (default: first key) |
+| `SpriteStackClip(stack, {firstFrame, frameCount, frameDuration, loop, pingPong, events})` | One clip; `lastFrame` is its last row in `stack`; `events` names frames (clip-local index → name) |
 | `play(name, {restart = false})` | Switch clip (new clip starts at frame 0); same running clip keeps its clock; `restart` rewinds; a finished non-looping clip restarts |
 | `clip` / `current` / `frameCount` | Active clip name, its descriptor and how many frames it plays |
 | `stack` / `frame` | The active clip's stack and absolute frame — the pair to draw (also `SpriteStackFramePlayer`) |
 | `update(dt)` / `stop()` / `reset()` | Advance, pause, rewind-and-pause |
+| `speed` / `reverse` | Rate multiplier and playback direction (`reverse` walks loops backwards; a reversed one-shot starts on its last frame) |
 | `onComplete(clip)` | Once when a `loop: false` clip reaches its last frame; call `play(...)` there to hand over |
-| `onFrame(frame)` | After each update that changes the visible frame |
+| `onFrame(frame)` | After each update that changes the visible frame (the landing frame only) |
+| `onEvent(name)` | Every frame event crossed by the update, including the frames a long `dt` skipped; backwards with `reverse` |
 | `stacks` | The distinct stacks the clips use, in clip order — for `SpriteStackAtlas.pack` |
+
+### States and transitions: `SpriteStackStateMachine`
+
+Drives an animator through named states with guarded transitions. It
+implements `SpriteStackFramePlayer`, so `object.animation = machine` lets
+`scene.update(dt)` step it — do not also call `animator.update` yourself.
+
+```dart
+final machine = SpriteStackStateMachine(hero)
+  ..addState('idle')
+  ..addState('run')
+  ..addState('attack', speed: 1.4)
+  ..addTransition('idle', 'run', when: (m) => m.isTrue('moving'))
+  ..addTransition('run', 'idle', when: (m) => !m.isTrue('moving'))
+  ..addTransition('idle', 'attack', onTrigger: 'attack')
+  ..addTransition('attack', 'idle', onComplete: true);
+
+machine.setParameter('moving', walking);
+machine.trigger('attack');
+machine.update(dt);
+```
+
+| Member | Meaning |
+| --- | --- |
+| `SpriteStackStateMachine(animator, {initial})` | `initial` defaults to the first state declared |
+| `addState(name, {clip, speed = 1, reverse = false, restart = false})` | Clip defaults to the state name; entering sets the animator's `speed` / `reverse` and calls `play` |
+| `addTransition(from, to, {when, onTrigger, onComplete})` | Needs at least one condition; first match in declaration order wins, at most one per update |
+| `setParameter(key, value)` / `parameter(key)` / `removeParameter(key)` | Parameters read by `when` |
+| `isTrue(key)` / `number(key)` | Boolean and numeric parameter readers (defaults `false` / `0`) |
+| `trigger(name)` / `isTriggered(name)` | One-shot triggers, cleared at the end of the update |
+| `update(dt)` | Steps the animator, then applies a transition |
+| `state` / `isIn(name)` | Current state (`null` before the first update) |
+| `stack` / `frame` / `isPlaying` / `isFinished` / `elapsed` | Delegated to the animator |
 
 ## Motion
 

@@ -5,6 +5,15 @@ import 'sprite_stack_point.dart';
 import 'sprite_stack_scene.dart';
 import 'sprite_stack_world_bounds.dart';
 
+/// The layer a [SpriteStackCollider] belongs to when it does not pick one:
+/// bit 0. Everything collides with everything by default, so an existing scene
+/// keeps behaving the same.
+const int kSpriteStackDefaultCollisionLayer = 1;
+
+/// The mask a query uses when it does not pick one: every bit set (`-1`), so
+/// every collider is considered.
+const int kSpriteStackAllCollisionLayers = -1;
+
 /// Collision proxy authored on a `SpriteStackSceneObject`.
 ///
 /// A prop with a collider blocks movement; a prop without one is walk-through.
@@ -36,6 +45,7 @@ class SpriteStackCollider {
     this.height,
     this.alphaThreshold = 128,
     this.trigger = false,
+    this.layer = kSpriteStackDefaultCollisionLayer,
   });
 
   /// Extra margin around the footprint, in art pixels.
@@ -99,6 +109,29 @@ class SpriteStackCollider {
   /// Triggers ignore `stepHeight`: they are meant to be driven/walked over.
   final bool trigger;
 
+  /// Bitmask of the collision layers this body belongs to.
+  ///
+  /// Queries take a `mask` and only see bodies where `(mask & layer) != 0`;
+  /// with no mask given a query sees every body, so a scene that never sets a
+  /// layer behaves exactly as before. Use it to let a projectile fly over
+  /// scenery but stop on enemies, to keep NPCs from pushing each other, or to
+  /// let only the player trip a trigger:
+  ///
+  /// ```dart
+  /// const wall = 1 << 0, enemy = 1 << 1, player = 1 << 2, shot = 1 << 3;
+  ///
+  /// SpriteStackSceneObject(
+  ///   stack: robot,
+  ///   collider: const SpriteStackCollider(layer: enemy),
+  /// );
+  ///
+  /// // The shot ignores walls and enemies it is not aimed at:
+  /// scene.raycast(eye, aim, mask: wall | enemy);
+  /// ```
+  ///
+  /// A layer of `0` belongs to nothing: no query sees it.
+  final int layer;
+
   /// Whether this collider can be resolved without a volume.
   bool get hasExplicitFootprint => size != null;
 }
@@ -121,6 +154,7 @@ class SpriteStackCollisionBody {
     this.height = double.infinity,
     this.object,
     this.trigger = false,
+    this.layer = kSpriteStackDefaultCollisionLayer,
   });
 
   /// Centre of the footprint on the ground plane, in world units.
@@ -162,6 +196,10 @@ class SpriteStackCollisionBody {
   /// sight skip triggers; [SpriteStackScene.collisionsAt] returns them, which
   /// is how a checkpoint or a boost pad notices the body inside it.
   final bool trigger;
+
+  /// Copied from [SpriteStackCollider.layer]: the bits this body belongs to.
+  /// A query's `mask` keeps the bodies where `(mask & layer) != 0`.
+  final int layer;
 
   /// Whether the box has no area and can never block anything.
   bool get isDegenerate => halfWidth <= 0 || halfDepth <= 0;
