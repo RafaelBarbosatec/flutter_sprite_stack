@@ -121,12 +121,14 @@ void main() {
     test('a group throws its union shadow with the same offset', () async {
       final stack = await _pixelStack();
       final group = SpriteStackGroup(stack);
-      final right =
-          _greenBounds(await _renderGroup(group, const Offset(14, 0)));
+      final right = _greenBounds(
+        await _renderGroup(group, shadowOffset: const Offset(14, 0)),
+      );
       expect(right, isNotNull);
       expect(right!.left, greaterThan(100), reason: 'shadow to the right');
-      final left =
-          _greenBounds(await _renderGroup(group, const Offset(-14, 0)));
+      final left = _greenBounds(
+        await _renderGroup(group, shadowOffset: const Offset(-14, 0)),
+      );
       expect(left, isNotNull);
       expect(left!.right, lessThan(100), reason: 'shadow to the left');
       stack.dispose();

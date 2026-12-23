@@ -967,11 +967,11 @@ class SpriteStack {
     // Extra room only when the light moves the shadow further than the
     // default (2, 3) the buffer was laid out for, so the default frame stays
     // pixel-identical.
-    final shadowShift = shadow
+    final int shadowShift = shadow
         ? math.max(shadowOffset.dx.abs(), shadowOffset.dy.abs()).ceil()
         : 0;
-    final shadowPad =
-        shadow ? (n * 1.4).ceil() + math.max(0, shadowShift - 3) : 0;
+    final int extraPad = shadowShift > 3 ? shadowShift - 3 : 0;
+    final int shadowPad = shadow ? (n * 1.4).ceil() + extraPad : 0;
     final cw = diag + 16 + shadowPad * 2;
     final ch =
         (diag * squash).ceil() + liftMax + 20 + (shadowPad * squash).ceil();
