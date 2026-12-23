@@ -10,10 +10,10 @@ description: SpriteStack, SpriteStackPainter, SpriteStackAnimation and SpriteSta
 | `SpriteStack.load(path, sliceCount:)` | Loads a strip from a Flutter asset |
 | `SpriteStack.decode(bytes, sliceCount:)` | Decodes a strip from memory |
 | `SpriteStack.fromImage(image, sliceCount:)` | Wraps an already decoded `ui.Image` |
-| `render(canvas, position:, yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, sliceStep:, paint:, outline:, shadow:, outlineColor:, shadowColor:)` | Draws the stack |
+| `render(canvas, position:, yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, sliceStep:, paint:, outline:, shadow:, outlineColor:, shadowColor:, shadowOffset:)` | Draws the stack |
 | `sliceWidth`, `sliceHeight`, `sliceSize`, `sliceCount` | Strip geometry |
 | `heightFor(pitch:, spacing:)` | Rendered height in source pixels |
-| `boundsFor(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, outline:, shadow:)` | Projected bounds: `size` + `ground` point; the envelope is rotated by `roll` |
+| `boundsFor(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, outline:, shadow:, shadowOffset:)` | Projected bounds: `size` + `ground` point; the envelope is rotated by `roll` |
 | `bake(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, frame:, ...)` | Renders once into a `BakedSpriteStack` (a `Picture`: a display list) |
 | `bakeImage(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, frame:, ...)` | Rasterises once into a `BakedSpriteStackImage` (a `ui.Image` texture) |
 | `withPalette({argb: argb})` | New stack with exact ARGB colour substitutions |
@@ -60,6 +60,7 @@ collapses to nothing.
 | `shadow` | `true` | Projected ground shadow |
 | `outlineColor` | `0xFF181C24` | Outline ink color |
 | `shadowColor` | `0xFFBAC6D4` | Ground shadow color |
+| `shadowOffset` | `Offset(2, 3)` | Where the light throws the ground shadow, art pixels. A few pixels each way reads as a sun; the shadow is translated, not stretched |
 | `paint` | `null` | Optional paint, e.g. a color filter for the body |
 | `pixelSnap` | `true` | Rounds the ground anchor (and fallback lifts) to whole pixels |
 | `frame` | `0` | Atlas row to draw (clamped to `frameCount - 1`) |
@@ -187,6 +188,7 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `scene.applyDetail(detail)` | Writes a preset into the scene's switches |
 | `scene.outlineMinimumPixels` / `shadowMinimumPixels` | Props smaller than this on both axes skip that pass (`0` = never) |
 | `scene.drawOutlines` / `drawShadows` | Whole-pass switches |
+| `scene.shadowOffset` / `object.shadowOffset` | Where the light throws the ground shadows, art pixels (`(2, 3)` by default); the prop override wins |
 | `scene.cacheStillFrames` | Replays the last frame while nothing that affects it changes |
 | `scene.stillFrameHits` | How many paints came from the cache |
 | `scene.clearStillCache()` | Drops the cached frame |

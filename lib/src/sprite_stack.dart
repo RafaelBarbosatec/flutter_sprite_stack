@@ -427,6 +427,10 @@ class SpriteStack {
   /// device pixel grid instead of blurring every edge.
   /// [outlineColor] and [shadowColor] control those two passes; the shadow
   /// defaults to black at 33% alpha, which reads on a bright or a dark ground.
+  /// [shadowOffset] is where the ground shadow is thrown, in art pixels:
+  /// `(2, 3)` (down-right) by default. Turn it to move the light — the shadow
+  /// is the prop's ground silhouette translated, not stretched, so a few art
+  /// pixels each way reads as a sun; a long offset reads as a detached blob.
   /// [frame] selects the row of a frame atlas; it is clamped to the available
   /// frames and ignored when [frameCount] is `1`.
   /// [motion] deforms each slice (sway, lean); [time] is the clock it reads, in
@@ -467,6 +471,7 @@ class SpriteStack {
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
     Color shadowColor = const Color(0x55000000),
+    Offset shadowOffset = const Offset(2, 3),
     double roll = 0,
     double rollPivot = 0,
     int sliceStep = 1,
@@ -525,6 +530,7 @@ class SpriteStack {
         pixelSnap: pixelSnap,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
+        shadowOffset: shadowOffset,
         sliceStep: sliceStep,
       );
     } else {
@@ -545,6 +551,7 @@ class SpriteStack {
         pixelSnap: pixelSnap,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
+        shadowOffset: shadowOffset,
         sliceStep: sliceStep,
       );
     }
@@ -562,8 +569,9 @@ class SpriteStack {
   /// final rect = bounds.rectAt(groundPosition);
   /// ```
   ///
-  /// The ground shadow is included vertically (but not its 2 px sideways
-  /// offset) when [shadow] is `true`, so culling never clips the drop shadow.
+  /// The ground shadow is included vertically (by [shadowOffset]'s `dy`, but
+  /// not its sideways `dx`) when [shadow] is `true`, so culling never clips the
+  /// drop shadow.
   /// The software rasterizer rounds the lift per slice, so allow one pixel of
   /// slack.
   ///
@@ -578,6 +586,7 @@ class SpriteStack {
     SliceCut? cut,
     bool outline = true,
     bool shadow = true,
+    Offset shadowOffset = const Offset(2, 3),
     double roll = 0,
     double rollPivot = 0,
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
@@ -601,8 +610,11 @@ class SpriteStack {
 
     // Distance from the top of the bounds down to the ground point.
     final above = lift + projectedSliceHeight + grow;
-    // Outline below the feet plus the projected ground shadow (+3 source px).
-    final below = grow + (shadow ? 3 + projectedSliceHeight / 2 : 0.0);
+    // Outline below the feet plus the projected ground shadow.
+    final below = grow +
+        (shadow
+            ? math.max(0.0, shadowOffset.dy) + projectedSliceHeight / 2
+            : 0.0);
 
     final boxW = width * scale;
     final boxH = (above + below) * scale;
@@ -680,6 +692,7 @@ class SpriteStack {
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
     Color shadowColor = const Color(0x55000000),
+    Offset shadowOffset = const Offset(2, 3),
     double roll = 0,
     double rollPivot = 0,
     int sliceStep = 1,
@@ -704,6 +717,7 @@ class SpriteStack {
       pixelSnap: pixelSnap,
       outlineColor: outlineColor,
       shadowColor: shadowColor,
+      shadowOffset: shadowOffset,
       roll: roll,
       rollPivot: rollPivot,
       sliceStep: sliceStep,
@@ -719,6 +733,7 @@ class SpriteStack {
         cut: cut,
         outline: outline,
         shadow: shadow,
+        shadowOffset: shadowOffset,
         roll: roll,
         rollPivot: rollPivot,
         anchor: anchor,
@@ -934,6 +949,7 @@ class SpriteStack {
     required bool pixelSnap,
     required Color outlineColor,
     required Color shadowColor,
+    required Offset shadowOffset,
     required int sliceStep,
   }) {
     final argbPixels = _argbPixels!;
@@ -948,7 +964,14 @@ class SpriteStack {
 
     final diag = math.sqrt((w * w + h * h).toDouble()).ceil() + 6;
     final liftMax = ((n - 1) * spacing).ceil();
-    final shadowPad = shadow ? (n * 1.4).ceil() : 0;
+    // Extra room only when the light moves the shadow further than the
+    // default (2, 3) the buffer was laid out for, so the default frame stays
+    // pixel-identical.
+    final shadowShift = shadow
+        ? math.max(shadowOffset.dx.abs(), shadowOffset.dy.abs()).ceil()
+        : 0;
+    final shadowPad =
+        shadow ? (n * 1.4).ceil() + math.max(0, shadowShift - 3) : 0;
     final cw = diag + 16 + shadowPad * 2;
     final ch =
         (diag * squash).ceil() + liftMax + 20 + (shadowPad * squash).ceil();
@@ -976,16 +999,17 @@ class SpriteStack {
       var shadowMaxX = -1;
       var shadowMaxY = -1;
 
-      // 1. Projected ground shadow: the union footprint rendered like one slice,
-      // offset +2,+3 art px from the ground slice centre.
+      // 1. Projected ground shadow: the union footprint rendered like one
+      // slice, offset from the ground slice centre by the light
+      // ([shadowOffset], in art pixels — default +2, +3).
       if (shadow && _footprintMasks != null) {
         final shadowArgb = shadowColor.toARGB32();
         final box = _rasterFootprint(
           out,
           cw,
           ch,
-          cx + 2,
-          baseY + 3,
+          cx + shadowOffset.dx.round(),
+          baseY + shadowOffset.dy.round(),
           ca,
           sa,
           squash,
@@ -1169,6 +1193,7 @@ class SpriteStack {
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
     Color shadowColor = const Color(0x55000000),
+    Offset shadowOffset = const Offset(2, 3),
     int sliceStep = 1,
   }) {
     if (_pixels == null) return false;
@@ -1277,11 +1302,14 @@ class SpriteStack {
       maxY = math.max(maxY, yMid + yHalf);
     }
 
-    // One pixel of outline ring all round, plus the shadow's +2/+3 offset.
-    final ix0 = minX.floor() - 1;
-    final iy0 = minY.floor() - 1;
-    final ix1 = maxX.ceil() + 1 + (shadow ? 3 : 0);
-    final iy1 = maxY.ceil() + 1 + (shadow ? 4 : 0);
+    // One pixel of outline ring all round, plus whichever way the shadow is
+    // thrown (default +2, +3, and one pixel of slack each side).
+    final shadowDx = shadow ? shadowOffset.dx : 0.0;
+    final shadowDy = shadow ? shadowOffset.dy : 0.0;
+    final ix0 = minX.floor() - 1 - (shadowDx < 0 ? (-shadowDx).ceil() + 1 : 0);
+    final iy0 = minY.floor() - 1 - (shadowDy < 0 ? (-shadowDy).ceil() + 1 : 0);
+    final ix1 = maxX.ceil() + 1 + (shadowDx > 0 ? shadowDx.ceil() + 1 : 0);
+    final iy1 = maxY.ceil() + 1 + (shadowDy > 0 ? shadowDy.ceil() + 1 : 0);
     final cw = ix1 - ix0;
     final ch = iy1 - iy0;
     if (cw <= 0 || ch <= 0) return true;
@@ -1332,6 +1360,7 @@ class SpriteStack {
             part?.yaw ?? 0.0,
             part?.scale ?? 1.0,
             argb,
+            shadowOffset,
           );
           if (box.$3 >= box.$1) {
             shadowMinX = math.min(shadowMinX, box.$1);
@@ -1570,6 +1599,7 @@ class SpriteStack {
     double partYaw,
     double partScale,
     int argb,
+    Offset shadowOffset,
   ) {
     final mask = stack._footprintMasks;
     if (mask == null) return (1, 1, 0, 0);
@@ -1588,9 +1618,9 @@ class SpriteStack {
     final ss = sy.abs();
     final halfU = partScale * (cc * w / 2 + ss * h / 2);
     final halfV = partScale * (ss * w / 2 + cc * h / 2);
-    final xMid = offset.dx * ca - offset.dy * sa + 2;
+    final xMid = offset.dx * ca - offset.dy * sa + shadowOffset.dx;
     final xHalf = halfU * ca.abs() + halfV * sa.abs();
-    final yMid = (offset.dx * sa + offset.dy * ca) * squash + 3;
+    final yMid = (offset.dx * sa + offset.dy * ca) * squash + shadowOffset.dy;
     final yHalf = (halfU * sa.abs() + halfV * ca.abs()) * squash;
     final bx0 = math.max(0, (xMid - xHalf).floor() - frameState.ix0 - 1);
     final bx1 = math.min(cw - 1, (xMid + xHalf).ceil() - frameState.ix0 + 1);
@@ -1606,9 +1636,9 @@ class SpriteStack {
     final rowDp = sn / (squash * partScale);
     final rowDq = cs / (squash * partScale);
 
-    // Undo the shadow's own +2, +3 shift before mapping back to the mask.
-    final x0 = (frameState.ix0 + bx0).toDouble() - 2;
-    final y0 = (frameState.iy0 + by0).toDouble() - 3;
+    // Undo the shadow's own shift before mapping back to the mask.
+    final x0 = (frameState.ix0 + bx0).toDouble() - shadowOffset.dx;
+    final y0 = (frameState.iy0 + by0).toDouble() - shadowOffset.dy;
     final rise = y0 / squash;
     final u = x0 * ca + rise * sa;
     final v = -x0 * sa + rise * ca;
@@ -1828,6 +1858,7 @@ class SpriteStack {
     required bool pixelSnap,
     required Color outlineColor,
     required Color shadowColor,
+    required Offset shadowOffset,
     required int sliceStep,
   }) {
     final effectivePaint = paint ??
@@ -1852,8 +1883,8 @@ class SpriteStack {
         ..isAntiAlias = false
         ..colorFilter = ColorFilter.mode(shadowColor, BlendMode.srcIn);
       final shadowCenter = Offset(
-        ground.dx + 2 * scale,
-        ground.dy + 3 * scale - sourceHeight * squash * scale / 2,
+        ground.dx + shadowOffset.dx * scale,
+        ground.dy + shadowOffset.dy * scale - sourceHeight * squash * scale / 2,
       );
       _drawSliceAt(
         canvas,

@@ -26,6 +26,7 @@ class SpriteStackPainter extends CustomPainter {
     this.shadow = true,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
+    this.shadowOffset = const Offset(2, 3),
     this.stackPaint,
     this.sliceStep = 1,
   });
@@ -85,6 +86,10 @@ class SpriteStackPainter extends CustomPainter {
   /// Draws every `N`th cross-section; see `SpriteStack.render`.
   final int sliceStep;
 
+  /// Where the ground shadow is thrown, in art pixels; see
+  /// `SpriteStack.render`.
+  final Offset shadowOffset;
+
   @override
   void paint(Canvas canvas, Size size) {
     stack.render(
@@ -106,6 +111,7 @@ class SpriteStackPainter extends CustomPainter {
       shadow: shadow,
       outlineColor: outlineColor,
       shadowColor: shadowColor,
+      shadowOffset: shadowOffset,
       sliceStep: sliceStep,
     );
   }
@@ -129,6 +135,7 @@ class SpriteStackPainter extends CustomPainter {
       oldDelegate.shadow != shadow ||
       oldDelegate.outlineColor != outlineColor ||
       oldDelegate.shadowColor != shadowColor ||
+      oldDelegate.shadowOffset != shadowOffset ||
       oldDelegate.stackPaint != stackPaint ||
       oldDelegate.sliceStep != sliceStep;
 }

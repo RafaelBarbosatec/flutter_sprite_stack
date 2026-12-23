@@ -1,3 +1,31 @@
+## 0.16.0 — 2026-12-22
+
+Additive release: `shadowOffset` — where the light throws the ground shadow.
+
+### Added
+
+- **`SpriteStack.render(..., shadowOffset: Offset)`** (art pixels, default
+  `Offset(2, 3)`): the ground shadow is drawn that far from the prop's ground
+  point, and nothing else moves. Same parameter on `renderComposite`,
+  `SpriteStackGroup.render`, `bake`, `boundsFor` (its `dy`), `SpriteStackPainter`
+  / the widget, `BakedSpriteStack` turntables and the image turntables. The
+  default is pixel-identical to 0.15.0 on every path — the software rasterizer
+  only widens its buffer when the offset asks for more room.
+- **`SpriteStackScene.shadowOffset`** (default `Offset(2, 3)`) and
+  **`SpriteStackSceneObject.shadowOffset`** (`null` = use the scene's): one
+  light for the whole scene, or a prop that catches it differently. The
+  still-frame cache hashes both, so animating the offset repaints and leaving
+  it alone still caches.
+
+### Notes
+
+- The shadow is the prop's ground silhouette **translated**, not stretched: a
+  few art pixels each way reads as a sun changing direction, a long offset
+  reads as a detached blob. That is the honest limit of this pass — no
+  projected or stretched shadow yet.
+- Docs: the parameter in `render`'s docs, the scene guide, the API reference
+  and the runtime skill.
+
 ## 0.15.0 — 2026-12-22
 
 Additive release: the particle snapshot exposes its fade fractions, so a

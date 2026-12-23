@@ -205,6 +205,7 @@ class SpriteStackSceneObject {
     this.pixelSnap = true,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
+    this.shadowOffset,
     this.roll = 0,
     this.rollPivot = 0,
     this.collider,
@@ -299,6 +300,11 @@ class SpriteStackSceneObject {
   bool pixelSnap;
   Color outlineColor;
   Color shadowColor;
+
+  /// Where this prop throws its ground shadow, in art pixels; `null` (the
+  /// default) uses [SpriteStackScene.shadowOffset]. Set it to make one prop
+  /// catch the light differently (a lamp, a fire, a prop under a canopy).
+  Offset? shadowOffset;
 
   /// Screen-space tilt of the finished sprite, in radians, forwarded to
   /// `SpriteStack.render`.
@@ -498,6 +504,7 @@ class SpriteStackScene {
     this.ground,
     this.cutout,
     this.particles,
+    this.shadowOffset = const Offset(2, 3),
     List<SpriteStackSceneObject>? objects,
   })  : camera = camera ?? SpriteStackCamera.orbit(),
         objects = objects ?? <SpriteStackSceneObject>[];
@@ -570,6 +577,20 @@ class SpriteStackScene {
   /// Whether props draw their ground shadow at all. [SpriteStackSceneObject.shadow]
   /// still applies per object.
   bool drawShadows = true;
+
+  /// Where the scene's light throws the ground shadows, in art pixels:
+  /// `(2, 3)` (down-right) by default, the same offset `SpriteStack.render`
+  /// uses. Change it to move the sun — the props' shadows all swing together,
+  /// and returning it to `Offset(2, 3)` restores the default look.
+  ///
+  /// The shadow is the prop's ground silhouette translated, not stretched, so
+  /// a few art pixels each way reads as a light direction; a long offset
+  /// leaves the shadow floating away from the prop. Per object, see
+  /// [SpriteStackSceneObject.shadowOffset].
+  ///
+  /// The still-frame cache hashes it, so a scene that animates the offset
+  /// repaints, and a scene that leaves it alone still caches.
+  Offset shadowOffset;
 
   /// Whether distant props drop cross-sections they cannot show.
   ///
@@ -1956,6 +1977,7 @@ class SpriteStackScene {
           pixelSnap: object.pixelSnap,
           outlineColor: object.outlineColor,
           shadowColor: object.shadowColor,
+          shadowOffset: object.shadowOffset ?? shadowOffset,
           roll: object.roll,
           rollPivot: object.rollPivot,
           sliceStep: item.step,
@@ -1978,6 +2000,7 @@ class SpriteStackScene {
           pixelSnap: object.pixelSnap,
           outlineColor: object.outlineColor,
           shadowColor: object.shadowColor,
+          shadowOffset: object.shadowOffset ?? shadowOffset,
           roll: object.roll,
           rollPivot: object.rollPivot,
           sliceStep: item.step,
@@ -2066,6 +2089,8 @@ class SpriteStackScene {
       shadowMinimumPixels,
       drawOutlines,
       drawShadows,
+      shadowOffset.dx,
+      shadowOffset.dy,
       sliceLod,
       sliceLodPixels,
     );
@@ -2152,6 +2177,8 @@ class SpriteStackScene {
         object.pixelSnap,
         object.outlineColor,
         object.shadowColor,
+        object.shadowOffset?.dx,
+        object.shadowOffset?.dy,
         object.roll,
         object.rollPivot,
         object.sliceStep,

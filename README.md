@@ -101,7 +101,10 @@ banked aircraft). `boundsFor` accounts for it, so culling stays correct.
 `shadow` paints the projected ground shadow as a black tint at 33% alpha;
 `shadowColor` and `outlineColor` override the two passes when the ground calls
 for something else — the example app asks for a light grey, because its cards
-are pale.
+are pale. `shadowOffset` (art pixels, default `(2, 3)`) is where the light
+throws that shadow: turn it to move the sun, and nothing else on the prop
+moves. It is a translation, not a stretch — a few pixels each way reads as a
+light direction, a long one leaves the shadow floating.
 
 ### Plain Flutter
 
@@ -1164,8 +1167,8 @@ produces.
 | `SpriteStack.load(path, sliceCount:)` | Loads a strip from a Flutter asset |
 | `SpriteStack.decode(bytes, sliceCount:)` | Decodes a strip from memory |
 | `SpriteStack.fromImage(image, sliceCount:)` | Wraps an already decoded `ui.Image` |
-| `render(canvas, position:, yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, paint:, outline:, shadow:, pixelSnap:, outlineColor:, shadowColor:)` | Draws the stack |
-| `boundsFor(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, outline:, shadow:)` | Projected `size` + `ground` point |
+| `render(canvas, position:, yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, paint:, outline:, shadow:, pixelSnap:, outlineColor:, shadowColor:, shadowOffset:)` | Draws the stack |
+| `boundsFor(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, outline:, shadow:, shadowOffset:)` | Projected `size` + `ground` point |
 | `toVolume(frame:, alphaThreshold:)` | Rebuilds the voxel volume from the slices |
 | `SpriteStackVolume.fromPixels(...)` / `fromVoxels(...)` | Occupancy grid (`x` column, `y` depth, `z` slice) |
 | `SpriteStackVolume.isSolid(x, y, z)` / `solidVoxelCount` / `bounds` | Occupancy queries and tight occupied box |

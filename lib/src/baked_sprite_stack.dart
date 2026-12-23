@@ -84,6 +84,7 @@ class SpriteStackTurntable {
     this.shadow = true,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
+    this.shadowOffset = const Offset(2, 3),
     this.pixelSnap = true,
   }) : assert(buckets > 0, 'buckets must be greater than 0');
 
@@ -120,6 +121,10 @@ class SpriteStackTurntable {
   /// Ground shadow color.
   final Color shadowColor;
 
+  /// Where the ground shadow is thrown, in art pixels; see
+  /// `SpriteStack.render`.
+  final Offset shadowOffset;
+
   /// Whether baked frames snap the ground point to whole pixels.
   final bool pixelSnap;
 
@@ -152,6 +157,7 @@ class SpriteStackTurntable {
         shadow: shadow,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
+        shadowOffset: shadowOffset,
         pixelSnap: pixelSnap,
       );
     });
