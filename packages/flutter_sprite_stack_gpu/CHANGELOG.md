@@ -1,3 +1,23 @@
+## 0.13.0
+
+- **Shadow direction on the GPU: `shadowOffset`.** The core's
+  `scene.shadowOffset` and `object.shadowOffset` (art pixels, default
+  `(+2, +3)`) now reach the GPU scene path: `GpuSceneBatch.addScene` reads the
+  prop's offset, falling back to the scene's, and hands it to
+  `SliceQuadBatch.addFootprint` / `addGroupFootprint`, which take a new
+  `shadowOffset` argument (default unchanged). `GpuSpriteStackDraw` carries
+  the same field for the headless `render` / `renderScene` draws. The offset
+  translates the footprint mask by `shadowOffset * scale` screen pixels — it
+  is a direction and a length in art pixels, not a projected shadow.
+- **Village demo: a day clock.** `villageShadowOffset(day)` swings the sun
+  around the town (shadows longest at midnight, short at noon, side to side at
+  dawn and dusk) and `villageLightTint(day)` lays a warm dawn / dusk and a
+  cool night tint over the frame — the sky is the app's, the shadow direction
+  is the scene's. One full day takes `kVillageDaySeconds` (90 s).
+- Tests: `addFootprint` / `addGroupFootprint` with a custom offset and scale,
+  the scene offset and the prop override in `GpuSceneBatch`, and the day clock
+  maths in the example.
+
 ## 0.12.1
 
 - **Fix: props flickering again while dragging the overview on a phone.**

@@ -45,8 +45,9 @@ and `tileSize`/`offset` (world units) drive the sampler and the uv mapping.
 `renderScene` consumes the scene as-is: camera, `zoom`, `objects`, culling
 (`minimumProjectedPixels`), `sliceLod` / `sliceLodPixels`, `drawOutlines`,
 `drawShadows`, `outlineMinimumPixels`, `shadowMinimumPixels`, `cutout`, per
-object `outline`, `shadow`, `shadowColor`, `outlineColor`, `sliceStep`, `cut`,
-`motion` + `time`, `animation` (via `object.frame` / `object.stack`),
+object `outline`, `shadow`, `shadowColor`, `shadowOffset` (art px; falls back
+to `scene.shadowOffset`, default `(+2, +3)`), `outlineColor`, `sliceStep`,
+`cut`, `motion` + `time`, `animation` (via `object.frame` / `object.stack`),
 `spacing`, `scale`, `yaw`, `billboard`, `roll` / `rollPivot`, `pixelSnap`.
 
 ## `GpuSpriteStackDraw` (flat path)
@@ -67,6 +68,7 @@ GpuSpriteStackDraw({
   ui.Color outlineColor = const ui.Color(0xFF181C24),
   bool shadow = true,
   ui.Color shadowColor = const ui.Color(0x55000000),
+  ui.Offset shadowOffset = const ui.Offset(2, 3),   // art px; scene offset (core)
   StackMotion? motion,
   double time = 0,
   SliceCut? cut,
@@ -124,14 +126,15 @@ void addInk(SpriteStack stack, {required Offset position, required Color color,
     required double depth, required double shift, ...same geometry knobs})
 
 void addFootprint(SpriteStack stack, {required Offset position, required Rect uvRect,
-    required Color color, required double depth, ...same geometry knobs})
+    required Color color, required double depth, ...same geometry knobs,
+    Offset shadowOffset = const Offset(2, 3)})   // art px, translated * scale
 
 void addGroup(SpriteStackGroup group, {...})         // parent + children merged
 void addGroupInk(SpriteStackGroup group, {...})
-void addGroupFootprint(SpriteStackGroup group, {...})
+void addGroupFootprint(SpriteStackGroup group, {...shadowOffset as above})
 ```
 
-`kSpriteStackVertexFloats == 10`.
+`kSpriteStackVertexFloats == 11`.
 
 ### `GpuSceneBatch`
 

@@ -62,6 +62,40 @@ const double kVillageDragYawPerPixel = 0.006;
 double villageDraggedYaw(double yaw, double dx) =>
     yaw - dx * kVillageDragYawPerPixel;
 
+/// Seconds for one full day in the Village demo: the sun walks a full circle
+/// in [villageShadowOffset] and the sky tint in [villageLightTint] follows.
+const double kVillageDaySeconds = 90;
+
+/// Where the sun throws the shadows at [day] (`0` midnight, `0.25` sunrise,
+/// `0.5` noon, `0.75` sunset), in art pixels — the offset the demo assigns to
+/// `scene.shadowOffset`.
+///
+/// The light swings east to west: `dx` crosses from +6 to -6 art pixels, with
+/// the core's (+2, +3) at noon-ish, while `dy` shortens a little at noon and
+/// stretches at dusk. The shadow is the prop's footprint mask translated by
+/// this much, so the direction of the light reads on the ground without the
+/// renderer having to know anything about a sun.
+Offset villageShadowOffset(double day) {
+  final angle = day * 2 * math.pi - math.pi / 2;
+  return Offset(2 - math.cos(angle) * 4, 3 - math.sin(angle) * 1.5);
+}
+
+/// Sky-colour overlay for [day], drawn over the frame by the page: a cool
+/// night blue near midnight, a warm orange at sunrise and sunset, clear at
+/// noon. Only the alpha is meaningful for the demo — the page stacks it over
+/// the `SpriteStackGpuFrame` with an `IgnorePointer`.
+Color villageLightTint(double day) {
+  final cycle = day * 2 * math.pi - math.pi / 2;
+  // 0 at noon (sin = 1), 1 at midnight (sin = -1).
+  final night = (1 - math.sin(cycle)) / 2;
+  // Peaks at dawn / dusk (night halfway) and fades out at noon and midnight.
+  final warm = (1 - (night - 0.5).abs() * 2).clamp(0.0, 1.0);
+  final base =
+      Color.lerp(const Color(0xFF0B1B3A), const Color(0xFFE8863C), warm)!;
+  final alpha = (night * 0.38 + warm * 0.12).clamp(0.0, 1.0);
+  return base.withValues(alpha: alpha);
+}
+
 /// Scale the hero is drawn with, and where it wakes up: on the plaza, facing
 /// the overview camera.
 const double kVillageHeroScale = 1.0;

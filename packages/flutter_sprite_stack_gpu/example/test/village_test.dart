@@ -312,4 +312,25 @@ void main() {
     expect(fitZoom, closeTo(fit, 1e-9));
     expect(zoomedGap / fitGap, closeTo(2.5, 0.1));
   });
+
+  test('the day clock swings the shadow and dims the light', () {
+    // Noon: the shadow sits under the prop, short, and the sky is clear.
+    final noon = villageShadowOffset(0.5);
+    expect(noon.dx, closeTo(2, 1e-9));
+    expect(noon.dy, closeTo(1.5, 1e-9));
+    expect(villageLightTint(0.5).a, closeTo(0, 1e-6));
+
+    // Sunset: the shadow swings to the other side, still low.
+    final sunset = villageShadowOffset(0.75);
+    expect(sunset.dx, closeTo(6, 1e-9));
+    expect(sunset.dy, closeTo(3, 1e-9));
+
+    // Midnight: the longest shadow and a cool, dark tint.
+    final midnight = villageShadowOffset(0);
+    expect(midnight.dx, closeTo(2, 1e-9));
+    expect(midnight.dy, closeTo(4.5, 1e-9));
+    final night = villageLightTint(0);
+    expect(night.a, closeTo(0.38, 1e-6));
+    expect(night.b, greaterThan(night.r));
+  });
 }

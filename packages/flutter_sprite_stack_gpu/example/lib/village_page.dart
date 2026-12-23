@@ -150,6 +150,11 @@ class _VillagePageState extends State<VillagePage>
   Duration _lastTick = Duration.zero;
   double _fps = 0;
 
+  /// Where the demo's day clock is, `0..1`: drives `scene.shadowOffset`
+  /// ([villageShadowOffset]) and the tint the page lays over the frame
+  /// ([villageLightTint]).
+  double _day = 0.36;
+
   /// Smoothed Dart time of the `renderScene` call, in milliseconds.
   double _cpuMs = 0;
 
@@ -518,6 +523,10 @@ class _VillagePageState extends State<VillagePage>
       );
     }
     _emitParticles(dt);
+    // The day clock: the sun walks a circle and every prop's ground shadow
+    // swings with it (the core's shadowOffset is an art-pixel translation).
+    _day = (_day + dt / kVillageDaySeconds) % 1.0;
+    scene.shadowOffset = villageShadowOffset(_day);
     // Steps the sway, the hero's clip and the particle pool, and copies the
     // hero's frame into the prop.
     scene.update(dt);
@@ -806,7 +815,18 @@ class _VillagePageState extends State<VillagePage>
               if (_frame == null)
                 const Center(child: CircularProgressIndicator())
               else
-                SpriteStackGpuFrame(image: _frame!),
+                Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    SpriteStackGpuFrame(image: _frame!),
+                    // The day clock's light: a tint laid over the finished
+                    // frame (the GPU renderer knows nothing about a sun — the
+                    // sky is the app's, the shadow direction is the scene's).
+                    IgnorePointer(
+                      child: ColoredBox(color: villageLightTint(_day)),
+                    ),
+                  ],
+                ),
               // Top bar: back, camera toggle and the frame numbers.
               Positioned(
                 top: 0,
