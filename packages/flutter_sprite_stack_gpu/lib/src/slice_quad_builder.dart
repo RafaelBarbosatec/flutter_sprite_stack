@@ -50,8 +50,11 @@ const int _kCutOffset = 9;
 /// Offset of the outline shift inside a vertex, in floats.
 const int _kShiftOffset = 10;
 
-/// Art-pixel offset of a ground shadow from the ground slice centre: the same
-/// (+2, +3) the CPU rasteriser uses for the footprint it paints under a prop.
+/// Default art-pixel offset of a ground shadow from the ground slice centre:
+/// the same (+2, +3) the core rasteriser uses for the footprint it paints
+/// under a prop. Pass `shadowOffset` to [SliceQuadBatch.addFootprint] /
+/// [SliceQuadBatch.addGroupFootprint] to throw the shadow somewhere else — the
+/// scene's `shadowOffset` and the prop's own go through there.
 const double kGpuShadowOffsetX = 2;
 const double kGpuShadowOffsetY = 3;
 
@@ -253,9 +256,14 @@ class SliceQuadBatch {
 
   /// Appends the ground shadow of [stack]: a flat quad sampling its footprint
   /// mask ([uvRect] in the mask texture, the size of a slice), drawn like one
-  /// more cross-section [kGpuShadowOffsetX], [kGpuShadowOffsetY] art pixels
-  /// from the ground slice centre — the place and shape the CPU rasteriser
-  /// paints the footprint.
+  /// more cross-section [shadowOffset] art pixels from the ground slice centre
+  /// — the place and shape the CPU rasteriser paints the footprint.
+  ///
+  /// [shadowOffset] defaults to the core's own (+2, +3) art pixels
+  /// ([kGpuShadowOffsetX], [kGpuShadowOffsetY]): the scene's `shadowOffset` and
+  /// `object.shadowOffset` arrive here through [GpuSceneBatch.addScene]. It is
+  /// an art-pixel translation, so the shadow moves by `shadowOffset * scale`
+  /// screen pixels; the mask is not stretched.
   ///
   /// The texture's alpha channel is the coverage (the ink shader already reads
   /// `texture(...).a` as coverage), so [color] is the shadow colour and its
@@ -282,6 +290,7 @@ class SliceQuadBatch {
     double roll = 0,
     double rollPivot = 0,
     bool cutout = false,
+    Offset shadowOffset = const Offset(kGpuShadowOffsetX, kGpuShadowOffsetY),
   }) {
     _cutout = cutout ? 1 : 0;
     final squash = SpriteStack.squashFor(pitch);
@@ -306,10 +315,10 @@ class SliceQuadBatch {
     final rawAnchorY = drawPosition.dy - height * squash * scale / 2;
     final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
     // The rasteriser draws the footprint at the ground slice centre moved by
-    // (+2, +3) art pixels in its buffer, and one buffer pixel maps to `scale`
+    // the shadow offset in art pixels, and one art pixel maps to `scale`
     // screen pixels.
-    final cx = anchorX + kGpuShadowOffsetX * scale;
-    final cy = anchorY + kGpuShadowOffsetY * scale;
+    final cx = anchorX + shadowOffset.dx * scale;
+    final cy = anchorY + shadowOffset.dy * scale;
     final rollTransform = _rollTransform(
       roll: roll,
       rollPivot: rollPivot,
@@ -479,7 +488,7 @@ class SliceQuadBatch {
   /// parent's art space, so the shadow is a single quad — no overlap between
   /// the casters' shadows, exactly the union the CPU composite rasterises.
   /// The quad is placed like [addFootprint]: from the parent's ground slice
-  /// centre, offset (+2, +3) art pixels and squashed with the parent's
+  /// centre, offset [shadowOffset] art pixels and squashed with the parent's
   /// `pitch`. Children's masks are taken at frame 0; the parent's follows
   /// [frame].
   ///
@@ -500,6 +509,7 @@ class SliceQuadBatch {
     double roll = 0,
     double rollPivot = 0,
     bool cutout = false,
+    Offset shadowOffset = const Offset(kGpuShadowOffsetX, kGpuShadowOffsetY),
   }) {
     final parent = group.stack;
     final frameIndex =
@@ -539,14 +549,13 @@ class SliceQuadBatch {
 
     // A mask corner at ground-plane art coordinates (lx, ly) relative to the
     // parent's ground slice centre: squashed, turned by the parent's yaw,
-    // scaled and shifted by the shadow's (+2, +3) art pixels — the same place
+    // scaled and shifted by the shadow offset in art pixels — the same place
     // the CPU composite paints the mask.
     Offset corner(double lx, double ly) {
-      final x =
-          anchorX + (lx * ca - ly * sa) * scale + kGpuShadowOffsetX * scale;
+      final x = anchorX + (lx * ca - ly * sa) * scale + shadowOffset.dx * scale;
       final y = anchorY +
           ((lx * sa + ly * ca) * squash) * scale +
-          kGpuShadowOffsetY * scale;
+          shadowOffset.dy * scale;
       return Offset(x, y);
     }
 

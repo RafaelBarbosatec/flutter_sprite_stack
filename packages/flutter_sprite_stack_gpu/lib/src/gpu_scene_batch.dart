@@ -140,7 +140,9 @@ class GpuSceneStats {
 /// The ground shadow is the stack's footprint mask — the union of every
 /// slice's alpha — drawn as one flat, masked quad under the prop (see
 /// [SliceQuadBatch.addFootprint]); it needs a [SpriteStackFootprintAtlas] with
-/// the scene's stacks in it.
+/// the scene's stacks in it. Where the light throws it is the prop's
+/// `shadowOffset`, falling back to the scene's (art pixels, the core's own
+/// rule), handed to the quad builder as `shadowOffset`.
 ///
 /// The per-prop effects the core scene owns — `scene.cutout`, `object.cut`,
 /// `object.motion` / `object.time` and `object.roll` / `object.rollPivot` —
@@ -319,6 +321,9 @@ class GpuSceneBatch {
             shadowFloor,
             footprintAtlas,
           )) {
+        // Where the light throws this prop's shadow, art pixels: the prop's
+        // own offset wins over the scene's, exactly like the core scene.
+        final shadowOffset = object.shadowOffset ?? scene.shadowOffset;
         final group = object.group;
         if (group == null) {
           shadows.addFootprint(
@@ -337,6 +342,7 @@ class GpuSceneBatch {
             roll: object.roll,
             rollPivot: object.rollPivot,
             cutout: cut,
+            shadowOffset: shadowOffset,
           );
         } else {
           shadows.addGroupFootprint(
@@ -355,6 +361,7 @@ class GpuSceneBatch {
             roll: object.roll,
             rollPivot: object.rollPivot,
             cutout: cut,
+            shadowOffset: shadowOffset,
           );
         }
         shadowed++;

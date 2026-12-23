@@ -87,6 +87,10 @@ class GpuSpriteStackDraw {
     this.outlineColor = const ui.Color(0xFF181C24),
     this.shadow = true,
     this.shadowColor = const ui.Color(0x55000000),
+    this.shadowOffset = const ui.Offset(
+      kGpuShadowOffsetX,
+      kGpuShadowOffsetY,
+    ),
     this.motion,
     this.time = 0,
     this.cut,
@@ -154,6 +158,12 @@ class GpuSpriteStackDraw {
 
   /// Colour of the ground shadow; its alpha is the shadow's opacity.
   final ui.Color shadowColor;
+
+  /// Where the light throws the ground shadow, in art pixels from the ground
+  /// slice centre; the core's default is (+2, +3) ([kGpuShadowOffsetX],
+  /// [kGpuShadowOffsetY]). It translates the footprint mask — it does not
+  /// stretch it — so a few art pixels read as the direction of the light.
+  final ui.Offset shadowOffset;
 
   /// Per-slice deformation (sway / lean), applied at [time] seconds.
   final StackMotion? motion;
@@ -993,6 +1003,7 @@ class SpriteStackGpuRenderer {
             frame: draw.frame,
             roll: draw.roll,
             rollPivot: draw.rollPivot,
+            shadowOffset: draw.shadowOffset,
           );
         }
         if (draw.outline) {
@@ -1050,6 +1061,7 @@ class SpriteStackGpuRenderer {
           frame: draw.frame,
           roll: draw.roll,
           rollPivot: draw.rollPivot,
+          shadowOffset: draw.shadowOffset,
         );
       }
       if (draw.outline) {

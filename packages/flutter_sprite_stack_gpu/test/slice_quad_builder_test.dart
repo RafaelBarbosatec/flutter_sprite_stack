@@ -363,6 +363,38 @@ void main() {
       expect(batch.isEmpty, isTrue);
     });
 
+    test('addFootprint follows a custom shadowOffset, scaled by the prop scale',
+        () async {
+      final stack = await _stack([0xFFFF0000]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+
+      // Top-down (squash 1), scale 1.5: the anchor is round(200 - 6 / 2) = 197,
+      // the shadow centre (100 + -4 * 1.5, 197 + 1 * 1.5) = (94, 198.5), and
+      // the 4 px mask is 6 screen pixels on a side.
+      final batch = SliceQuadBatch(atlas)
+        ..addFootprint(
+          stack,
+          position: const ui.Offset(100, 200),
+          uvRect: const ui.Rect.fromLTRB(0, 0, 1, 1),
+          color: const ui.Color(0x55000000),
+          pitch: pi / 2,
+          scale: 1.5,
+          shadowOffset: const ui.Offset(-4, 1),
+        );
+      final vertices = batch.vertices;
+      _expectVertex(vertices, 0, 91, 195.5);
+      _expectVertex(vertices, 1, 97, 195.5);
+      _expectVertex(vertices, 2, 97, 201.5);
+      _expectVertex(vertices, 5, 91, 201.5);
+      // The mask is translated, not stretched.
+      expect(vertices[kSpriteStackVertexFloats + 4], closeTo(97, 1e-6));
+      expect(vertices[2 * kSpriteStackVertexFloats + 6], closeTo(1, 1e-6));
+    });
+
     test('a band thinner than one art pixel grows to a whole row', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
@@ -969,6 +1001,45 @@ void main() {
       final br = 2 * kSpriteStackVertexFloats;
       expect(vertices[br + 6], closeTo(1, 1e-6));
       expect(vertices[br + 7], closeTo(1, 1e-6));
+    });
+
+    test('addGroupFootprint follows a custom shadowOffset', () async {
+      final parent = await _stack([0xFFFF0000]);
+      final child = await _stack([0xFF0000FF]);
+      final atlas = await SpriteStackAtlas.pack([parent, child], padding: 0);
+      final group = SpriteStackGroup(
+        parent,
+        children: [
+          SpriteStackChild(stack: child, offset: const ui.Offset(4, 0)),
+        ],
+      );
+      final footprints = SpriteStackFootprintAtlas.pack(
+        <SpriteStack>[],
+        groups: [group],
+        padding: 0,
+      );
+      addTearDown(() {
+        atlas.dispose();
+        parent.dispose();
+        child.dispose();
+      });
+
+      // Same union mask [-2..6] x [-2..2] about the ground slice centre
+      // (100, 198), thrown to (-3, -1) art px instead of (+2, +3).
+      final batch = SliceQuadBatch(atlas)
+        ..addGroupFootprint(
+          group,
+          position: const ui.Offset(100, 200),
+          footprints: footprints,
+          color: const ui.Color(0x55000000),
+          pitch: pi / 2,
+          shadowOffset: const ui.Offset(-3, -1),
+        );
+      final vertices = batch.vertices;
+      _expectVertex(vertices, 0, 95, 195);
+      _expectVertex(vertices, 1, 103, 195);
+      _expectVertex(vertices, 2, 103, 199);
+      _expectVertex(vertices, 5, 95, 199);
     });
 
     test('addGroupFootprint rejects a group the atlas does not hold', () async {
