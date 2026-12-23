@@ -141,6 +141,13 @@ transforms in the vertex shader in one big buffer — measure both.
 
 Estimativa: **L** (shader + batch + atlas record redesign). Last in the wave.
 
+**Decided not to do (2026-12):** the camera stays on the CPU and the projection
+stays baked into the vertices. Instancing / camera-in-shader is cut from this
+wave — it is a large shader + batch redesign that only a device can validate,
+and the scenes the demo ships (one hero, a diorama, a race track) are not
+vertex-bound. Kept here for reference; the consequence for item 2 is that
+feature is only reachable with a still camera.
+
 ### 2. Static/dynamic batching (proposal 4.1, 4.2)
 
 - [x] **Reuse the batch backing buffers** (0.9.6) — the body / ink / shadow /
@@ -159,6 +166,10 @@ Estimativa: **L** (shader + batch + atlas record redesign). Last in the wave.
       every frame, so "static" only helps a still camera. Moving the camera
       basis into a uniform is what makes a prop's geometry depend on the prop
       alone — do this together with (1) or right before it.
+
+      *Note (2026-12): item 1 is cut, so this stays a still-camera-only win —
+      a paused orbit, decoration mode, or one prop being dragged. Worth it only
+      if a scene spends most frames with a still camera.*
 
 Acceptance: stress scene with the camera still → Dart time drops with the
 share of unchanged props; moving camera → no regression; vertex counts identical.
@@ -282,6 +293,8 @@ hero demo drives `idle`/`run` through the state machine instead of calling
 - [ ] **Flutter matrix**: 3.47.x and 3.50.3 (CI runs 3.50.3 today).
 - [ ] **Publish workflow** (`gpu-v*`) with trusted publishing, now that the
       package exists on pub.dev.
+
+      *GPU releases are published by hand until this exists (0.13.0, 0.14.0).*
 
 Demo that proved the textured floor: the example's **Field** mode — a grass
 tile under a perspective floor, 48 grass-tuft stacks swaying with `StackMotion`
