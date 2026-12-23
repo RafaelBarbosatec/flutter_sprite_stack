@@ -42,13 +42,22 @@ const List<ui.Offset> _kInkShiftDirections = <ui.Offset>[
 
 /// How many render targets the renderer cycles through (per viewport size).
 ///
-/// Two, so a frame is never drawn into the texture whose image the framework
-/// may still be compositing from the previous frame: frame N goes into target
-/// A and is handed out as an image, frame N+1 draws into B while A travels
-/// through the raster thread, frame N+2 reuses A after the widget has already
-/// freed the old image. One target would both save a texture and risk tearing
-/// or a read-after-write on the device; the pool is here to be measured.
-const int _kTargetRing = 2;
+/// The image a frame hands out **wraps the target's texture** — it is not a
+/// copy — so a target must not be drawn into while the framework may still
+/// be reading it. That read happens on the raster thread, which can be more
+/// than one frame behind the widget that called `render`/`renderScene`: a
+/// ring of two was not enough on a phone. Dragging the Village overview (the
+/// whole town turns between frames) showed every prop blinking and, on some
+/// frames, torn colour across the screen, while the chase camera — whose
+/// frames are nearly identical from one to the next — looked perfect: the
+/// target was reused before the raster thread had finished with it and the
+/// second render landed on top of the first.
+///
+/// Four gives the raster thread three frames of slack. Each slot costs one
+/// colour texture (private) plus one transient depth texture, so the ring is
+/// cheap at the art-sized targets this renderer is meant to draw (256-512 px):
+/// four 512x256 targets are ~4 MB. Raise it if a slower device still tears.
+const int _kTargetRing = 4;
 
 /// One stack to draw in a [SpriteStackGpuRenderer.render] call.
 ///
@@ -179,11 +188,12 @@ class GpuSpriteStackDraw {
 /// asynchronous); after that [render] is synchronous so it can be called from
 /// a frame callback.
 ///
-/// The render targets (colour + depth) are reused: a ring of two per viewport
+/// The render targets (colour + depth) are reused: a ring of four per viewport
 /// size is allocated once and cycled, so a steady frame rate creates no
 /// textures — only the command buffer and the `ui.Image` handle per frame.
-/// Two targets, not one, because the previous frame's image may still be on
-/// its way through the raster thread when the next frame starts drawing.
+/// Four and not one, because the image a frame returns wraps the target's
+/// texture and the raster thread may still be reading it a few frames later
+/// (see [_kTargetRing]).
 ///
 /// The vertex streams the frame is built into are reused too: the batches are
 /// cleared (`clear()` keeps the growable buffer) and the upload goes into one

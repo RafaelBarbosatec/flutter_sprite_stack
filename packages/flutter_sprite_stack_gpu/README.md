@@ -158,10 +158,15 @@ owns the ones it is given (paint, swap, dispose after the old frame is drawn,
 dispose the last on unmount), so nothing else needs to track them.
 
 What is **not** allocated per frame is the render target: the colour and depth
-textures come from a reusable ring of two per viewport size, cycled so the
-frame being drawn never reuses the texture the previous frame's image may still
-be compositing from. A steady frame rate allocates the target once; a resize
-retires the ring and builds a new one lazily (one target per frame).
+textures come from a reusable ring of **four** per viewport size. The image a
+frame returns wraps the target's texture (it is not a copy) and the raster
+thread may still be reading it a few frames after the widget got it, so the
+ring needs slack: with two targets a dragged overview (the whole town turning
+between frames) flickered — every prop blinking, torn colour on some frames —
+while the chase camera, whose frames barely change, looked fine. Four gives
+three frames of slack and costs a few MB at art-sized targets. A steady frame
+rate allocates the ring once; a resize retires it and builds a new one lazily
+(one target per frame).
 
 The frame's vertex streams are reused too: the quad batches live on the
 renderer and are `clear()`ed each call (the growable float buffer stays), and
