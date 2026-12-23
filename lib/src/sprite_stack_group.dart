@@ -230,6 +230,7 @@ class SpriteStackGroup {
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
     Color shadowColor = const Color(0x55000000),
+    Offset shadowOffset = const Offset(2, 3),
     double roll = 0,
     double rollPivot = 0,
     int sliceStep = 1,
@@ -295,6 +296,7 @@ class SpriteStackGroup {
       pixelSnap: pixelSnap,
       outlineColor: outlineColor,
       shadowColor: shadowColor,
+      shadowOffset: shadowOffset,
       sliceStep: sliceStep,
     );
 
@@ -317,6 +319,7 @@ class SpriteStackGroup {
         pixelSnap: pixelSnap,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
+        shadowOffset: shadowOffset,
         sliceStep: sliceStep,
       );
       final ground = Offset(
@@ -344,6 +347,7 @@ class SpriteStackGroup {
           pixelSnap: pixelSnap,
           outlineColor: outlineColor,
           shadowColor: shadowColor,
+          shadowOffset: shadowOffset,
         );
       }
     }

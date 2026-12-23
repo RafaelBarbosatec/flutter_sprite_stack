@@ -948,3 +948,29 @@ object.rollPivot = 0.45;
 `roll` rotates the silhouette without revealing a new side of the prop — for
 that, turn `yaw`. `boundsFor` returns the rotated envelope, so culling stays
 exact while the aircraft banks. A flying prop usually wants `shadow: false`.
+
+### Moving the light
+
+The ground shadow goes wherever `shadowOffset` points (art pixels, `(2, 3)` —
+down-right — by default), and nothing else on the prop moves. That is enough to
+walk the sun across a diorama:
+
+```dart
+// a day clock, 0 at sunrise to 1 at sunset: the shadow swings with it
+scene.shadowOffset = Offset(
+  2 + math.cos(day * math.pi) * 4,
+  3 + 2,
+);
+```
+
+One light for the scene (`scene.shadowOffset`) with a per-prop override
+(`object.shadowOffset`) for the lamp under a canopy or the fire in the square.
+The still-frame cache hashes both, so an animated sun repaints every frame and a
+still one still caches.
+
+The shadow is the prop's ground silhouette **translated**, not stretched, so a
+few art pixels each way reads as a direction; a long offset leaves it floating
+away from the prop. Pair it with a flat colour layer over the frame (a
+`ColorFiltered` or a translucent `Container` in front of the scene image) when
+you want the whole scene to go warm at dusk — the package draws no lighting of
+its own.

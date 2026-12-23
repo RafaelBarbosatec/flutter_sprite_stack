@@ -44,6 +44,7 @@ void render(
   Paint? paint,               // forces the slice path (skips the software rasterizer)
   bool outline = true,        // crisp 1 px outer ring
   bool shadow = true,         // projected ground shadow
+  Offset shadowOffset = const Offset(2, 3), // where the light throws it
   bool pixelSnap = true,
   SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
   Color outlineColor = const Color(0xFF181C24),

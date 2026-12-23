@@ -44,6 +44,7 @@ class SpriteStackGroupImageTurntable {
     this.shadow = true,
     this.outlineColor = const ui.Color(0xFF181C24),
     this.shadowColor = const ui.Color(0x55000000),
+    this.shadowOffset = const ui.Offset(2, 3),
     this.pixelSnap = true,
   })  : assert(buckets > 0, 'buckets must be greater than 0'),
         assert(
@@ -85,6 +86,10 @@ class SpriteStackGroupImageTurntable {
 
   /// Ground shadow colour.
   final ui.Color shadowColor;
+
+  /// Where the ground shadow is thrown, in art pixels; see
+  /// `SpriteStack.render`.
+  final ui.Offset shadowOffset;
 
   /// Whether baked poses snap the ground point to whole pixels.
   final bool pixelSnap;
@@ -211,6 +216,7 @@ class SpriteStackGroupImageTurntable {
         pixelSnap: pixelSnap,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
+        shadowOffset: shadowOffset,
       );
       final picture = recorder.endRecording();
       final image = await picture.toImage(width, height);
@@ -295,6 +301,7 @@ class SpriteStackGroupImageTurntable {
       pixelSnap: pixelSnap,
       outlineColor: outlineColor,
       shadowColor: shadowColor,
+      shadowOffset: shadowOffset,
     );
   }
 

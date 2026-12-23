@@ -52,6 +52,7 @@ class SpriteStackWidget extends StatefulWidget {
     this.pixelSnap = true,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
+    this.shadowOffset = const Offset(2, 3),
     this.stackPaint,
     this.sliceStep = 1,
     this.center = true,
@@ -110,6 +111,10 @@ class SpriteStackWidget extends StatefulWidget {
 
   /// Ground shadow colour.
   final Color shadowColor;
+
+  /// Where the ground shadow is thrown, in art pixels; see
+  /// `SpriteStack.render`.
+  final Offset shadowOffset;
 
   /// Optional paint, e.g. to apply a colour filter to the body.
   final Paint? stackPaint;
@@ -330,6 +335,7 @@ class _SpriteStackWidgetState extends State<SpriteStackWidget>
                 shadow: widget.shadow,
                 outlineColor: widget.outlineColor,
                 shadowColor: widget.shadowColor,
+                shadowOffset: widget.shadowOffset,
                 stackPaint: widget.stackPaint,
                 sliceStep: widget.sliceStep,
               ),

@@ -129,6 +129,7 @@ extension SpriteStackImageBake on SpriteStack {
     bool pixelSnap = true,
     ui.Color outlineColor = const ui.Color(0xFF181C24),
     ui.Color shadowColor = const ui.Color(0x55000000),
+    ui.Offset shadowOffset = const ui.Offset(2, 3),
     int sliceStep = 1,
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
   }) async {
@@ -176,6 +177,7 @@ extension SpriteStackImageBake on SpriteStack {
       pixelSnap: pixelSnap,
       outlineColor: outlineColor,
       shadowColor: shadowColor,
+      shadowOffset: shadowOffset,
       sliceStep: sliceStep,
       anchor: anchor,
     );
@@ -222,6 +224,7 @@ class SpriteStackImageTurntable {
     this.shadow = true,
     this.outlineColor = const ui.Color(0xFF181C24),
     this.shadowColor = const ui.Color(0x55000000),
+    this.shadowOffset = const ui.Offset(2, 3),
     this.pixelSnap = true,
   }) : assert(buckets > 0, 'buckets must be greater than 0');
 
@@ -257,6 +260,10 @@ class SpriteStackImageTurntable {
 
   /// Ground shadow colour.
   final ui.Color shadowColor;
+
+  /// Where the ground shadow is thrown, in art pixels; see
+  /// `SpriteStack.render`.
+  final ui.Offset shadowOffset;
 
   /// Whether baked frames snap the ground point to whole pixels.
   final bool pixelSnap;
@@ -372,6 +379,7 @@ class SpriteStackImageTurntable {
         shadow: shadow,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
+        shadowOffset: shadowOffset,
         pixelSnap: pixelSnap,
       );
       if (_disposed) {
@@ -412,6 +420,7 @@ class SpriteStackImageTurntable {
       pixelSnap: pixelSnap,
       outlineColor: outlineColor,
       shadowColor: shadowColor,
+      shadowOffset: shadowOffset,
     );
   }
 
