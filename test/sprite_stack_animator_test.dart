@@ -296,8 +296,9 @@ void main() {
       });
       player.onEvent = events.add;
 
-      // One update spanning three frames still reports every event, in order.
-      player.update(0.3);
+      // One update spanning three frames still reports every event, in order
+      // (0.31 rather than 0.3: 0.3 - 0.1 - 0.1 is a hair under 0.1 in binary).
+      player.update(0.31);
       expect(events, ['left', 'right', 'left']);
       expect(player.frame, 3);
 
