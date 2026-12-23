@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu_example/village.dart';
@@ -389,5 +390,9 @@ Future<SpriteStack> _heroSheet() async {
     ui.PixelFormat.rgba8888,
     completer.complete,
   );
-  return SpriteStack.fromImage(await completer.future, frameCount: frames);
+  return SpriteStack.fromImage(
+    await completer.future,
+    sliceCount: 1,
+    frameCount: frames,
+  );
 }
