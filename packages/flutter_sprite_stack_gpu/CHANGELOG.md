@@ -1,3 +1,17 @@
+## 0.12.1
+
+- **Fix: props flickering again while dragging the overview on a phone.**
+  The image a frame hands out wraps the render target's texture, so a target
+  must not be redrawn while the raster thread is still reading it. The ring
+  had two targets — about the pipeline latency of a phone — so the reuse
+  landed on the frame still being composited: every prop blinked and some
+  frames showed torn colour across the screen while the town turned, while
+  the chase camera (whose frames barely change) looked perfect. The ring is
+  now four targets (`_kTargetRing`), three frames of slack for the raster
+  thread; the vertex upload ring was already four.
+- Docs / skills: the ring, why it is four, and the rule that one
+  `renderScene` per vsync is still required.
+
 ## 0.12.0
 
 - **Particles in `renderScene`.** A core `SpriteStackParticleSystem` on
