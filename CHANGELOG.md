@@ -1,3 +1,22 @@
+## 0.17.1 — 2026-12-23
+
+- **Collision queries reuse the resolved body per prop.** `collisionBodyOf`
+  keeps the last `SpriteStackCollisionBody` on the object, keyed by the exact
+  inputs it is built from — stack, position, yaw, scale, spacing and collider
+  reference. The key holds the values, not a hash, so there is nothing to
+  invalidate by hand and a body cannot go stale: moving, turning, rescaling,
+  re-stacking or replacing the collider misses on the next query and rebuilds.
+  `collisionBodies()`, `move`, `blocks`, `collisionsAt`, the raycasts and
+  `hasLineOfSight` all build from it, so a frame with several queries no longer
+  redoes the yaw trigonometry and allocates a body for every unchanged prop on
+  every query. The scan itself is still linear (a spatial index is still on
+  the roadmap); what changed is the per-prop work inside it.
+- **Benchmark: the collision cost is now printed by the perf test.** 210
+  collidable props in a grid, 10 `collisionBodies()` per frame (cached vs
+  every prop moved), one swept `move` and 10 `hasLineOfSight` rays.
+- Tests: the cached body is the same object while the prop is unchanged and is
+  rebuilt when position, yaw, scale, spacing, stack or collider change.
+
 ## 0.17.0 — 2026-12-23
 
 Additive release: an animation state machine with frame events and playback

@@ -243,6 +243,8 @@ class SpriteStackSceneObject {
     _stack = value;
     _collisionVolume = null;
     _collisionVolumeThreshold = null;
+    _collisionBody = null;
+    _collisionBodyKey = null;
   }
 
   /// Parts drawn around [stack], or `null` for a plain stack.
@@ -354,6 +356,8 @@ class SpriteStackSceneObject {
 
   SpriteStackVolume? _collisionVolume;
   int? _collisionVolumeThreshold;
+  SpriteStackCollisionBody? _collisionBody;
+  Object? _collisionBodyKey;
 
   /// Volume backing [collider], built on first use and reused afterwards.
   ///
@@ -1315,11 +1319,31 @@ class SpriteStackScene {
   ///
   /// Sizes are scaled by the object's `scale`; the height also takes `spacing`
   /// into account.
+  ///
+  /// The box is a pure function of the prop's collision inputs — stack,
+  /// position, yaw, scale, spacing and collider — so the last body is cached on
+  /// the object and reused while none of them changed. That is what keeps a
+  /// frame with several queries (`move`, rays, line of sight) from redoing the
+  /// yaw trigonometry and allocating a body per prop per query. The cache key
+  /// holds the inputs themselves, never a hash, so editing any of those fields
+  /// misses the cache on the next query: there is nothing to invalidate by
+  /// hand and a body can never be stale.
   SpriteStackCollisionBody? collisionBodyOf(SpriteStackSceneObject object) {
     final collider = object.collider;
     if (collider == null) return null;
     final scale = object.scale;
     if (scale <= 0) return null;
+
+    final key = (
+      stack: object.stack,
+      x: object.position.x,
+      y: object.position.y,
+      yaw: object.yaw,
+      scale: scale,
+      spacing: object.spacing,
+      collider: collider,
+    );
+    if (object._collisionBodyKey == key) return object._collisionBody;
 
     final double halfWidth;
     final double halfDepth;
@@ -1333,7 +1357,12 @@ class SpriteStackScene {
     } else {
       final volume = object.collisionVolume(collider.alphaThreshold);
       final bounds = volume.bounds;
-      if (bounds == null) return null;
+      if (bounds == null) {
+        object
+          .._collisionBodyKey = key
+          .._collisionBody = null;
+        return null;
+      }
       halfWidth = bounds.width / 2;
       halfDepth = bounds.depth / 2;
       height = collider.height ?? (bounds.maxZ + 1) * object.spacing;
@@ -1353,7 +1382,7 @@ class SpriteStackScene {
     final offsetX = offset.dx * cosYaw - offset.dy * sinYaw;
     final offsetY = offset.dx * sinYaw + offset.dy * cosYaw;
 
-    return SpriteStackCollisionBody(
+    final body = SpriteStackCollisionBody(
       center: Offset(
         object.position.x + offsetX,
         object.position.y + offsetY,
@@ -1366,6 +1395,10 @@ class SpriteStackScene {
       trigger: collider.trigger,
       layer: collider.layer,
     );
+    object
+      .._collisionBody = body
+      .._collisionBodyKey = key;
+    return body;
   }
 
   /// Resolves every blocking prop to a world-space body.
@@ -1377,8 +1410,9 @@ class SpriteStackScene {
   /// a character can step over curbs and low props.
   ///
   /// Objects without a [SpriteStackSceneObject.collider] are walk-through and
-  /// cost nothing. Volume resolution is cached per object, so repeated calls
-  /// only redo the projection maths.
+  /// cost nothing. Both the volume and the resolved body are cached per object
+  /// (see [collisionBodyOf]), so repeated queries reuse the boxes of every prop
+  /// that has not moved, turned or rescaled since the last one.
   ///
   /// Trigger bodies (see [SpriteStackCollider.trigger]) are left out unless
   /// [includeTriggers] is set, which is what keeps [move], [blocks] and the
