@@ -22,6 +22,8 @@ const String _kTuftAsset = 'assets/tuft_stack.png';
 const int _kTuftSlices = 8;
 const String _kHeroAsset = 'assets/hero_frames.png';
 const int _kHeroSlices = 30;
+const String _kLeafAsset = 'assets/leaf_stack.png';
+const int _kLeafSlices = 3;
 const int _kHeroFrames = 12;
 const double _kHeroIdleFrame = 0.16;
 const double _kHeroRunFrame = 0.07;
@@ -29,6 +31,10 @@ const double _kHeroRunFrame = 0.07;
 /// Sky blue that also clears the target, so a frame with no sky yet matches
 /// the gradient instead of flashing black.
 const Color _kClearColor = Color(0xFF9CC4DE);
+
+/// Where the plaza fire burns, on the inner yard of the square (the props are
+/// all clear of it) — the origin of every ember and puff of smoke.
+const SpriteStackPoint _kFire = SpriteStackPoint(-58, 26, 0);
 
 /// The Village page: the town diorama fills the whole window, with the camera
 /// toggle, the walk buttons and a back button floating over it.
@@ -52,11 +58,33 @@ class _VillagePageState extends State<VillagePage>
   SpriteStack? _rock;
   SpriteStack? _tuft;
   SpriteStack? _hero;
+  SpriteStack? _leaf;
   SpriteStackAnimator? _heroAnimation;
   SpriteStackAtlas? _atlas;
   SpriteStackGpuRenderer? _renderer;
   SpriteStackScene? _scene;
   SpriteStackSceneObject? _heroObject;
+
+  /// The town's one particle pool: embers and smoke off the plaza fire, dust
+  /// under the hero's boots, leaves drifting down from the trees. One pool,
+  /// so the scene depth-sorts them against the props like any other prop.
+  SpriteStackParticleSystem? _particles;
+
+  /// How much of a particle each emitter owes this frame (the `rate * dt`
+  /// accumulator `emit` is driven by).
+  double _emberCarry = 0;
+  double _smokeCarry = 0;
+  double _dustCarry = 0;
+  double _leafCarry = 0;
+
+  /// Where a leaf can fall from: the trees of [villageProps].
+  final List<VillageProp> _trees = villageProps
+      .where((prop) => prop.kind == VillagePropKind.tree)
+      .toList(growable: false);
+
+  /// Seeds the leaf scatter so the town looks the same every time the page is
+  /// opened.
+  final math.Random _leafRandom = math.Random(11);
 
   final VillageWalker _walker = VillageWalker(solids: villageSolids);
   final SpriteStackFollowCamera _followCamera = SpriteStackFollowCamera(
@@ -153,6 +181,7 @@ class _VillagePageState extends State<VillagePage>
     _rock?.dispose();
     _tuft?.dispose();
     _hero?.dispose();
+    _leaf?.dispose();
     super.dispose();
   }
 
@@ -179,6 +208,10 @@ class _VillagePageState extends State<VillagePage>
         sliceCount: _kHeroSlices,
         frameCount: _kHeroFrames,
       );
+      final leaf = await SpriteStack.load(
+        _kLeafAsset,
+        sliceCount: _kLeafSlices,
+      );
       // One sheet, two clips as ranges of frames: idle on 0..3, run on 4..11.
       final animation = SpriteStackAnimator(<String, SpriteStackClip>{
         'idle': SpriteStackClip(
@@ -194,7 +227,7 @@ class _VillagePageState extends State<VillagePage>
           frameDuration: _kHeroRunFrame,
         ),
       }, clip: 'idle');
-      final stacks = <SpriteStack>[house, tree, rock, tuft, hero];
+      final stacks = <SpriteStack>[house, tree, rock, tuft, hero, leaf];
       final atlas = await SpriteStackAtlas.pack(stacks);
       final footprints = SpriteStackFootprintAtlas.pack(stacks);
       final renderer = SpriteStackGpuRenderer(
@@ -216,9 +249,11 @@ class _VillagePageState extends State<VillagePage>
         _rock = rock;
         _tuft = tuft;
         _hero = hero;
+        _leaf = leaf;
         _heroAnimation = animation;
         _atlas = atlas;
         _renderer = renderer;
+        _particles = _buildParticles();
         _scene = _buildScene();
         _fitOverview();
         _applyCamera();
@@ -229,6 +264,18 @@ class _VillagePageState extends State<VillagePage>
       setState(() => _error = '$error\n\n$stackTrace');
     }
   }
+
+  /// The particle pool of the town: one system, with gravity down, so embers
+  /// and smoke rise on their launch velocity and fade, dust kicks and settles
+  /// and leaves flutter down off the trees.
+  ///
+  /// `emit` is called from [_emitParticles] `rate * dt` times a frame; the
+  /// scene advances the whole pool in `update(dt)`.
+  SpriteStackParticleSystem _buildParticles() => SpriteStackParticleSystem(
+        capacity: 384,
+        gravity: const SpriteStackPoint(0, 0, -12),
+        drag: 0.9,
+      );
 
   /// The town scene: every prop of [villageProps] on the flat floor of
   /// [villagePatches] (drawn as `GpuGroundPatch`es, so the scene's own grid is
@@ -288,6 +335,7 @@ class _VillagePageState extends State<VillagePage>
         cellSize: 0,
       ),
       objects: objects,
+      particles: _particles,
     );
   }
 
@@ -469,8 +517,121 @@ class _VillagePageState extends State<VillagePage>
         dt: dt,
       );
     }
-    // Steps the sway and the hero's clip and copies its frame into the prop.
+    _emitParticles(dt);
+    // Steps the sway, the hero's clip and the particle pool, and copies the
+    // hero's frame into the prop.
     scene.update(dt);
+  }
+
+  /// Feeds the particle pool for one frame: sparks and smoke off the plaza
+  /// fire, a drag of dust while the hero walks, and a leaf now and then from
+  /// a tree. Each emitter is `rate * dt` into an accumulator — the pattern
+  /// the core system's docs show for a continuous emitter.
+  void _emitParticles(double dt) {
+    final particles = _particles;
+    if (particles == null) return;
+
+    _emberCarry += 12 * dt;
+    while (_emberCarry >= 1) {
+      _emberCarry -= 1;
+      particles.emit(
+        position: _kFire,
+        velocity: const SpriteStackPoint(0, 0, 44),
+        scatter: 12,
+        spread: 0.5,
+        radius: 2.5,
+        life: 0.8,
+        lifeJitter: 0.5,
+        size: 1.6,
+        endSize: 1,
+        sizeJitter: 0.3,
+        speedJitter: 0.6,
+        color: const Color(0xFFFFE8A0),
+        endColor: const Color(0xFFD8451A),
+        fadeIn: 0.05,
+        fadeOut: 0.6,
+      );
+    }
+
+    _smokeCarry += 5 * dt;
+    while (_smokeCarry >= 1) {
+      _smokeCarry -= 1;
+      particles.emit(
+        position: _kFire,
+        velocity: const SpriteStackPoint(0, 0, 15),
+        scatter: 5,
+        spread: 0.6,
+        radius: 2,
+        life: 2.2,
+        lifeJitter: 0.3,
+        size: 2.5,
+        endSize: 6,
+        sizeJitter: 0.3,
+        color: const Color(0x99C6C0B6),
+        endColor: const Color(0x00B0AAA0),
+        fadeIn: 0.2,
+        fadeOut: 0.6,
+      );
+    }
+
+    if (_walker.walking) {
+      _dustCarry += 9 * dt;
+      while (_dustCarry >= 1) {
+        _dustCarry -= 1;
+        particles.emit(
+          position: SpriteStackPoint(
+            _walker.position.dx,
+            _walker.position.dy,
+            1,
+          ),
+          velocity: const SpriteStackPoint(0, 0, 7),
+          scatter: 15,
+          spread: 0.9,
+          radius: 3,
+          life: 0.55,
+          lifeJitter: 0.4,
+          size: 2,
+          endSize: 3.4,
+          sizeJitter: 0.3,
+          color: const Color(0x99D8C39A),
+          endColor: const Color(0x00C8B48C),
+          fadeIn: 0.1,
+          fadeOut: 0.5,
+        );
+      }
+    }
+
+    final leaf = _leaf;
+    if (leaf != null) {
+      _leafCarry += 1.1 * dt;
+      while (_leafCarry >= 1 && _trees.isNotEmpty) {
+        _leafCarry -= 1;
+        final tree = _trees[_leafRandom.nextInt(_trees.length)];
+        particles.emit(
+          position: SpriteStackPoint(
+            tree.position.dx + (_leafRandom.nextDouble() - 0.5) * 16,
+            tree.position.dy + (_leafRandom.nextDouble() - 0.5) * 16,
+            villagePropHeight(VillagePropKind.tree) * tree.scale * 0.85,
+          ),
+          velocity: SpriteStackPoint(
+            6 + _leafRandom.nextDouble() * 10,
+            -4 + _leafRandom.nextDouble() * 8,
+            -6,
+          ),
+          scatter: 4,
+          spread: 0.6,
+          life: 5,
+          lifeJitter: 0.3,
+          size: 1.4,
+          endSize: 1.2,
+          sizeJitter: 0.2,
+          spin: 2.4,
+          spinJitter: 0.6,
+          stack: leaf,
+          fadeOut: 0.15,
+        );
+      }
+    }
   }
 
   void _syncHero() {
@@ -543,6 +704,11 @@ class _VillagePageState extends State<VillagePage>
 
   void _reset() {
     _walker.reset();
+    _particles?.clear();
+    _emberCarry = 0;
+    _smokeCarry = 0;
+    _dustCarry = 0;
+    _leafCarry = 0;
     _heroAnimation?.play('idle', restart: true);
     final hero = _heroObject;
     if (hero != null) {
