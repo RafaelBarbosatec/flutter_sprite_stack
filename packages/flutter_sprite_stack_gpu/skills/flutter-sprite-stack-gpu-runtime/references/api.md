@@ -4,6 +4,7 @@ Everything is exported by `package:flutter_sprite_stack_gpu/flutter_sprite_stack
 The core types (`SpriteStack`, `SpriteStackGroup`, `SpriteStackScene`,
 `SpriteStackSceneObject`, `SpriteStackCamera`, `SpriteStackGround`, `SpriteStackSky`,
 `StackMotion`, `SliceCut`, `SpriteStackAnimator`, `SpriteStackClip`,
+`SpriteStackStateMachine`,
 `SpriteStackFollowCamera`, `SpriteStackSceneCutout`, `SpriteStackAtlas` and the
 `SpriteStackCollider` / `move` API) come from `flutter_sprite_stack`.
 

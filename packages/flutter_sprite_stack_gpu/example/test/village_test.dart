@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu_example/village.dart';
@@ -333,4 +336,63 @@ void main() {
     expect(night.a, closeTo(0.38, 1e-6));
     expect(night.b, greaterThan(night.r));
   });
+
+  group('villageHeroMachine', () {
+    test('idles on frames 0..3 and runs on frames 4..11 as `moving` flips',
+        () async {
+      final hero = await _heroSheet();
+      addTearDown(hero.dispose);
+      final machine = villageHeroMachine(hero);
+
+      machine.update(0.0);
+      expect(machine.state, 'idle');
+      final idle = <int>{};
+      for (var i = 0; i < 12; i++) {
+        machine.update(0.05);
+        idle.add(machine.frame);
+      }
+      expect(idle, everyElement(inInclusiveRange(0, 3)));
+      expect(idle, containsAll(<int>[0, 1, 2, 3]));
+
+      machine.setParameter('moving', true);
+      machine.update(0.0);
+      expect(machine.state, 'run');
+      final run = <int>{};
+      for (var i = 0; i < 30; i++) {
+        machine.update(0.02);
+        run.add(machine.frame);
+      }
+      expect(run, everyElement(inInclusiveRange(4, 11)));
+      expect(run, containsAll(<int>[4, 5, 6, 7, 8, 9, 10, 11]));
+
+      machine.setParameter('moving', false);
+      machine.update(0.0);
+      expect(machine.state, 'idle');
+      expect(machine.frame, inInclusiveRange(0, 3));
+    });
+  });
+}
+
+/// A 12-frame hero sheet: one 4 × 4 cell per frame, kept headless.
+Future<SpriteStack> _heroSheet() async {
+  const width = 4;
+  const frames = 12;
+  final pixels = Uint8List(width * (width * frames) * 4);
+  for (var i = 0; i < width * width * frames; i++) {
+    pixels[i * 4] = 0xFF;
+    pixels[i * 4 + 3] = 0xFF;
+  }
+  final completer = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    pixels,
+    width,
+    width * frames,
+    ui.PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return SpriteStack.fromImage(
+    await completer.future,
+    sliceCount: 1,
+    frameCount: frames,
+  );
 }

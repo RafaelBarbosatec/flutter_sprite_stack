@@ -205,9 +205,10 @@ sweep), `scene.blocks`, `raycast`, `raycastGround`, `hasLineOfSight`,
 
 Missing, worth adding (all additive):
 
-- [ ] **Collision layers / masks** — a bitmask pair on the collider, honoured
-      by `move`, `blocks`, `collisionsAt` and the rays; the scene skips bodies
-      that do not match instead of filtering every result.
+- [x] **Collision layers / masks** — *shipped in the core 0.17.0*:
+      `SpriteStackCollider.layer` (default `1`) plus a `mask` on every query
+      (`move`, `blocks`, `collisionsAt`, the rays, `collisionBodies`), default
+      all bits so layerless scenes are unchanged.
 - [ ] **Spatial hash broadphase** — `collisionBodies` is rebuilt from every
       object on every query and `move()` substeps walk that list; fine for a
       diorama, not for a hundred NPCs. A grid keyed by cell, rebuilt on
@@ -235,16 +236,20 @@ clips as ranges of one sheet.
 
 Missing:
 
-- [ ] **States and transitions** — a small pure-Dart state machine on top of
+- [x] **States and transitions** — *shipped in the core 0.17.0*
+      (`SpriteStackStateMachine`): a small pure-Dart state machine on top of
       the animator: states name a clip plus a `speed` multiplier; transitions
       are `from → to` guarded by a condition over parameters/triggers
       (`isMoving`, `grounded`, `attackPressed`) or by a finished one-shot
       clip; `trigger(name)` and `setParameter(key, value)` are the entry
       points. One `update(dt)` call; no ticker of its own.
-- [ ] **Named frame events** — `events: {2: 'footstep', 5: 'attackHit'}` per
+- [x] **Named frame events** — *shipped in the core 0.17.0*
+      (`SpriteStackClip.events` + `SpriteStackAnimator.onEvent`):
+      `events: {2: 'footstep', 5: 'attackHit'}` per
       clip, fired once per pass even when `dt` skips several frames (walk the
       frames crossed instead of only reporting the landing frame).
-- [ ] **Playback controls** — speed multiplier and reverse in the animator
+- [x] **Playback controls** — *shipped in the core 0.17.0* (`.speed`,
+      `.reverse`): speed multiplier and reverse in the animator
       itself (`reverse: true` is a sign flip in the clock), so both renderers
       inherit it.
 - [ ] **Blending**: out of scope for now. Two sprite stacks cannot cross-fade

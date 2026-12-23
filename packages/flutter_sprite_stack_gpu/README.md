@@ -395,6 +395,15 @@ final helicopter = SpriteStackSceneObject(
 // Each tick: scene.update(dt) steps the clip and copies rotor.frame.
 ```
 
+When the choice between clips is a decision rather than a line of code, the
+core's **`SpriteStackStateMachine`** sits on top of the animator: declare the
+states and the transitions between them, set parameters (`setParameter`) or
+fire one-shot triggers (`trigger`), and let `scene.update(dt)` do the rest —
+the machine is a `SpriteStackFramePlayer`, so it is assigned to `animation`
+like the animator itself. The Village hero is driven this way
+(`villageHeroMachine`: `idle` → `run` when `moving` is true, back when it is
+false).
+
 ## Example
 
 `example/` is an interactive demo on a 256×256 target. It loads the robot, the
