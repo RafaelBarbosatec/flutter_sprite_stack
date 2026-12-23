@@ -161,7 +161,8 @@ Future<List<SpriteStack>> _bothStacks() async {
   final png = await image.toByteData(format: ui.ImageByteFormat.png);
   final decoded =
       await SpriteStack.decode(png!.buffer.asUint8List(), sliceCount: 1);
-  image.dispose();
+  // The `fromImage` stack wraps `image`: disposing it here would leave the
+  // stack pointing at a freed image.
   return <SpriteStack>[decoded, fromImage];
 }
 
