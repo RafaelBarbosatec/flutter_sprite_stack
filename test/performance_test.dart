@@ -235,6 +235,89 @@ void main() {
       _measureGroup(group, size, frames: 12);
       _measure(perspScene, size, frames: 6);
 
+      // Collision: 210 collidable props in a 20 x 10 grid, 16 px apart, plus a
+      // mover. `static` queries hit the per-object body cache; `changed` moves
+      // every prop a hair before each query so every body is rebuilt — the
+      // pre-cache cost, with the move it takes to force it included.
+      SpriteStackScene collisionScene() {
+        final props = SpriteStackScene(
+          camera: SpriteStackCamera.orbit(yaw: 0.85, pitch: 0.6, distance: 900),
+          zoom: 1,
+          ground: const SpriteStackGround(extent: 700, step: 0),
+        );
+        for (var i = 0; i < 200; i++) {
+          props.objects.add(
+            SpriteStackSceneObject(
+              stack: tree,
+              position: SpriteStackPoint(
+                (i % 20) * 16 - 160,
+                (i ~/ 20) * 16 - 80,
+                0,
+              ),
+              collider: const SpriteStackCollider(size: ui.Size(12, 12)),
+            ),
+          );
+        }
+        props.objects.add(
+          SpriteStackSceneObject(
+            stack: car,
+            position: const SpriteStackPoint(0, 0, 0),
+            collider: const SpriteStackCollider(size: ui.Size(8, 8)),
+          ),
+        );
+        return props;
+      }
+
+      final collisionStatic = collisionScene();
+      final collisionChanged = collisionScene();
+      final collisionMover = collisionStatic.objects.last;
+
+      void collideStatic(int frame) {
+        for (var q = 0; q < 10; q++) {
+          collisionStatic.collisionBodies();
+        }
+      }
+
+      void collideChanged(int frame) {
+        for (var q = 0; q < 10; q++) {
+          for (final prop in collisionChanged.objects) {
+            prop.position = SpriteStackPoint(
+              prop.position.x + 1e-6,
+              prop.position.y,
+              0,
+            );
+          }
+          collisionChanged.collisionBodies();
+        }
+      }
+
+      void collideMove(int frame) {
+        // Walk the mover across the grid: one swept move per frame.
+        final x = (frame % 40) * 8.0 - 160;
+        collisionStatic.move(
+          SpriteStackPoint(x, 0, 0),
+          delta: const ui.Offset(8, 0),
+          radius: 6,
+          ignore: collisionMover,
+        );
+      }
+
+      void collideSight(int frame) {
+        // Ten line-of-sight checks across the grid, one per frame.
+        for (var q = 0; q < 10; q++) {
+          collisionStatic.hasLineOfSight(
+            SpriteStackPoint(-160 + q * 16, -70, 0),
+            SpriteStackPoint(140, 70, 0),
+            ignore: collisionMover,
+          );
+        }
+      }
+
+      _measureCalls(6, collideStatic);
+      _measureCalls(6, collideChanged);
+      _measureCalls(6, collideMove);
+      _measureCalls(6, collideSight);
+
       // Three rounds in the same process: shared CI runners vary a lot between
       // jobs, so the spread matters as much as the median.
       final full = <_Stats>[];
@@ -253,6 +336,10 @@ void main() {
       final density6 = <_Stats>[];
       final density24Callback = <_Stats>[];
       final perspGround = <_Stats>[];
+      final collStatic = <_Stats>[];
+      final collChanged = <_Stats>[];
+      final collMove = <_Stats>[];
+      final collSight = <_Stats>[];
       for (var round = 0; round < 3; round++) {
         full.add(_measure(scene, size, frames: 40));
         ground.add(_measure(groundOnly, size, frames: 40));
@@ -270,6 +357,10 @@ void main() {
         density6.add(_measure(dense6, size, frames: 24));
         density24Callback.add(_measure(dense24Callback, size, frames: 24));
         perspGround.add(_measure(perspScene, size, frames: 24));
+        collStatic.add(_measureCalls(30, collideStatic));
+        collChanged.add(_measureCalls(30, collideChanged));
+        collMove.add(_measureCalls(30, collideMove));
+        collSight.add(_measureCalls(30, collideSight));
       }
 
       _report('scene_paint_13_props_400_cells', full);
@@ -289,6 +380,12 @@ void main() {
       _report('ground_window_90000_cells_cell6', density6);
       _report('ground_window_5625_cells_cell24_colorAt', density24Callback);
       _report('ground_perspective_mesh', perspGround);
+      // Per frame: 10 collisionBodies() over 210 props (cached vs rebuilt),
+      // 1 swept move, 10 line-of-sight rays.
+      _report('collision_bodies_210_static_x10', collStatic);
+      _report('collision_bodies_210_changed_x10', collChanged);
+      _report('collision_move_210_static', collMove);
+      _report('collision_sight_210_static_x10', collSight);
 
       // Loose sanity checks so a catastrophic regression fails the build
       // instead of only printing a slow number.
@@ -312,6 +409,19 @@ class _Stats {
 
   String get line => 'median ${medianMs.toStringAsFixed(2)} ms · '
       'p90 ${p90Ms.toStringAsFixed(2)} ms · $frames frames';
+}
+
+/// Measures one `call(frame)` per sample, in milliseconds — for work outside
+/// rendering (collision queries), where there is no canvas to time.
+_Stats _measureCalls(int frames, void Function(int frame) call) {
+  final samples = <double>[];
+  for (var i = 0; i < frames; i++) {
+    final watch = Stopwatch()..start();
+    call(i);
+    watch.stop();
+    samples.add(watch.elapsedMicroseconds / 1000);
+  }
+  return _stats(samples);
 }
 
 _Stats _measure(SpriteStackScene scene, ui.Size size, {required int frames}) {

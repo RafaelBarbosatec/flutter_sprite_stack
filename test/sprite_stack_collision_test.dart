@@ -411,6 +411,102 @@ void main() {
     });
   });
 
+  group('SpriteStackScene.collisionBodyOf cache', () {
+    test('reuses the body while the prop has not changed', () async {
+      final stack = await _stackFromSlices(
+        [_solidMask(width: 4, depth: 4)],
+        width: 4,
+        depth: 4,
+      );
+      addTearDown(stack.dispose);
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(10, 20, 0),
+        yaw: 0.5,
+        collider: const SpriteStackCollider(),
+      );
+      final scene = SpriteStackScene(objects: [object]);
+
+      final first = scene.collisionBodyOf(object);
+      final second = scene.collisionBodyOf(object);
+      expect(identical(first, second), isTrue);
+
+      // Queries build from the same cached bodies: a later call sees the very
+      // same box, not an equal copy.
+      final bodies = scene.collisionBodies();
+      final again = scene.collisionBodies();
+      expect(identical(bodies.single, again.single), isTrue);
+      expect(identical(bodies.single, first), isTrue);
+    });
+
+    test('a moved, turned or rescaled prop gets a fresh body', () async {
+      final stack = await _stackFromSlices(
+        [_solidMask(width: 4, depth: 4)],
+        width: 4,
+        depth: 4,
+      );
+      addTearDown(stack.dispose);
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(10, 20, 0),
+        collider: const SpriteStackCollider(),
+      );
+      final scene = SpriteStackScene(objects: [object]);
+      final start = scene.collisionBodyOf(object);
+
+      object.position = const SpriteStackPoint(30, 40, 0);
+      final moved = scene.collisionBodyOf(object);
+      expect(identical(moved, start), isFalse);
+      expect(moved!.center, const Offset(30, 40));
+
+      object.yaw = 1.2;
+      final turned = scene.collisionBodyOf(object);
+      expect(turned!.yaw, closeTo(1.2, 1e-9));
+
+      object.scale = 3;
+      final scaled = scene.collisionBodyOf(object);
+      expect(scaled!.halfWidth, 6); // 4 px wide x 3 / 2.
+
+      object.spacing = 2;
+      final spaced = scene.collisionBodyOf(object);
+      expect(spaced!.height, 6); // (maxZ + 1) x spacing x scale.
+    });
+
+    test('swapping the stack or the collider gets a fresh body', () async {
+      final tall = await _stackFromSlices(
+        [_solidMask(width: 4, depth: 4)],
+        width: 4,
+        depth: 4,
+      );
+      final wide = await _stackFromSlices(
+        [_solidMask(width: 4, depth: 8)],
+        width: 4,
+        depth: 8,
+      );
+      addTearDown(tall.dispose);
+      addTearDown(wide.dispose);
+      final object = SpriteStackSceneObject(
+        stack: tall,
+        position: const SpriteStackPoint(0, 0, 0),
+        collider: const SpriteStackCollider(),
+      );
+      final scene = SpriteStackScene(objects: [object]);
+
+      final first = scene.collisionBodyOf(object)!;
+      expect(first.halfDepth, 2);
+
+      object.stack = wide;
+      final swapped = scene.collisionBodyOf(object)!;
+      expect(identical(swapped, first), isFalse);
+      expect(swapped.halfDepth, 4);
+
+      object.collider = const SpriteStackCollider(size: Size(20, 10));
+      final resized = scene.collisionBodyOf(object)!;
+      expect(resized.halfWidth, 10);
+      expect(resized.halfDepth, 5);
+    });
+  });
+
   group('SpriteStackScene.move', () {
     late SpriteStack stack;
 
