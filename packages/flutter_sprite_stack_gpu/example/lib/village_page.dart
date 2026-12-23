@@ -25,8 +25,6 @@ const int _kHeroSlices = 30;
 const String _kLeafAsset = 'assets/leaf_stack.png';
 const int _kLeafSlices = 3;
 const int _kHeroFrames = 12;
-const double _kHeroIdleFrame = 0.16;
-const double _kHeroRunFrame = 0.07;
 
 /// Sky blue that also clears the target, so a frame with no sky yet matches
 /// the gradient instead of flashing black.
@@ -59,7 +57,7 @@ class _VillagePageState extends State<VillagePage>
   SpriteStack? _tuft;
   SpriteStack? _hero;
   SpriteStack? _leaf;
-  SpriteStackAnimator? _heroAnimation;
+  SpriteStackStateMachine? _heroAnimation;
   SpriteStackAtlas? _atlas;
   SpriteStackGpuRenderer? _renderer;
   SpriteStackScene? _scene;
@@ -217,21 +215,9 @@ class _VillagePageState extends State<VillagePage>
         _kLeafAsset,
         sliceCount: _kLeafSlices,
       );
-      // One sheet, two clips as ranges of frames: idle on 0..3, run on 4..11.
-      final animation = SpriteStackAnimator(<String, SpriteStackClip>{
-        'idle': SpriteStackClip(
-          hero,
-          firstFrame: 0,
-          frameCount: 4,
-          frameDuration: _kHeroIdleFrame,
-        ),
-        'run': SpriteStackClip(
-          hero,
-          firstFrame: 4,
-          frameCount: 8,
-          frameDuration: _kHeroRunFrame,
-        ),
-      }, clip: 'idle');
+      // One sheet, two clips as ranges of frames: idle on 0..3, run on 4..11,
+      // switched by the `moving` parameter instead of calling `play`.
+      final animation = villageHeroMachine(hero);
       final stacks = <SpriteStack>[house, tree, rock, tuft, hero, leaf];
       final atlas = await SpriteStackAtlas.pack(stacks);
       final footprints = SpriteStackFootprintAtlas.pack(stacks);
@@ -504,7 +490,7 @@ class _VillagePageState extends State<VillagePage>
         _walker.step(dt, direction: right * x + up * y);
       }
     }
-    _heroAnimation?.play(_walker.walking ? 'run' : 'idle');
+    _heroAnimation?.setParameter('moving', _walker.walking);
     _syncHero();
     if (_follow) {
       final facing = SpriteStackFollowCamera.forwardOf(_walker.yaw);
@@ -718,7 +704,9 @@ class _VillagePageState extends State<VillagePage>
     _smokeCarry = 0;
     _dustCarry = 0;
     _leafCarry = 0;
-    _heroAnimation?.play('idle', restart: true);
+    // The walker stops, so the next update's transition puts the hero back
+    // in `idle`.
+    _heroAnimation?.setParameter('moving', false);
     final hero = _heroObject;
     if (hero != null) {
       hero

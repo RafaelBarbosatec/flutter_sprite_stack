@@ -1,3 +1,18 @@
+## 0.14.0
+
+- Core dependency is `flutter_sprite_stack: ^0.17.0` (no library code changed):
+  the core now ships the animation state machine (`SpriteStackStateMachine`),
+  clip frame events, `speed` / `reverse` on the animator, and collision layers.
+  All of it is additive — a `SpriteStackStateMachine` is a
+  `SpriteStackFramePlayer`, so `object.animation = machine` works exactly like
+  assigning the animator and `scene.update(dt)` drives it; the GPU draws
+  `machine.frame` with no renderer change.
+- **Example — Village**: the hero's `idle` / `run` is a core state machine
+  (`villageHeroMachine` in `example/lib/village.dart`) instead of `play()` by
+  hand. The page sets the `moving` parameter from the walker and the transition
+  table picks the clip; reset sets `moving` to `false`. The tests walk the
+  machine through frames 0..3 (idle) and 4..11 (run) as the parameter flips.
+
 ## 0.13.0
 
 - **Shadow direction on the GPU: `shadowOffset`.** The core's

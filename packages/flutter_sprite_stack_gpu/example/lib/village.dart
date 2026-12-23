@@ -110,6 +110,44 @@ const Rect kVillageWalkBounds = Rect.fromLTRB(
   kVillageHalf - 8,
 );
 
+/// The hero sheet's two clips: `idle` on frames 0..3 and `run` on frames
+/// 4..11, with how long each of their frames stays on screen.
+const int kVillageHeroIdleFirstFrame = 0;
+const int kVillageHeroIdleFrames = 4;
+const int kVillageHeroRunFirstFrame = 4;
+const int kVillageHeroRunFrames = 8;
+const double kVillageHeroIdleFrame = 0.16;
+const double kVillageHeroRunFrame = 0.07;
+
+/// The hero's animation as a state machine: `idle` and `run` cut from one
+/// sheet, switched by the `moving` parameter the page sets from
+/// [VillageWalker.walking].
+///
+/// The page never calls `play`: it sets `moving`, and the transition table
+/// picks the clip. The machine is the hero prop's `animation`, so
+/// `scene.update(dt)` steps it and the GPU draws whatever frame it lands on.
+SpriteStackStateMachine villageHeroMachine(SpriteStack hero) {
+  final animator = SpriteStackAnimator(<String, SpriteStackClip>{
+    'idle': SpriteStackClip(
+      hero,
+      firstFrame: kVillageHeroIdleFirstFrame,
+      frameCount: kVillageHeroIdleFrames,
+      frameDuration: kVillageHeroIdleFrame,
+    ),
+    'run': SpriteStackClip(
+      hero,
+      firstFrame: kVillageHeroRunFirstFrame,
+      frameCount: kVillageHeroRunFrames,
+      frameDuration: kVillageHeroRunFrame,
+    ),
+  }, clip: 'idle');
+  return SpriteStackStateMachine(animator, initial: 'idle')
+    ..addState('idle')
+    ..addState('run')
+    ..addTransition('idle', 'run', when: (m) => m.isTrue('moving'))
+    ..addTransition('run', 'idle', when: (m) => !m.isTrue('moving'));
+}
+
 /// Kinds of prop the town is built from; each maps to one of the example's
 /// stacks in the page.
 enum VillagePropKind { house, tree, rock, tuft }
