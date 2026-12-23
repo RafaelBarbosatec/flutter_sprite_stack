@@ -26,6 +26,7 @@ stack.render(canvas, position: groundPoint, yaw: 0.6, scale: 4);
 | prop inside a game loop (Flame, Bonfire, custom) | call `stack.render(...)` from your own component |
 | prop whose frames animate | `SpriteStackAnimation` + `render(frame:)` |
 | character with several animations (idle, run, attack) | `SpriteStackAnimator` + `SpriteStackClip`, draw `stack`/`frame` |
+| character whose clips change by state (idle → run → attack and back) | `SpriteStackStateMachine` over the animator: `addState`, `addTransition(when/onTrigger/onComplete)`, `setParameter`, `trigger`, `update(dt)` |
 | scenery drawn every frame, never deforms | `stack.bake(...)` → `BakedSpriteStack` |
 | the same prop repeated many times | `stack.bakeImage(...)` → `BakedSpriteStackImage` |
 | prop spins constantly | `SpriteStackTurntable` (Pictures) / `SpriteStackImageTurntable` (textures) |
@@ -161,6 +162,10 @@ just short of straight down.
 - `object.collider = const SpriteStackCollider()` makes a prop blocking; the
   proxy is an oriented box derived from the volume's solid footprint. No
   collider means walk-through.
+- `SpriteStackCollider(layer: 1 << n)` puts the body on a layer; every query
+  (`move`, `blocks`, `collisionsAt`, the rays, `hasLineOfSight`) takes `mask:`
+  and only sees bodies where `(mask & layer) != 0`. No mask = every body, as
+  before 0.17.
 - `scene.move(position, delta:, radius:, ignore:, stepHeight:)` sweeps the
   character circle, pushes out on contact and slides; it returns a
   `SpriteStackMoveResult` (`position`, `applied`, `hits`, `collided`).

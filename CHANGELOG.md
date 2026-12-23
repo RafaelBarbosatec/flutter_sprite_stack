@@ -1,3 +1,52 @@
+## 0.17.0 — 2026-12-23
+
+Additive release: an animation state machine with frame events and playback
+directions, and collision layers on every collision query.
+
+### Added
+
+- **`SpriteStackStateMachine`** (`lib/src/sprite_stack_state_machine.dart`,
+  exported) — drives a `SpriteStackAnimator` through named states with guarded
+  transitions:
+  - `addState(name, {clip, speed, reverse, restart})`: the state's clip
+    (default: the state name) and how it plays; entering a state sets the
+    animator's `speed` / `reverse` and calls `play(clip)`.
+  - `addTransition(from, to, {when, onTrigger, onComplete})`: `when(machine)`
+    reads parameters (`setParameter`, `isTrue`, `number`), `onTrigger: 'name'`
+    fires on `trigger('name')` (one-shot, cleared at the end of the update),
+    `onComplete: true` fires when a non-looping clip finished. First match in
+    declaration order wins; at most one transition per update.
+  - `update(dt)` steps the animator then applies the transition. It implements
+    `SpriteStackFramePlayer`, so `object.animation = machine` lets
+    `scene.update(dt)` drive it and both renderers draw `stack` / `frame`.
+- **`SpriteStackClip.events`** (`Map<int, String>`, clip-local frame index) and
+  **`SpriteStackAnimator.onEvent`**: named frame events fired as the clock
+  crosses the frame, walking every frame a long `dt` skipped instead of only
+  the landing one (`onFrame` still reports the landing frame only). Fires
+  backwards with `reverse` and both ways on a `pingPong` clip.
+- **`SpriteStackAnimator.speed`** (rate multiplier, default `1`) and
+  **`.reverse`** (default `false`): globals on the clock, so both renderers
+  inherit them. A reversed loop starts on frame 0 then walks back; a reversed
+  one-shot starts on its last frame and counts down to its first.
+- **Collision layers**: `SpriteStackCollider.layer` (bitmask, default `1`) and
+  a `mask` argument on `SpriteStackScene.move`, `blocks`, `collisionsAt`,
+  `raycast`, `raycastGround`, `hasLineOfSight`, `collisionBodies` and
+  `SpriteStackCollisionTracker.updateAt`. A body is seen when
+  `(mask & body.layer) != 0`; the default mask is every bit set
+  (`kSpriteStackAllCollisionLayers`), so scenes that never use layers behave
+  exactly as before. `SpriteStackCollisionBody.layer` carries the bits.
+  `kSpriteStackDefaultCollisionLayer` is the default `1`; a layer of `0`
+  belongs to nothing.
+
+### Notes
+
+- The state machine's `onComplete` reads `SpriteStackAnimator.isFinished`: when
+  a machine drives an animator, do not also set `animator.onComplete` to hand
+  over clips yourself — the callback would switch clips before the machine
+  sees the finished clip.
+- `SpriteStackAnimator.update` is not called twice: drive the machine (or
+  assign it to `object.animation`), not both.
+
 ## 0.16.0 — 2026-12-22
 
 Additive release: `shadowOffset` — where the light throws the ground shadow.

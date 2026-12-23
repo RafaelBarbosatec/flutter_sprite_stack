@@ -32,7 +32,9 @@ class SpriteStackClip {
     this.frameDuration = 0.1,
     this.loop = true,
     this.pingPong = false,
+    Map<int, String> events = const {},
   })  : frameCount = frameCount ?? (stack.frameCount - firstFrame),
+        events = Map<int, String>.unmodifiable(events),
         assert(firstFrame >= 0, 'firstFrame must not be negative'),
         assert(
           (frameCount ?? (stack.frameCount - firstFrame)) >= 1,
@@ -43,7 +45,15 @@ class SpriteStackClip {
               stack.frameCount,
           'The clip runs past the frames of its stack.',
         ),
-        assert(frameDuration > 0, 'frameDuration must be greater than 0');
+        assert(frameDuration > 0, 'frameDuration must be greater than 0'),
+        assert(
+          events.keys.every(
+            (frame) =>
+                frame >= 0 &&
+                frame < (frameCount ?? (stack.frameCount - firstFrame)),
+          ),
+          'An event frame is outside the clip.',
+        );
 
   /// The stack the clip draws; every frame it shows is a row of this stack's
   /// frame atlas.
@@ -67,6 +77,27 @@ class SpriteStackClip {
 
   /// Whether playback bounces (`0 → n-1 → 0`) instead of wrapping.
   final bool pingPong;
+
+  /// Named frame events, keyed by the frame's index **inside the clip** — `0`
+  /// is [firstFrame] of [stack], not the stack's own row.
+  ///
+  /// [SpriteStackAnimator.update] calls [SpriteStackAnimator.onEvent] with the
+  /// name every time the clock moves onto that frame, walking the frames a
+  /// long `dt` skipped over instead of only reporting the landing frame:
+  ///
+  /// ```dart
+  /// final attack = SpriteStackClip(
+  ///   attackStack,
+  ///   frameDuration: 0.05,
+  ///   loop: false,
+  ///   events: const {2: 'attackHit'},
+  /// );
+  /// ```
+  ///
+  /// With [SpriteStackAnimator.reverse] the frames are crossed backwards, so
+  /// the same names fire in reverse order (and a `pingPong` clip fires them
+  /// on the way back too).
+  final Map<int, String> events;
 
   /// Index of the last frame of the clip in [stack].
   int get lastFrame => firstFrame + frameCount - 1;
@@ -120,7 +151,10 @@ class SpriteStackAnimator implements SpriteStackFramePlayer {
     this.clips, {
     String? clip,
     bool autoPlay = true,
-  }) : _playing = autoPlay {
+    this.speed = 1,
+    this.reverse = false,
+  })  : _playing = autoPlay,
+        assert(speed > 0, 'speed must be greater than 0') {
     if (clips.isEmpty) {
       throw ArgumentError.value(clips, 'clips', 'must not be empty');
     }
@@ -137,6 +171,22 @@ class SpriteStackAnimator implements SpriteStackFramePlayer {
   /// when none is given.
   final Map<String, SpriteStackClip> clips;
 
+  /// Playback rate multiplier: `1` plays each frame for its `frameDuration`,
+  /// `2` in half the time, `0.5` in twice the time. A state machine sets this
+  /// per state, so a `run_fast` state can reuse the `run` clip without a
+  /// second strip.
+  ///
+  /// Must be greater than `0`; `0` or less pauses the clock (see also [stop]).
+  double speed;
+
+  /// Whether the clip plays backwards.
+  ///
+  /// A looping clip still starts on its first frame and then walks back
+  /// (`0 → n-1 → n-2 …`); a one-shot starts on its **last** frame and walks to
+  /// its first, which is what "rewind this attack" means. Frame events fire in
+  /// the order the frames are crossed.
+  bool reverse;
+
   /// Called once when a non-looping clip reaches its last frame, with the
   /// name of the clip that finished.
   ///
@@ -147,8 +197,18 @@ class SpriteStackAnimator implements SpriteStackFramePlayer {
   /// Called after each [update] that changes the visible frame.
   ///
   /// A single [update] that skips several frames (a long `dt`) reports only
-  /// the frame it lands on, not every frame in between.
+  /// the frame it lands on, not every frame in between. Use
+  /// [SpriteStackClip.events] + [onEvent] to hear about the frames in between.
   void Function(int frame)? onFrame;
+
+  /// Called with the name of a frame event (see [SpriteStackClip.events])
+  /// whenever [update] crosses the frame that declares it.
+  ///
+  /// Unlike [onFrame], a single [update] with a long `dt` walks every frame it
+  /// crosses, in the order it crossed them: backwards with [reverse], both
+  /// ways on a `pingPong` clip. Called inside [update]; the callback may call
+  /// [play].
+  void Function(String event)? onEvent;
 
   late String _clip;
   double _elapsed = 0;
@@ -175,14 +235,27 @@ class SpriteStackAnimator implements SpriteStackFramePlayer {
     final active = current;
     final count = active.frameCount;
     if (count <= 1) return active.firstFrame;
+    return active.firstFrame + _localFrame(active);
+  }
+
+  /// The frame inside [active] (0..frameCount-1) that the clock shows right
+  /// now: [reverse] mirrors the walk, and a reversed one-shot starts on its
+  /// last frame so it counts down to the first.
+  int _localFrame(SpriteStackClip active) {
+    final count = active.frameCount;
+    if (count <= 1) return 0;
     if (!active.pingPong) {
-      final local = active.loop ? _tick % count : math.min(_tick, count - 1);
-      return active.firstFrame + local;
+      if (!active.loop) {
+        final tick = math.min(_tick, count - 1);
+        return reverse ? count - 1 - tick : tick;
+      }
+      final tick = _tick % count;
+      return reverse ? (count - tick) % count : tick;
     }
     final cycle = 2 * (count - 1);
     final tick = active.loop ? _tick % cycle : math.min(_tick, cycle);
     final local = tick < count ? tick : cycle - tick;
-    return active.firstFrame + local;
+    return reverse ? count - 1 - local : local;
   }
 
   /// Whether [update] currently advances playback.
@@ -243,15 +316,16 @@ class SpriteStackAnimator implements SpriteStackFramePlayer {
     _finished = false;
   }
 
-  /// Advances the active clip by [dt] seconds.
+  /// Advances the active clip by [dt] seconds (scaled by [speed]).
   @override
   void update(double dt) {
-    if (!_playing || _finished || dt <= 0) return;
+    if (!_playing || _finished || dt <= 0 || speed <= 0) return;
     final active = current;
     if (active.frameDuration <= 0) return;
 
     final previous = frame;
-    _elapsed += dt;
+    var previousLocal = _localFrame(active);
+    _elapsed += dt * speed;
     var steps = 0;
     while (_elapsed >= active.frameDuration && steps++ < 240) {
       _elapsed -= active.frameDuration;
@@ -260,6 +334,19 @@ class SpriteStackAnimator implements SpriteStackFramePlayer {
         break;
       }
       _tick++;
+      // Walk the frames this step crossed instead of only the landing one, so
+      // a frame event is not lost when `dt` spans several frames.
+      final local = _localFrame(active);
+      if (local != previousLocal) {
+        previousLocal = local;
+        final event = active.events[local];
+        if (event != null) {
+          onEvent?.call(event);
+          // The callback may have switched clips; the rest of this update
+          // belongs to the old clock, so stop here.
+          if (!identical(current, active)) break;
+        }
+      }
     }
 
     final visible = frame;

@@ -417,6 +417,16 @@ Triggers ignore `stepHeight` — a low pad still reports to a character walking
 over it — and `collisionsAt` returns walls and triggers together, so read
 `body.trigger` when the handling differs.
 
+**Layers.** Every collider carries a `layer` bitmask (default `1`) and every
+query takes a `mask`: a body is considered when `(mask & layer) != 0`. With no
+mask a query sees every body, so a scene that never sets a layer behaves as
+before. `const wall = 1 << 0, enemy = 1 << 1;` then
+`SpriteStackCollider(layer: enemy)` and `scene.raycast(eye, aim, mask: enemy)`
+— a shot that flies over the scenery and stops on enemies. `mask` is accepted
+by `move`, `blocks`, `collisionsAt`, `raycast`, `raycastGround`,
+`hasLineOfSight`, `collisionBodies` and `SpriteStackCollisionTracker.updateAt`;
+a layer of `0` belongs to nothing.
+
 ### Scene clock
 
 `scene.update(dt)` does the per-frame upkeep: it accumulates `scene.time`, adds
@@ -566,6 +576,33 @@ distinct strips, ready for `SpriteStackAtlas.pack`. In a
 `SpriteStackScene`, assign `object.animation = hero` and `scene.update(dt)`
 steps it, copies `frame` and switches `object.stack` when the clip changed
 stacks.
+
+Clips can name frames (`events: {2: 'attackHit'}`) and the animator reports
+them through `onEvent`, walking every frame a long `dt` skipped; `speed` is a
+rate multiplier and `reverse` plays the clip backwards. To move between clips
+by state instead of calling `play` yourself, put a `SpriteStackStateMachine`
+on top:
+
+```dart
+final machine = SpriteStackStateMachine(hero)
+  ..addState('idle')
+  ..addState('run')
+  ..addState('attack', speed: 1.4)
+  ..addTransition('idle', 'run', when: (m) => m.isTrue('moving'))
+  ..addTransition('run', 'idle', when: (m) => !m.isTrue('moving'))
+  ..addTransition('idle', 'attack', onTrigger: 'attack')
+  ..addTransition('attack', 'idle', onComplete: true);
+
+machine.setParameter('moving', walking);
+machine.trigger('attack');          // one-shot
+object.animation = machine;         // scene.update(dt) steps it from here
+```
+
+Transitions are checked after the clip advances, first match in declaration
+order wins, and a trigger is cleared at the end of the update whether or not a
+transition took it. The machine implements `SpriteStackFramePlayer`, so the
+scene — or the GPU renderer's flat path — works with it exactly like with the
+animator.
 
 Animate transforms too when it fits better: a spinning coin, a bobbing item or a
 pulsing warning light does not need frames at all.
@@ -1212,9 +1249,10 @@ produces.
 | `SpriteStackCache()` | Shares decoded stacks by asset path |
 | `SpriteStackAnimation.load(path, sliceCount:, frameCount:, ...)` | Loads and plays a frame atlas |
 | `SpriteStackAnimation` | Timing, loop, ping-pong, `play`/`stop`/`reset` |
-| `SpriteStackClip(stack, firstFrame:, frameCount:, frameDuration:, loop:, pingPong:)` | One clip: a stack or a frame range of it, with its timing |
-| `SpriteStackAnimator({name: SpriteStackClip, ...}, clip:, autoPlay:)` | Named clips of one character: `play(name)`, `update(dt)`, `stack`, `frame` |
-| `SpriteStackFramePlayer` | What `object.animation` takes: `SpriteStackAnimation` or `SpriteStackAnimator` |
+| `SpriteStackClip(stack, firstFrame:, frameCount:, frameDuration:, loop:, pingPong:, events:)` | One clip: a stack or a frame range of it, with its timing and named frame events |
+| `SpriteStackAnimator({name: SpriteStackClip, ...}, clip:, autoPlay:, speed:, reverse:)` | Named clips of one character: `play(name)`, `update(dt)`, `stack`, `frame`, `onEvent(name)` |
+| `SpriteStackStateMachine(animator, {initial})` | States (`addState`) and guarded transitions (`addTransition` with `when` / `onTrigger` / `onComplete`), `setParameter`, `trigger`, `update(dt)`; implements `SpriteStackFramePlayer` |
+| `SpriteStackFramePlayer` | What `object.animation` takes: `SpriteStackAnimation`, `SpriteStackAnimator` or `SpriteStackStateMachine` |
 | `render(..., frame:)` / `SpriteStackPainter.frame` | Draws a specific atlas frame |
 | `StackMotion(sway:, speed:, wave:, phase:, lean:)` | Per-slice sway/lean, no extra frames |
 | `SliceCut(top:, bottom:)` | Hides slices above/below a frontier (roof cutaway) |

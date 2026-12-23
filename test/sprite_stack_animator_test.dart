@@ -207,6 +207,167 @@ void main() {
       expect(player.isFinished, isFalse);
     });
 
+    test('speed scales the clock', () async {
+      final stack = await _stack(frames: 4);
+      final player = SpriteStackAnimator(
+        {'idle': SpriteStackClip(stack, frameDuration: 0.1)},
+        speed: 2,
+      );
+
+      // At 2x, 0.05 s is a whole frame.
+      player.update(0.05);
+      expect(player.frame, 1);
+
+      // Half speed needs 0.2 s per frame.
+      player.speed = 0.5;
+      player.update(0.1);
+      expect(player.frame, 1);
+      player.update(0.1);
+      expect(player.frame, 2);
+    });
+
+    test('reverse walks a loop backwards', () async {
+      final stack = await _stack(frames: 4);
+      final player = SpriteStackAnimator(
+        {'run': SpriteStackClip(stack, frameDuration: 0.1)},
+        clip: 'run',
+        reverse: true,
+      );
+
+      final seen = [player.frame];
+      for (var i = 0; i < 4; i++) {
+        player.update(0.1);
+        seen.add(player.frame);
+      }
+      expect(seen, [0, 3, 2, 1, 0]);
+    });
+
+    test('reverse one-shot starts on its last frame and ends on the first',
+        () async {
+      final stack = await _stack(frames: 3);
+      final player = SpriteStackAnimator(
+        {'attack': SpriteStackClip(stack, frameDuration: 0.1, loop: false)},
+        clip: 'attack',
+        reverse: true,
+      );
+
+      expect(player.frame, 2);
+      player.update(0.1);
+      expect(player.frame, 1);
+      player.update(0.1);
+      expect(player.frame, 0);
+      expect(player.isFinished, isFalse);
+      player.update(0.1);
+      expect(player.isFinished, isTrue);
+      expect(player.frame, 0);
+    });
+
+    test('reverse mirrors a pingPong clip', () async {
+      final stack = await _stack(frames: 4);
+      final player = SpriteStackAnimator(
+        {
+          'bounce': SpriteStackClip(
+            stack,
+            frameDuration: 0.1,
+            pingPong: true,
+          ),
+        },
+        reverse: true,
+      );
+
+      final seen = [player.frame];
+      for (var i = 0; i < 6; i++) {
+        player.update(0.1);
+        seen.add(player.frame);
+      }
+      // Forward is 0,1,2,3,2,1,0 — reversed it is 3,2,1,0,1,2,3.
+      expect(seen, [3, 2, 1, 0, 1, 2, 3]);
+    });
+
+    test('frame events fire for the frames a long dt skipped', () async {
+      final stack = await _stack(frames: 4);
+      final events = <String>[];
+      final player = SpriteStackAnimator({
+        'walk': SpriteStackClip(
+          stack,
+          frameDuration: 0.1,
+          events: const {1: 'left', 2: 'right', 3: 'left'},
+        ),
+      });
+      player.onEvent = events.add;
+
+      // One update spanning three frames still reports every event, in order
+      // (0.31 rather than 0.3: 0.3 - 0.1 - 0.1 is a hair under 0.1 in binary).
+      player.update(0.31);
+      expect(events, ['left', 'right', 'left']);
+      expect(player.frame, 3);
+
+      // onFrame, by contrast, only reports the landing frame.
+      final frames = <int>[];
+      player.onFrame = frames.add;
+      events.clear();
+      player.update(0.2);
+      expect(events, ['left']);
+      expect(frames, [1]);
+    });
+
+    test('events fire on the wrap and backwards when reversed', () async {
+      final stack = await _stack(frames: 3);
+      final events = <String>[];
+      final player = SpriteStackAnimator(
+        {
+          'spin': SpriteStackClip(
+            stack,
+            frameDuration: 0.1,
+            events: const {0: 'zero', 2: 'two'},
+          ),
+        },
+        reverse: true,
+      );
+      player.onEvent = events.add;
+
+      // Reverse loop from frame 0: 0 -> 2 -> 1 -> 0.
+      for (var i = 0; i < 3; i++) {
+        player.update(0.1);
+      }
+      expect(events, ['two', 'zero']);
+      expect(player.frame, 0);
+    });
+
+    test('an event handler may switch clips', () async {
+      final idleStack = await _stack(frames: 2);
+      final attackStack = await _stack(frames: 3);
+      final player = SpriteStackAnimator({
+        'idle': SpriteStackClip(idleStack, frameDuration: 0.1),
+        'attack': SpriteStackClip(
+          attackStack,
+          frameDuration: 0.05,
+          loop: false,
+          events: const {1: 'hit'},
+        ),
+      });
+      player.onEvent = (event) {
+        if (event == 'hit') player.play('idle');
+      };
+
+      player.play('attack');
+      player.update(0.5);
+      expect(player.clip, 'idle');
+      expect(player.frame, 0);
+    });
+
+    test('an event frame outside the clip is rejected', () async {
+      final stack = await _stack(frames: 3);
+      expect(
+        () => SpriteStackClip(stack, events: const {3: 'late'}),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => SpriteStackClip(stack, events: const {-1: 'early'}),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
     test('rejects an empty map, an unknown clip and bad ranges', () async {
       final stack = await _stack(frames: 3);
       final clip = SpriteStackClip(stack);

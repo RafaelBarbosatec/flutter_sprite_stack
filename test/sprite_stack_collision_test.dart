@@ -641,6 +641,173 @@ void main() {
       );
     });
   });
+
+  group('collision layers', () {
+    late SpriteStack stack;
+    late SpriteStackSceneObject wall;
+    late SpriteStackSceneObject enemy;
+    late SpriteStackScene scene;
+
+    const wallLayer = 1 << 0;
+    const enemyLayer = 1 << 1;
+    const unusedLayer = 1 << 5;
+
+    setUp(() async {
+      stack = await _stackFromSlices(
+        [_solidMask(width: 2, depth: 2)],
+        width: 2,
+        depth: 2,
+      );
+      // Two 20 x 20 boxes on the x axis: a wall at the origin and an enemy 100
+      // units to its right.
+      wall = SpriteStackSceneObject(
+        stack: stack,
+        position: SpriteStackPoint.zero,
+        collider: const SpriteStackCollider(
+          size: Size(20, 20),
+          height: 40,
+          layer: wallLayer,
+        ),
+      );
+      enemy = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(100, 0, 0),
+        collider: const SpriteStackCollider(
+          size: Size(20, 20),
+          height: 40,
+          layer: enemyLayer,
+        ),
+      );
+      scene = SpriteStackScene(objects: [wall, enemy]);
+    });
+
+    tearDown(() => stack.dispose());
+
+    test('defaults: layer 1, and a query with no mask sees every body', () {
+      final plain = SpriteStackSceneObject(
+        stack: stack,
+        collider: const SpriteStackCollider(size: Size(20, 20)),
+      );
+      expect(
+        plain.collider!.layer,
+        kSpriteStackDefaultCollisionLayer,
+      );
+      final body = SpriteStackScene(objects: [plain]).collisionBodyOf(plain)!;
+      expect(body.layer, kSpriteStackDefaultCollisionLayer);
+
+      expect(scene.collisionBodies(), hasLength(2));
+      expect(scene.blocks(SpriteStackPoint.zero), isTrue);
+      expect(scene.collisionBodies(mask: kSpriteStackAllCollisionLayers),
+          hasLength(2));
+    });
+
+    test('a mask keeps only the bodies whose layer shares a bit', () {
+      expect(
+        scene
+            .collisionBodies(mask: enemyLayer)
+            .map((body) => body.object)
+            .toList(),
+        [same(enemy)],
+      );
+      expect(scene.collisionBodies(mask: wallLayer).single.object, same(wall));
+      expect(scene.collisionBodies(mask: unusedLayer), isEmpty);
+
+      expect(scene.collisionBodyOf(wall)!.layer, wallLayer);
+      expect(scene.collisionBodyOf(enemy)!.layer, enemyLayer);
+    });
+
+    test('blocks and collisionsAt honour the mask', () {
+      expect(scene.blocks(SpriteStackPoint.zero, mask: wallLayer), isTrue);
+      expect(scene.blocks(SpriteStackPoint.zero, mask: enemyLayer), isFalse);
+      expect(
+        scene.blocks(const SpriteStackPoint(100, 0, 0), mask: enemyLayer),
+        isTrue,
+      );
+
+      expect(
+        scene.collisionsAt(const SpriteStackPoint(100, 0, 0), mask: enemyLayer),
+        hasLength(1),
+      );
+      expect(
+        scene.collisionsAt(SpriteStackPoint.zero, mask: enemyLayer),
+        isEmpty,
+      );
+      expect(scene.collisionsAt(SpriteStackPoint.zero, mask: wallLayer),
+          hasLength(1));
+    });
+
+    test('move walks through a layer outside its mask', () {
+      final through = scene.move(
+        const SpriteStackPoint(-40, 0, 0),
+        delta: const Offset(80, 0),
+        radius: 4,
+        mask: enemyLayer,
+      );
+      expect(through.position.x, closeTo(40, 1e-9));
+      expect(through.hits, isEmpty);
+      expect(through.collided, isFalse);
+
+      final stopped = scene.move(
+        const SpriteStackPoint(-40, 0, 0),
+        delta: const Offset(80, 0),
+        radius: 4,
+        mask: wallLayer,
+      );
+      // The wall's face is at x = -10; the radius stops the move 4 short.
+      expect(stopped.position.x, closeTo(-14, 1e-9));
+      expect(stopped.collided, isTrue);
+      expect(stopped.hits.single.object, same(wall));
+    });
+
+    test('raycast, raycastGround and line of sight honour the mask', () {
+      final eye = const SpriteStackPoint(-40, 0, 10);
+      final throughWallToEnemy = scene.raycast(
+        eye,
+        const SpriteStackPoint(1, 0, 0),
+        mask: enemyLayer,
+      );
+      expect(throughWallToEnemy, isNotNull);
+      expect(throughWallToEnemy!.object, same(enemy));
+      expect(throughWallToEnemy.distance, closeTo(130, 1e-6));
+
+      final atWall = scene.raycast(
+        eye,
+        const SpriteStackPoint(1, 0, 0),
+        mask: wallLayer,
+      );
+      expect(atWall!.object, same(wall));
+      expect(atWall.distance, closeTo(30, 1e-6));
+
+      final ground = scene.raycastGround(
+        const SpriteStackPoint(-40, 0, 0),
+        const Offset(1, 0),
+        mask: enemyLayer,
+      );
+      expect(ground!.object, same(enemy));
+      expect(ground.distance, closeTo(130, 1e-6));
+
+      final beyond = const SpriteStackPoint(140, 0, 10);
+      expect(
+        scene.hasLineOfSight(eye, beyond, mask: unusedLayer),
+        isTrue,
+      );
+      expect(scene.hasLineOfSight(eye, beyond, mask: enemyLayer), isFalse);
+      expect(scene.hasLineOfSight(eye, beyond), isFalse);
+    });
+
+    test('a layer of 0 belongs to nothing', () {
+      final ghost = SpriteStackSceneObject(
+        stack: stack,
+        collider: const SpriteStackCollider(size: Size(20, 20), layer: 0),
+      );
+      final ghostScene = SpriteStackScene(objects: [ghost]);
+      expect(ghostScene.collisionBodies(), isEmpty);
+      expect(
+        ghostScene.blocks(SpriteStackPoint.zero),
+        isFalse,
+      );
+    });
+  });
 }
 
 /// Mask with an opaque rectangle spanning [minX]..[maxX] × [minY]..[maxY]
