@@ -1,3 +1,22 @@
+## 0.15.0
+
+- **Shallow pitch is drawn on the art-row grid, like the CPU rasteriser.**
+  Near pitch 0 every slice used to be drawn at its own opaque box's height — a
+  couple of art pixels, fractional — and sampled with the raw `squashFor`
+  (0.08). The bands landed between pixel centres from slice to slice: one row
+  vanished and its neighbour doubled, which read as "you can see the slices"
+  stripes, while `SpriteStack.render` showed a clean flat sprite. Below
+  `squash < 0.3` (pitch < ~17°) `SliceQuadBatch` now matches the CPU:
+  - the squash floor is 0.1, the value the software rasteriser samples with
+    (`invSquash = 1 / max(squash, 0.1)`);
+  - the band is the full slice height instead of the opaque box, so every
+    slice carries the same band;
+  - the band sits half an art row down, so the pixel centre samples the row
+    the CPU samples.
+  At pitch 0 each slice keeps exactly one art row and the front view matches
+  the CPU's. The same rule applies to groups and to the ink stream.
+- Tests: the shallow-pitch band on the art-row grid, with spacing 1 and 2.
+
 ## 0.14.0
 
 - Core dependency is `flutter_sprite_stack: ^0.17.0` (no library code changed):

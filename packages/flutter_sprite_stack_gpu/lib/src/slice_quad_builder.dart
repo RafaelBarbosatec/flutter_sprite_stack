@@ -32,6 +32,16 @@ const int kSpriteStackVertexFloats = 11;
 /// Vertices emitted per drawn cross-section: two triangles, no index buffer.
 const int kSpriteStackVerticesPerSlice = 6;
 
+/// Below this squash a slice band is drawn the way the CPU rasteriser draws
+/// it: the full slice height on the art-row grid, with the same sampling
+/// slope, instead of the opaque box's own height.
+///
+/// `squash = sin(pitch)`, so 0.3 is a pitch of about 17°, and at that pitch a
+/// 32 px slice is already a ~10 art px band. Above it the opaque box gives
+/// the same rows (the box is only skipped where it would jitter: bands of a
+/// couple of art pixels whose height changes from slice to slice).
+const double _shallowSquash = 0.3;
+
 /// Offset of the tint inside a vertex, in floats.
 const int _kColorOffset = 0;
 
@@ -669,7 +679,9 @@ class SliceQuadBatch {
     required double rollPivot,
   }) {
     final parent = group.stack;
-    final squash = SpriteStack.squashFor(pitch);
+    // Same floor as [_emitSlices]: the CPU rasteriser samples a slice with
+    // `1 / max(squash, 0.1)`.
+    final squash = math.max(SpriteStack.squashFor(pitch), 0.1);
     final parentFrame =
         parent.frameCount == 1 ? 0 : frame.clamp(0, parent.frameCount - 1);
     final ca = math.cos(yaw);
@@ -761,16 +773,22 @@ class SliceQuadBatch {
     // [_emitSlices] does, in parent art pixels (a child's slice is scaled).
     final partScale = piece.partScale;
     final minBand = spacing < 1 ? 1.0 : spacing.ceilToDouble();
-    final bandArt = (v1 - v0) * squash * partScale;
-    var vy0 = v0;
-    var vy1 = v1;
+    // A shallow pitch draws the whole slice height, like [_emitSlices] does:
+    // the same band for every piece, on the art-row grid.
+    final shallow = squash < _shallowSquash;
+    var vy0 = shallow ? -halfHeight : v0;
+    var vy1 = shallow ? halfHeight : v1;
+    final svTop = shallow ? source.top / atlasHeight : sv0;
+    final svBottom =
+        shallow ? (source.top + stack.sliceHeight) / atlasHeight : sv1;
+    final bandArt = (vy1 - vy0) * squash * partScale;
     if (bandArt < minBand) {
-      final grow = (minBand / partScale - (v1 - v0)) / (2 * squash);
-      vy0 = v0 - grow;
-      vy1 = v1 + grow;
+      final grow = (minBand / partScale - (vy1 - vy0)) / (2 * squash);
+      vy0 -= grow;
+      vy1 += grow;
     }
 
-    final lift = piece.z * spacing;
+    final lift = piece.z * spacing - (shallow ? 0.5 : 0.0);
     final cosPart = math.cos(piece.partYaw);
     final sinPart = math.sin(piece.partYaw);
     final visibility = piece.visibility;
@@ -801,12 +819,12 @@ class SliceQuadBatch {
 
     // Two triangles: TL, TR, BR and TL, BR, BL. The outline's four shifted
     // copies are the pass's four draws, so a slice is one quad here.
-    push(u0, vy0, su0, sv0);
-    push(u1, vy0, su1, sv0);
-    push(u1, vy1, su1, sv1);
-    push(u0, vy0, su0, sv0);
-    push(u1, vy1, su1, sv1);
-    push(u0, vy1, su0, sv1);
+    push(u0, vy0, su0, svTop);
+    push(u1, vy0, su1, svTop);
+    push(u1, vy1, su1, svBottom);
+    push(u0, vy0, su0, svTop);
+    push(u1, vy1, su1, svBottom);
+    push(u0, vy1, su0, svBottom);
     if (ink) {
       _inkQuadCount++;
     } else {
@@ -870,7 +888,11 @@ class SliceQuadBatch {
     double roll = 0,
     double rollPivot = 0,
   }) {
-    final squash = SpriteStack.squashFor(pitch);
+    // The core's software rasteriser samples a slice with
+    // `1 / max(squash, 0.1)`; matching that floor is what keeps a very
+    // shallow pitch (squash 0.08) compressing the art the same way in both
+    // renderers.
+    final squash = math.max(SpriteStack.squashFor(pitch), 0.1);
     final frameIndex =
         stack.frameCount == 1 ? 0 : frame.clamp(0, stack.frameCount - 1);
     final sliceCount = stack.sliceCount;
@@ -897,6 +919,13 @@ class SliceQuadBatch {
     final rawAnchorY = drawPosition.dy - height * squash * scale / 2;
     final anchorY = pixelSnap ? rawAnchorY.roundToDouble() : rawAnchorY;
     final step = sliceStep < 1 ? 1 : sliceStep;
+    // A shallow pitch is drawn on the art-row grid the way the CPU rasteriser
+    // is: the band is the whole slice height and every slice gets the same
+    // one, so each one keeps its row instead of the opaque box's own (varying)
+    // height deciding which rows survive. That is the difference between the
+    // clean front view the CPU shows at pitch 0 and the "you can see the
+    // slices" stripe pattern the GPU used to draw there.
+    final shallow = squash < _shallowSquash;
     final atlasWidth = atlas.width.toDouble();
     final atlasHeight = atlas.height.toDouble();
     final depthSpan = depthHigh - depthLow;
@@ -927,7 +956,11 @@ class SliceQuadBatch {
       final v0 = bounds.top - halfHeight;
       final v1 = bounds.bottom - halfHeight;
 
-      final lift = (z * spacing).roundToDouble();
+      // Half a row down when shallow: the CPU samples a pixel row at its index,
+      // the GPU at its centre (index + 0.5), and at a shallow pitch that half a
+      // row is `0.5 / squash` source rows — enough to land a slice on its very
+      // edge instead of the row the CPU picks.
+      final lift = (z * spacing).roundToDouble() - (shallow ? 0.5 : 0.0);
       final depth = fixedDepth
           ? depthLow
           : depthLow + depthSpan * ((z + 0.5) / sliceCount);
@@ -944,13 +977,18 @@ class SliceQuadBatch {
       // until it covers a whole art pixel — and the lift step, when `spacing`
       // rounds up, so consecutive slices still touch.
       final minBand = spacing < 1 ? 1.0 : spacing.ceilToDouble();
-      final bandArt = (v1 - v0) * squash;
-      var vy0 = v0;
-      var vy1 = v1;
+      // A shallow pitch skips the opaque box: its band is the full slice
+      // height — the same band for every slice, sampled with the CPU's slope
+      // (see [shallow]).
+      var vy0 = shallow ? -halfHeight : v0;
+      var vy1 = shallow ? halfHeight : v1;
+      final svTop = shallow ? source.top / atlasHeight : sv0;
+      final svBottom = shallow ? (source.top + height) / atlasHeight : sv1;
+      final bandArt = (vy1 - vy0) * squash;
       if (bandArt < minBand) {
         final grow = (minBand - bandArt) / (2 * squash);
-        vy0 = v0 - grow;
-        vy1 = v1 + grow;
+        vy0 -= grow;
+        vy1 += grow;
       }
 
       // `StackMotion` slides the whole cross-section: the CPU rasteriser
@@ -971,18 +1009,18 @@ class SliceQuadBatch {
       // copies are the pass's four draws (direction uniform × the `shift`
       // attribute), so a slice is one quad here — the motion slide, which is
       // geometry, stays on the position.
-      _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+      _push(u0, vy0, su0, svTop, anchorX, anchorY, ca, sa, squash, scale, lift,
           depth, color, slide, visibility, rollTransform, shift);
-      _push(u1, vy0, su1, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
+      _push(u1, vy0, su1, svTop, anchorX, anchorY, ca, sa, squash, scale, lift,
           depth, color, slide, visibility, rollTransform, shift);
-      _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
+      _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
+          lift, depth, color, slide, visibility, rollTransform, shift);
+      _push(u0, vy0, su0, svTop, anchorX, anchorY, ca, sa, squash, scale, lift,
           depth, color, slide, visibility, rollTransform, shift);
-      _push(u0, vy0, su0, sv0, anchorX, anchorY, ca, sa, squash, scale, lift,
-          depth, color, slide, visibility, rollTransform, shift);
-      _push(u1, vy1, su1, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-          depth, color, slide, visibility, rollTransform, shift);
-      _push(u0, vy1, su0, sv1, anchorX, anchorY, ca, sa, squash, scale, lift,
-          depth, color, slide, visibility, rollTransform, shift);
+      _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
+          lift, depth, color, slide, visibility, rollTransform, shift);
+      _push(u0, vy1, su0, svBottom, anchorX, anchorY, ca, sa, squash, scale,
+          lift, depth, color, slide, visibility, rollTransform, shift);
       if (ink) {
         _inkQuadCount++;
       } else {

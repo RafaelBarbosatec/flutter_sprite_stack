@@ -395,7 +395,7 @@ void main() {
       expect(vertices[2 * kSpriteStackVertexFloats + 6], closeTo(1, 1e-6));
     });
 
-    test('a band thinner than one art pixel grows to a whole row', () async {
+    test('a shallow pitch draws every slice on the art-row grid', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
       addTearDown(() {
@@ -403,15 +403,17 @@ void main() {
         stack.dispose();
       });
 
-      // Pitch 0 → squash 0.08: the 4 px slice would be 0.32 px tall. The band
-      // grows to a whole art pixel about the slice centre, so the two slices
-      // still touch: slice 1 bottom == slice 0 top.
+      // Pitch 0: the squash is floored at 0.1 (the CPU rasteriser's sampling
+      // clamp), the band is the full slice height (0.4 art px for a 4 px
+      // slice) grown to a whole art row, and the band sits half a row down so
+      // the pixel centre samples the row the CPU samples. Slice 1 bottom ==
+      // slice 0 top.
       final batch = SliceQuadBatch(atlas)
         ..addStack(stack, position: const ui.Offset(100, 200), pitch: 0);
       final vertices = batch.vertices;
-      _expectVertex(vertices, 0, 98, 199.5);
-      _expectVertex(vertices, 2, 102, 200.5);
-      _expectVertex(vertices, 6, 98, 198.5);
+      _expectVertex(vertices, 0, 98, 200);
+      _expectVertex(vertices, 2, 102, 201);
+      _expectVertex(vertices, 6, 98, 199);
 
       // With spacing 2 the lift step is 2 art px, so the band grows to 2 and
       // consecutive slices still touch.
@@ -422,9 +424,9 @@ void main() {
           pitch: 0,
           spacing: 2,
         );
-      _expectVertex(spaced.vertices, 0, 98, 199);
-      _expectVertex(spaced.vertices, 2, 102, 201);
-      _expectVertex(spaced.vertices, 6, 98, 197);
+      _expectVertex(spaced.vertices, 0, 98, 199.5);
+      _expectVertex(spaced.vertices, 2, 102, 201.5);
+      _expectVertex(spaced.vertices, 6, 98, 197.5);
     });
 
     test('sliceStep keeps every Nth slice and the top one', () async {
