@@ -23,7 +23,9 @@ any shape no longer needs an authored strip.
   `side` and `back` default to it mixed towards white and black (`topColor`,
   `sideColor`, `backColor`), so a single colour already reads as a volume.
   `frontPaint`, `topPaint`, `sidePaint` and `backPaint` paint a face per pixel
-  (`Color Function(int u, int v)`) for tiled art, wainscots and patterns.
+  (`Color Function(int u, int v)`) for tiled art, wainscots and patterns. A cell
+  inside the shape takes the colour of the nearest face, so the pixels the
+  sampler reads just behind an exposed edge never reveal another face.
 - **`SpriteStack.extrude(plan, height:, material:)`** — sees the plan up through
   `height` slices, one per art pixel, painting the faces it exposes. The result
   is an ordinary stack: outline, shadow, cutaways, atlases, the collision volume

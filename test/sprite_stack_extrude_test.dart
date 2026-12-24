@@ -228,14 +228,21 @@ void main() {
         _pixel(stack, slice: 0, x: 5, y: 1),
         const Color(0xFF0000FF),
       );
-      // The far row is the back, the cell in between is inside the shape.
+      // The far row is the back.
       expect(
         _pixel(stack, slice: 0, x: 2, y: 0),
         const Color(0xFFFF0000),
       );
+      // Inside the shape a cell takes the nearest face's colour: one step
+      // behind the front row that is the front, closer to the back it is the
+      // back. Nothing leaks a different colour at grazing angles.
+      expect(
+        _pixel(stack, slice: 0, x: 2, y: 2),
+        const Color(0xFFB07A4A),
+      );
       expect(
         _pixel(stack, slice: 0, x: 2, y: 1),
-        const Color(0xFFB07A4A),
+        const Color(0xFFFF0000),
       );
       // The whole top slice is the top face.
       expect(

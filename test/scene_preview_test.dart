@@ -844,20 +844,17 @@ void main() {
         size,
         File('${output.path}/extrude_shapes.png'),
       );
-      final colors = <int>{};
+      var cratePixels = 0;
+      var stonePixels = 0;
       for (var i = 0; i < shapesShot.length; i += 4) {
-        colors.add(
-          (shapesShot[i + 3] << 24) |
-              (shapesShot[i] << 16) |
-              (shapesShot[i + 1] << 8) |
-              shapesShot[i + 2],
-        );
+        final r = shapesShot[i];
+        final g = shapesShot[i + 1];
+        final b = shapesShot[i + 2];
+        if (r > 110 && r < 170 && g > 70 && g < 115 && b < 70) cratePixels++;
+        if (r > 130 && r < 200 && g > 130 && g < 200 && b > 125) stonePixels++;
       }
-      expect(
-        colors.length,
-        greaterThan(30),
-        reason: 'the shapes shot is flat: only ${colors.length} colours',
-      );
+      expect(cratePixels, greaterThan(1500), reason: 'the crate did not draw');
+      expect(stonePixels, greaterThan(1500), reason: 'the column did not draw');
 
       for (final stack in [room, counter, stool, table, cup]) {
         stack.dispose();

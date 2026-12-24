@@ -353,7 +353,9 @@ authored asset.
 Faces are painted by the first rule that matches: the top slice is the top face;
 a cell with nothing towards the viewer is the front; a cell on a left/right edge
 or with an empty neighbour beside it is a side; a cell with nothing behind it is
-the back; anything else is inside the shape and painted `front`.
+the back. A cell inside the shape takes the colour of the nearest face (a cell
+one step behind the front row is front-coloured), so the pixels the sampler
+reads just behind an exposed edge never reveal a different colour.
 
 ```dart
 // A room corner: two walls, 110 and 80 long, 8 thick, 34 tall.

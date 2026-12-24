@@ -127,7 +127,10 @@ class SpriteStackExtrusion {
 ///   **side face** — `sidePaint(y, z)`, else `sideColor`;
 /// * a cell on the far row, or with an empty neighbour behind it, is the
 ///   **back face** — `backPaint(x, z)`, else `backColor`;
-/// * anything else is inside the shape and is painted `front`.
+/// * a cell inside the shape takes the colour of the nearest face — a cell one
+///   step behind the front row is front-coloured, one next to the side is
+///   side-coloured — so the pixels the sampler reads just behind an exposed
+///   edge never reveal a different colour.
 ///
 /// Throws [ArgumentError] when [height] is not positive or the plan has no
 /// solid cell.
@@ -157,32 +160,80 @@ SpriteStackExtrusion extrudePixels(
   final sidePaint = material.sidePaint;
   final backPaint = material.backPaint;
 
+  // One slice's colours, plus the queue the inward fill walks. A cell the
+  // rules do not classify is inside the shape: it takes the colour of the
+  // nearest face, never a face colour of its own. Painting it `front` looked
+  // right head-on and striped every rotated view, because the sampler reads
+  // the pixels just behind the exposed face too.
+  final cells = sliceWidth * sliceDepth;
+  final argb = Uint32List(cells);
+  final painted = Uint8List(cells);
+  final queue = Int32List(cells);
+
   for (var z = 0; z < height; z++) {
     final top = z == height - 1;
+    var tail = 0;
     for (var y = 0; y < sliceDepth; y++) {
-      final rowBase = (y * stripWidth + z * sliceWidth) * 4;
       for (var x = 0; x < sliceWidth; x++) {
+        final at = y * sliceWidth + x;
         if (!plan.isSolid(x, y)) continue;
-        final int argb;
+        final int color;
         if (top) {
-          argb = topPaint == null ? topArgb : topPaint(x, y).toARGB32();
+          color = topPaint == null ? topArgb : topPaint(x, y).toARGB32();
         } else if (y == sliceDepth - 1 || !plan.isSolid(x, y + 1)) {
-          argb = frontPaint == null ? frontArgb : frontPaint(x, z).toARGB32();
+          color = frontPaint == null ? frontArgb : frontPaint(x, z).toARGB32();
         } else if (x == 0 ||
             x == sliceWidth - 1 ||
             !plan.isSolid(x - 1, y) ||
             !plan.isSolid(x + 1, y)) {
-          argb = sidePaint == null ? sideArgb : sidePaint(y, z).toARGB32();
+          color = sidePaint == null ? sideArgb : sidePaint(y, z).toARGB32();
         } else if (y == 0 || !plan.isSolid(x, y - 1)) {
-          argb = backPaint == null ? backArgb : backPaint(x, z).toARGB32();
+          color = backPaint == null ? backArgb : backPaint(x, z).toARGB32();
         } else {
-          argb = frontArgb;
+          continue; // inside the shape: filled in from the nearest face
         }
-        final at = rowBase + x * 4;
-        rgba[at] = (argb >> 16) & 0xFF;
-        rgba[at + 1] = (argb >> 8) & 0xFF;
-        rgba[at + 2] = argb & 0xFF;
-        rgba[at + 3] = (argb >> 24) & 0xFF;
+        argb[at] = color;
+        painted[at] = 1;
+        queue[tail++] = at;
+      }
+    }
+
+    // Flood the interior outwards-in: every unclassified cell takes the colour
+    // of the closest face, so a sampled pixel one step behind an edge is the
+    // same colour as the edge itself.
+    if (!top) {
+      for (var head = 0; head < tail; head++) {
+        final at = queue[head];
+        final x = at % sliceWidth;
+        final y = at ~/ sliceWidth;
+        final color = argb[at];
+        void spread(int nx, int ny, int neighbour) {
+          if (painted[neighbour] != 0 || !plan.isSolid(nx, ny)) return;
+          argb[neighbour] = color;
+          painted[neighbour] = 1;
+          queue[tail++] = neighbour;
+        }
+
+        if (x > 0) spread(x - 1, y, at - 1);
+        if (x < sliceWidth - 1) spread(x + 1, y, at + 1);
+        if (y > 0) spread(x, y - 1, at - sliceWidth);
+        if (y < sliceDepth - 1) spread(x, y + 1, at + sliceWidth);
+      }
+    }
+
+    for (var y = 0; y < sliceDepth; y++) {
+      final rowBase = (y * stripWidth + z * sliceWidth) * 4;
+      for (var x = 0; x < sliceWidth; x++) {
+        final at = y * sliceWidth + x;
+        if (painted[at] == 0) continue;
+        final color = argb[at];
+        final out = rowBase + x * 4;
+        rgba[out] = (color >> 16) & 0xFF;
+        rgba[out + 1] = (color >> 8) & 0xFF;
+        rgba[out + 2] = color & 0xFF;
+        rgba[out + 3] = (color >> 24) & 0xFF;
+        painted[at] = 0;
+        argb[at] = 0;
       }
     }
   }
