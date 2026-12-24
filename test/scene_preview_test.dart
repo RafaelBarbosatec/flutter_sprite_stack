@@ -637,7 +637,7 @@ void main() {
       const plaster = ui.Color(0xFFD8D0BC);
       const wainscot = ui.Color(0xFF6E4A2A);
       const cap = ui.Color(0xFF8F8878);
-      const wood = ui.Color(0xFF8B5A2B);
+      const wood = ui.Color(0xFF3E5B57);
       const woodTop = ui.Color(0xFFC08A55);
 
       ui.Color wall(int u, int v) => v < 14 ? wainscot : plaster;
@@ -665,7 +665,7 @@ void main() {
           front: wood,
           top: woodTop,
           frontPaint: (x, z) =>
-              (x ~/ 12).isEven ? wood : const ui.Color(0xFF7A4E24),
+              (x ~/ 12).isEven ? wood : const ui.Color(0xFF35504C),
         ),
       );
       final stool = await SpriteStack.cylinder(
@@ -715,20 +715,20 @@ void main() {
           ),
           SpriteStackSceneObject(
             stack: counter,
-            position: const SpriteStackPoint(60, 26, 0),
+            position: const SpriteStackPoint(60, 30, 0),
           ),
           for (final x in const [45.0, 60.0, 75.0])
             SpriteStackSceneObject(
               stack: stool,
-              position: SpriteStackPoint(x, 42, 0),
+              position: SpriteStackPoint(x, 46, 0),
             ),
           SpriteStackSceneObject(
             stack: table,
-            position: const SpriteStackPoint(45, 66, 0),
+            position: const SpriteStackPoint(42, 70, 0),
           ),
           SpriteStackSceneObject(
             stack: cup,
-            position: const SpriteStackPoint(45, 66, 10),
+            position: const SpriteStackPoint(42, 70, 10),
           ),
         ],
       );
