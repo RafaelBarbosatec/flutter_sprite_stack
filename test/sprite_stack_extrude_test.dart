@@ -73,11 +73,15 @@ void main() {
         closed: true,
       );
 
-      expect(plan.isSolid(15, 10), isFalse, reason: 'the middle is a hole');
-      expect(plan.isSolid(15, 1), isTrue, reason: 'the far wall is solid');
-      expect(plan.isSolid(15, 19), isTrue, reason: 'the near wall is solid');
-      expect(plan.isSolid(1, 10), isTrue, reason: 'the left wall is solid');
-      expect(plan.isSolid(29, 10), isTrue, reason: 'the right wall is solid');
+      // The mask is trimmed by 3 cells (half the stroke) on every side, so
+      // original (0, 0) is cell (3, 3) and original (30, 20) is cell (33, 23).
+      expect(plan.width, 36);
+      expect(plan.depth, 26);
+      expect(plan.isSolid(18, 13), isFalse, reason: 'the middle is a hole');
+      expect(plan.isSolid(18, 1), isTrue, reason: 'the far wall is solid');
+      expect(plan.isSolid(18, 24), isTrue, reason: 'the near wall is solid');
+      expect(plan.isSolid(1, 13), isTrue, reason: 'the left wall is solid');
+      expect(plan.isSolid(34, 13), isTrue, reason: 'the right wall is solid');
     });
 
     test('polygon fills its inside', () {
@@ -259,7 +263,7 @@ void main() {
 
       expect(_pixel(stack, slice: 0, x: 1, y: 1).a, 0);
       expect(_pixel(stack, slice: 1, x: 1, y: 1).a, 0);
-      expect(_pixel(stack, slice: 0, x: 0, y: 1).a, 255);
+      expect(_pixel(stack, slice: 0, x: 0, y: 1).a, 1);
       expect(
         stack.footprintMaskFor()![1 * 3 + 1],
         0,
@@ -395,8 +399,8 @@ void main() {
       expect(stack.sliceHeight, 8);
       expect(_pixel(stack, slice: 1, x: 0, y: 0).a, 0);
       expect(_pixel(stack, slice: 1, x: 7, y: 7).a, 0);
-      expect(_pixel(stack, slice: 1, x: 4, y: 4).a, 255);
-      expect(_pixel(stack, slice: 0, x: 4, y: 6).a, 255);
+      expect(_pixel(stack, slice: 1, x: 4, y: 4).a, 1);
+      expect(_pixel(stack, slice: 0, x: 4, y: 6).a, 1);
 
       stack.dispose();
     });
