@@ -42,8 +42,15 @@ void main() {
     );
     const size = ui.Size(200, 200);
     final batch = SliceQuadBatch(atlas);
-    final stats = GpuSceneBatch(atlas, footprints: footprints)
-        .addScene(scene, size, batch);
+    final ink = SliceQuadBatch(atlas);
+    final shadows = SliceQuadBatch(atlas);
+    final stats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+      scene,
+      size,
+      batch,
+      ink: ink,
+      shadows: shadows,
+    );
 
     expect(stats.drawn, 1);
     expect(stats.culled, 0);
@@ -53,6 +60,8 @@ void main() {
     expect(stats.inkQuads, greaterThan(0));
     expect(stats.shadowed, 1);
     expect(batch.vertexCount, greaterThan(0));
+    expect(ink.vertexCount, greaterThan(0));
+    expect(shadows.vertexCount, greaterThan(0));
 
     // The footprint of a box is its plan, full width by full depth.
     expect(stack.footprintFor(), const ui.Rect.fromLTRB(0, 0, 24, 6));
@@ -80,8 +89,13 @@ void main() {
     );
     const size = ui.Size(200, 200);
     final batch = SliceQuadBatch(atlas);
-    final stats = GpuSceneBatch(atlas, footprints: footprints)
-        .addScene(scene, size, batch);
+    final shadows = SliceQuadBatch(atlas);
+    final stats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+      scene,
+      size,
+      batch,
+      shadows: shadows,
+    );
 
     expect(stats.drawn, 1);
     expect(stats.slicesTotal, 8);
