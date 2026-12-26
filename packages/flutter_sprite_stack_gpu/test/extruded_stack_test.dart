@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const camera = SpriteStackCamera.orbit(
+  final camera = SpriteStackCamera.orbit(
     yaw: 0.6,
     pitch: 0.55,
     distance: 900,
