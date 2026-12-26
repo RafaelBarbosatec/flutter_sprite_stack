@@ -1,3 +1,17 @@
+## 0.15.1
+
+- **Needs `flutter_sprite_stack` 0.18.0.** The dependency moves from `^0.17.0`
+  to `^0.18.0`: for a `0.x` package a caret does not cross the minor, so the
+  procedural stacks (`SpriteStackPlan`, `SpriteStackMaterial`,
+  `SpriteStack.extrude` / `.box` / `.cylinder`) would otherwise be out of
+  reach here.
+- **Extruded stacks render unchanged:** they are ordinary stacks, and the
+  geometry path only reads `rgbaPixels` / `footprintMaskFor()`, which
+  `SpriteStack.fromPixels` fills. Tests: an extruded box and an extruded L are
+  packed into the slice atlas and the footprint atlas and drawn by
+  `GpuSceneBatch` with their outline and shadow quads.
+- Carries the 0.15.0 shallow-pitch fix, which never reached pub.dev.
+
 ## 0.15.0
 
 - **Shallow pitch is drawn on the art-row grid, like the CPU rasteriser.**
