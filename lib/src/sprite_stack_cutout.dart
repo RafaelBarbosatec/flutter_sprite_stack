@@ -23,6 +23,30 @@ enum SpriteStackCutoutMode {
   fade,
 }
 
+/// How [SpriteStackSceneCutout] shapes the edge of its hole.
+///
+/// Both styles cut the same disc from the same radial ramp — the ramp only
+/// decides *what* survives; the style decides *how* the edge is written.
+enum SpriteStackCutoutStyle {
+  /// Smooth radial gradient: alpha fades linearly across
+  /// [SpriteStackSceneCutout.feather], the way a soft vignette does.
+  ///
+  /// The default, because it reads well over any artwork and at any camera
+  /// distance.
+  soft,
+
+  /// Ordered-dither hole: the radial ramp is quantised on a square grid of
+  /// [SpriteStackSceneCutout.pixelSize] device pixels with the same 4×4 Bayer
+  /// matrix `SliceCut` dissolves its boundary slice with.
+  ///
+  /// Every cell is either fully cut or fully kept — no blended alpha — so the
+  /// window reads as pixel art: a solid hole in the middle, then a checkerboard
+  /// that thins out until the prop is whole again at the rim. The grid and the
+  /// window centre snap to the cell, so the pattern stays put on the prop
+  /// instead of swimming as the subject walks.
+  pixel,
+}
+
 /// Where [SpriteStackSceneCutout.resolve] lands on the canvas.
 ///
 /// The scene computes this internally; it is public so a game can draw its own
@@ -92,7 +116,10 @@ class SpriteStackCutoutWindow {
 ///
 /// * one `saveLayer` per cut prop per frame. One or two props is nothing; ten
 ///   is a measurable fill-rate hit, because each layer is composited again.
-/// * the punch is a single gradient circle, not a per-pixel mask.
+/// * the punch is a single gradient circle in [SpriteStackCutoutStyle.soft],
+///   or a cached path of cell-sized rectangles in
+///   [SpriteStackCutoutStyle.pixel] (built once per radius/feather/cell, then
+///   one `drawPath` per cut prop per frame).
 ///
 /// Set [enabled] to `false` to keep the object wired but pay nothing.
 ///
@@ -110,10 +137,13 @@ class SpriteStackSceneCutout {
     this.feather = 0.45,
     this.mode = SpriteStackCutoutMode.hole,
     this.fadeOpacity = 0.25,
+    this.style = SpriteStackCutoutStyle.soft,
+    this.pixelSize = 1,
     this.screenOffset = Offset.zero,
     this.subjectHeight = 0,
     this.enabled = true,
   })  : assert(radius > 0, 'The window needs a positive radius.'),
+        assert(pixelSize > 0, 'pixelSize is a cell side, so it must be > 0.'),
         assert(
           feather >= 0 && feather <= 1,
           'feather is a fraction of the radius, so it lives in 0..1.',
@@ -156,6 +186,23 @@ class SpriteStackSceneCutout {
 
   /// Alpha kept by the prop in [SpriteStackCutoutMode.fade].
   double fadeOpacity;
+
+  /// How the edge of the hole is written: a smooth gradient
+  /// ([SpriteStackCutoutStyle.soft], the default) or an ordered dither
+  /// ([SpriteStackCutoutStyle.pixel]).
+  ///
+  /// Only [SpriteStackCutoutMode.hole] uses it; [SpriteStackCutoutMode.fade]
+  /// dims the whole prop and ignores the style.
+  SpriteStackCutoutStyle style;
+
+  /// Side of one dither cell, in **device pixels**, for
+  /// [SpriteStackCutoutStyle.pixel].
+  ///
+  /// Rounded to a whole number of device pixels: a dither cell has to land on
+  /// the screen's pixel grid to stay crisp, so `1` is one device pixel and
+  /// `3`–`4` matches an art pixel on a high-density phone. Ignored by
+  /// [SpriteStackCutoutStyle.soft].
+  double pixelSize;
 
   /// Nudge applied to the resolved window, in device pixels.
   ///

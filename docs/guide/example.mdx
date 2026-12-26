@@ -67,7 +67,7 @@ The `example/sprites/torch/` folder still ships an 8-frame atlas generator
 | Roof cutaway (SliceCut) | `CutawayScreen` | Animated `SliceCut.top` on the 29-slice house: full stack, roof off (interior and furniture visible) and floor plan, with presets, a free slider and a slice meter |
 | Palette swap (withPalette) | `PaletteScreen` | The same 15-slice car repainted two ways: `withPalette` with the three exact body ARGB keys, and `withHueShift` with a window around the source hue. Each variant is computed once and cached |
 | Stack group (children / wheels) | `GroupScreen` | The F1 chassis as the parent of a `SpriteStackGroup` with two front-wheel children. Only those two steer (slider or automatic sweep); the Wheels toggle shows the cut-out in `f1_chassis.png`. The group merges every slice into one buffer, so the car occludes like the original single strip |
-| Scene cutout (hole / fade) | `CutoutScreen` | A robot walking a circle around the house from a fixed 3/4 camera. When the house covers it, `SpriteStackSceneCutout` punches a soft hole (or fades the prop), with `Off`/`Hole`/`Fade` modes and sliders for radius, feather and orbit distance |
+| Scene cutout (hole / fade) | `CutoutScreen` | A robot walking a circle around the house from a fixed 3/4 camera. When the house covers it, `SpriteStackSceneCutout` punches a soft hole (or fades the prop), with `Off`/`Hole`/`Fade` modes, a soft/pixel edge toggle (the pixel edge adds a `cell` slider) and sliders for radius, feather and orbit distance |
 
 Each sprite folder also contains the source `views.png`, a `check.png` contact
 sheet, a standalone `viewer.html` and a `turntable.gif` preview.
