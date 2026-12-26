@@ -2105,6 +2105,10 @@ class SpriteStackScene {
     SpriteStackCutoutWindow window,
   ) {
     final paint = Paint()..blendMode = BlendMode.dstOut;
+    if (cutout.style == SpriteStackCutoutStyle.pixel) {
+      _punchPixelCutout(canvas, cutout, window, paint);
+      return;
+    }
     final feather = cutout.feather;
     if (feather <= 0) {
       canvas.drawCircle(window.center, window.radius, paint);
@@ -2122,6 +2126,36 @@ class SpriteStackScene {
       [0.0, inner, 1.0],
     );
     canvas.drawCircle(window.center, window.radius, paint);
+  }
+
+  /// [SpriteStackCutoutStyle.pixel]: the same radial ramp, quantised on a grid
+  /// of [SpriteStackSceneCutout.pixelSize] device-pixel cells with the 4×4
+  /// Bayer matrix `SliceCut` uses, so every cell is either cut or kept.
+  void _punchPixelCutout(
+    Canvas canvas,
+    SpriteStackSceneCutout cutout,
+    SpriteStackCutoutWindow window,
+    Paint paint,
+  ) {
+    // A dither cell has to land on the screen's pixel grid to stay crisp.
+    final cell = math.max(1.0, cutout.pixelSize.roundToDouble());
+    // Snap the centre to a cell centre. The cells the hole exposes are then
+    // anchored to the screen and do not change while the subject walks inside
+    // one cell — the pattern stays put on the prop instead of swimming.
+    final cellsX = (window.center.dx / cell).round();
+    final cellsY = (window.center.dy / cell).round();
+    final mask = _cutoutPixelMask(
+      radiusCells: window.radius / cell,
+      feather: cutout.feather,
+      cell: cell,
+      phaseX: cellsX & 3,
+      phaseY: cellsY & 3,
+    );
+    paint.isAntiAlias = false;
+    canvas.save();
+    canvas.translate(cellsX * cell, cellsY * cell);
+    canvas.drawPath(mask, paint);
+    canvas.restore();
   }
 
   /// A hash of everything [paint] reads. Equal hash means an equal frame.
@@ -2205,6 +2239,8 @@ class SpriteStackScene {
         cutout.feather,
         cutout.mode.index,
         cutout.fadeOpacity,
+        cutout.style.index,
+        cutout.pixelSize,
         cutout.screenOffset,
         cutout.subjectHeight,
         cutout.subject?.position.x,
@@ -3122,4 +3158,80 @@ class _GroundBatchBuffers {
       indices = nextIndices;
     }
   }
+}
+
+/// Dither masks for [SpriteStackCutoutStyle.pixel], keyed by the inputs that
+/// shape them. The path is built in cells relative to the window centre, so
+/// moving the subject only changes the translation (and, at most, the 4×4
+/// Bayer phase) instead of rebuilding the mask.
+final Map<String, Path> _cutoutPixelMasks = <String, Path>{};
+
+/// Masks kept before the table is cleared; a slider drag mints a path per
+/// frame, and keeping the last handful covers the common radii.
+const int _kCutoutPixelMaskCacheLimit = 32;
+
+/// Cached mask of the dithered hole, in *cells* relative to the window centre
+/// (cell `i` covers `(i ± 0.5) * cell`).
+///
+/// The radial ramp is the one the soft gradient uses — `feather` of the radius
+/// thins from fully cut to fully kept — but each cell is decided whole by
+/// [bayerAllows], so no blended alpha is ever written. Cells are merged
+/// horizontally into one rectangle per run, keeping the path small enough to
+/// draw in a single `drawPath`.
+Path _cutoutPixelMask({
+  required double radiusCells,
+  required double feather,
+  required double cell,
+  required int phaseX,
+  required int phaseY,
+}) {
+  // Quantised so a dragged radius does not mint a path per frame; a step is a
+  // sixteenth of a cell, far below what changes a cell's threshold.
+  final quantisedRadius = (radiusCells * 16).round();
+  final quantisedFeather = (feather * 64).round();
+  final key = '$cell:$quantisedRadius:$quantisedFeather:$phaseX:$phaseY';
+  final cached = _cutoutPixelMasks[key];
+  if (cached != null) return cached;
+
+  final radius = math.max(0.0625, quantisedRadius / 16);
+  final edge = (quantisedFeather / 64).clamp(0.0, 1.0).toDouble();
+  final limit = radius.ceil() + 1;
+  final path = Path();
+
+  for (var j = -limit; j <= limit; j++) {
+    var runStart = 0;
+    var inRun = false;
+    for (var i = -limit; i <= limit + 1; i++) {
+      var cut = false;
+      if (i <= limit) {
+        final dx = i.toDouble();
+        final dy = j.toDouble();
+        final t = math.sqrt(dx * dx + dy * dy) / radius;
+        if (t < 1) {
+          final coverage = edge <= 0 ? 1.0 : math.min(1.0, (1 - t) / edge);
+          cut = bayerAllows(i + phaseX, j + phaseY, coverage);
+        }
+      }
+      if (cut && !inRun) {
+        runStart = i;
+        inRun = true;
+      } else if (!cut && inRun) {
+        path.addRect(
+          Rect.fromLTRB(
+            (runStart - 0.5) * cell,
+            (j - 0.5) * cell,
+            (i - 0.5) * cell,
+            (j + 0.5) * cell,
+          ),
+        );
+        inRun = false;
+      }
+    }
+  }
+
+  if (_cutoutPixelMasks.length >= _kCutoutPixelMaskCacheLimit) {
+    _cutoutPixelMasks.clear();
+  }
+  _cutoutPixelMasks[key] = path;
+  return path;
 }

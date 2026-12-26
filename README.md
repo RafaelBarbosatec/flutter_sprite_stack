@@ -287,6 +287,13 @@ busy street. Props behind the subject are never touched, and
 `scene.stats.cutouts` reports how many layers the last frame paid for: one or
 two is free, ten is a fill-rate conversation.
 
+For pixel art, `style: SpriteStackCutoutStyle.pixel` writes the same radial
+ramp as an **ordered dither** on the 4×4 Bayer matrix `SliceCut` already uses:
+`pixelSize` is the cell side in device pixels, every cell is either fully cut or
+fully kept, and the grid snaps to the screen so the pattern stays put on the
+prop while the subject walks. `feather` still decides how much of the radius
+thins out, so `0.55` gives a solid core and a checkerboard rim.
+
 **Culling.** Props behind the near plane, props whose projected bounds miss the
 canvas and props smaller than `minimumProjectedPixels` (default `0.5`) never
 reach `SpriteStack.render`. `scene.stats` reports what happened —
@@ -1218,7 +1225,7 @@ produces.
 | `horizonY(size)` | Screen y of the ground plane's vanishing line |
 | `SpriteStackFollowCamera(...)` / `update(camera, subject:, yaw:, velocity:, dt:)` | Third-person follow with exponential lag |
 | `scene.fitCamera(points, size, yaw:, pitch:, margin:, distance:)` | Frames a whole scene like a diorama: a far (parallel-reading) distance, a target pan and the zoom that fits the points; sets and returns the zoom |
-| `SpriteStackSceneCutout(...)` / `scene.cutout` | Cuts a soft `hole` (or `fade`s the whole prop) through props between the camera and a subject |
+| `SpriteStackSceneCutout(...)` / `scene.cutout` | Cuts a `hole` (soft gradient or pixel Bayer dither) or `fade`s the whole prop through props between the camera and a subject |
 | `SpriteStackSceneStats` / `scene.stats` | `drawn`, `culled`, `behindCamera`, `tooSmall`, `cutouts`, `slicesDrawn`, `slicesTotal` |
 | `SpriteStackCollider(padding:, size:, offset:, height:, alphaThreshold:)` | Collision proxy on `object.collider`; grows from the volume or an explicit size |
 | `scene.collisionBodyOf(object)` / `collisionBodies(ignore:, stepHeight:)` | Resolve one or every blocking prop to a world-space box |

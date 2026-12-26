@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -275,6 +276,90 @@ void main() {
 
       expect(first, isNot(third));
     });
+
+    test('pixel style dithers the hole instead of blending it', () async {
+      // A wall wide and tall enough that the whole window sits on it; aiming
+      // half-way up keeps the disc clear of the base.
+      final wallStack = await _solidStack(_red, sliceCount: 40, sliceWidth: 40);
+      final scene = _scene();
+      scene.objects.add(
+        SpriteStackSceneObject(
+          stack: wallStack,
+          position: const SpriteStackPoint(0, 0, 0),
+          scale: 4,
+          outline: false,
+          shadow: false,
+        ),
+      );
+
+      SpriteStackSceneCutout cutout(SpriteStackCutoutStyle style) =>
+          SpriteStackSceneCutout(
+            center: const SpriteStackPoint(0, 0, 20),
+            radius: 20,
+            feather: 0.6,
+            style: style,
+            pixelSize: 2,
+          );
+
+      final window =
+          cutout(SpriteStackCutoutStyle.pixel).resolve(scene, _size)!;
+
+      // Without a cutout the wall covers the whole ring.
+      final blocked = _ring(await _render(scene), window);
+      expect(blocked.every(_isRed), isTrue);
+
+      // The soft edge blends the prop with the background inside the ring...
+      scene.cutout = cutout(SpriteStackCutoutStyle.soft);
+      final soft = _ring(await _render(scene), window);
+      expect(
+        soft.any((c) => _redOf(c) > 40 && _redOf(c) < 190),
+        isTrue,
+        reason: 'the gradient should leave partly transparent pixels',
+      );
+
+      // ...while the dither leaves every cell either whole or gone.
+      scene.cutout = cutout(SpriteStackCutoutStyle.pixel);
+      final dithered = _ring(await _render(scene), window);
+      expect(dithered.every((c) => _isRed(c) || _isBlack(c)), isTrue);
+      expect(dithered.where(_isRed), isNotEmpty);
+      expect(dithered.where(_isBlack), isNotEmpty);
+      // The core of the window is fully cut.
+      expect(
+        _isBlack(_pixelAt(await _render(scene), window.center)),
+        isTrue,
+      );
+    });
+
+    test('still-frame cache notices a cutout style change', () async {
+      final wallStack = await _solidStack(_red, sliceCount: 40, sliceWidth: 40);
+      final scene = _scene();
+      scene.objects.add(
+        SpriteStackSceneObject(
+          stack: wallStack,
+          position: const SpriteStackPoint(0, 0, 0),
+          scale: 4,
+          outline: false,
+          shadow: false,
+        ),
+      );
+      final cutout = SpriteStackSceneCutout(
+        center: const SpriteStackPoint(0, 0, 20),
+        radius: 20,
+        feather: 0.6,
+        pixelSize: 2,
+      );
+      final window = cutout.resolve(scene, _size)!;
+      scene
+        ..cutout = cutout
+        ..cacheStillFrames = true;
+
+      await _render(scene);
+      cutout.style = SpriteStackCutoutStyle.pixel;
+      final dithered = _ring(await _render(scene), window);
+
+      expect(scene.stillFrameHits, 0);
+      expect(dithered.every((c) => _isRed(c) || _isBlack(c)), isTrue);
+    });
   });
 }
 
@@ -289,9 +374,12 @@ SpriteStackScene _scene() => SpriteStackScene(
       background: const ui.Color(0xFF000000),
     );
 
-Future<SpriteStack> _solidStack(int argb, {int sliceCount = 1}) async {
+Future<SpriteStack> _solidStack(
+  int argb, {
+  int sliceCount = 1,
+  int sliceWidth = 4,
+}) async {
   const sliceHeight = 4;
-  const sliceWidth = 4;
   final width = sliceWidth * sliceCount;
   final pixels = Uint8List(width * sliceHeight * 4);
   for (var i = 0; i < width * sliceHeight; i++) {
@@ -346,3 +434,28 @@ int _pixelAt(Uint8List pixels, ui.Offset point) {
 int _redOf(int argb) => (argb >> 16) & 0xFF;
 
 int _greenOf(int argb) => (argb >> 8) & 0xFF;
+
+/// Samples a few circles inside the window, from [from] to [to] of the radius.
+List<int> _ring(
+  Uint8List pixels,
+  SpriteStackCutoutWindow window, {
+  double from = 0.5,
+  double to = 0.9,
+  int samples = 180,
+}) {
+  final colors = <int>[];
+  for (var i = 0; i < samples; i++) {
+    final angle = i * 2 * math.pi / samples;
+    for (final t in [from, (from + to) / 2, to]) {
+      final point = window.center +
+          ui.Offset(math.cos(angle), math.sin(angle)) * (window.radius * t);
+      colors.add(_pixelAt(pixels, point));
+    }
+  }
+  return colors;
+}
+
+bool _isRed(int argb) => _redOf(argb) > 200 && _greenOf(argb) < 60;
+
+bool _isBlack(int argb) =>
+    _redOf(argb) < 40 && _greenOf(argb) < 40 && (argb & 0xFF) < 40;
