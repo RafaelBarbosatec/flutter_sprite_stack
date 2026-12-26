@@ -325,6 +325,54 @@ final repainted = await car.withPalette({0xFFFF00FF: 0xFF1E90FF});
 final blue = await car.withHueShift(fromHue: 0, toHue: 212);
 ```
 
+## Procedural stacks
+
+An extrusion turns a top-down footprint (`SpriteStackPlan`) into a stack, one
+slice per art pixel of height. The result is an ordinary `SpriteStack`: outline,
+shadow, cutaway, atlas, collision volume and both renderers treat it like an
+authored asset.
+
+| Member | Meaning |
+| --- | --- |
+| `SpriteStackPlan.rect(width:, depth:)` | A solid rectangle — a box or a slab |
+| `SpriteStackPlan.ellipse(width:, depth:)` / `.circle(diameter:)` | A disc or an elliptical column |
+| `SpriteStackPlan.path(points, width:, closed:)` | A stroke `width` cells thick; `closed: true` closes the loop |
+| `SpriteStackPlan.polygon(points)` | A filled polygon, even-odd |
+| `SpriteStackPlan.fromMask(mask, width:, depth:)` | Your own mask: one byte per cell, non-zero solid |
+| `plan.width` / `plan.depth` / `plan.solidCount` | Plan bounds and how many cells are solid |
+| `plan.isSolid(x, y)` | Whether a cell is part of the shape |
+| `SpriteStackMaterial(front:, top:, side:, back:)` | Face colours; `top`, `side` and `back` default to a lighter or darker `front` |
+| `material.topColor` / `sideColor` / `backColor` | The resolved colours, after those defaults |
+| `frontPaint` / `topPaint` / `sidePaint` / `backPaint` | `Color Function(int u, int v)` per face — `v` is the slice (`0` at the ground) except on the top, where `u, v` are the plan cell |
+| `SpriteStack.extrude(plan, height:, material:)` | The stack for any plan, `height` slices tall |
+| `SpriteStack.box(width:, depth:, height:, material:)` | `extrude` with `SpriteStackPlan.rect` |
+| `SpriteStack.cylinder(width:, depth:, height:, material:)` | `extrude` with `SpriteStackPlan.ellipse` |
+| `SpriteStack.fromPixels(pixels, width:, height:, sliceCount:)` | Builds a stack from its RGBA strip directly — the constructor the extrusion is painted into |
+| `extrudePixels(plan, height:, material:)` | The raw strip (`SpriteStackExtrusion.rgba`, `.width`, `.height`, `.sliceCount`), when you want the pixels without an image |
+
+Faces are painted by the first rule that matches: the top slice is the top face;
+a cell with nothing towards the viewer is the front; a cell on a left/right edge
+or with an empty neighbour beside it is a side; a cell with nothing behind it is
+the back. A cell inside the shape takes the colour of the nearest face (a cell
+one step behind the front row is front-coloured), so the pixels the sampler
+reads just behind an exposed edge never reveal a different colour.
+
+```dart
+// A room corner: two walls, 110 and 80 long, 8 thick, 34 tall.
+final corner = await SpriteStack.extrude(
+  SpriteStackPlan.path(
+    const [Offset(0, 0), Offset(110, 0), Offset(110, 80)],
+    width: 8,
+  ),
+  height: 34,
+  material: SpriteStackMaterial(
+    front: const Color(0xFFD8D0BC),
+    frontPaint: (x, z) => z < 14 ? const Color(0xFF6E4A2A) : const Color(0xFFD8D0BC),
+    sidePaint: (y, z) => z < 14 ? const Color(0xFF6E4A2A) : const Color(0xFFD8D0BC),
+  ),
+);
+```
+
 ## Baked frames
 
 A `Picture` is a display list: every replay re-executes one op per palette

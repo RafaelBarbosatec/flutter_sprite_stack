@@ -1,3 +1,54 @@
+## 0.18.0 — 2026-12-24
+
+Additive release: **procedural stacks**. A top-down footprint, extruded into
+slices and painted face by face, so a box, a cylinder, a counter or a wall of
+any shape no longer needs an authored strip.
+
+### Added
+
+- **`SpriteStackPlan`** (`lib/src/sprite_stack_plan.dart`, exported) — the
+  footprint an extrusion is cut from, one byte per cell, `x` left to right and
+  `y` far to near. Coordinates are trimmed to the shape; `isSolid`, `width`,
+  `depth` and `solidCount` read it:
+  - `SpriteStackPlan.rect(width:, depth:)` — a box or a slab;
+  - `SpriteStackPlan.ellipse(width:, depth:)` and `.circle(diameter:)` — a
+    cylinder or an elliptical column;
+  - `SpriteStackPlan.path(points, width:, closed:)` — a stroke `width` cells
+    thick with round joins: a wall, a corridor, or a room's four walls with
+    `closed: true`;
+  - `SpriteStackPlan.polygon(points)` — a filled polygon, even-odd rule;
+  - `SpriteStackPlan.fromMask(mask, width:, depth:)` — your own mask.
+- **`SpriteStackMaterial`** (`lib/src/sprite_stack_extrude.dart`, exported) —
+  how the faces a plan exposes are painted. One `front` colour is enough: `top`,
+  `side` and `back` default to it mixed towards white and black (`topColor`,
+  `sideColor`, `backColor`), so a single colour already reads as a volume.
+  `frontPaint`, `topPaint`, `sidePaint` and `backPaint` paint a face per pixel
+  (`Color Function(int u, int v)`) for tiled art, wainscots and patterns. A cell
+  inside the shape takes the colour of the nearest face, so the pixels the
+  sampler reads just behind an exposed edge never reveal another face.
+- **`SpriteStack.extrude(plan, height:, material:)`** — sees the plan up through
+  `height` slices, one per art pixel, painting the faces it exposes. The result
+  is an ordinary stack: outline, shadow, cutaways, atlases, the collision volume
+  and both renderers treat it like an authored asset. The strip is one image
+  `height * plan.width` px wide — keep that under the texture limit (4096 is the
+  safe cap), splitting a long wall into a few stacks when it does not fit.
+  **`SpriteStack.box(...)`**
+  and **`SpriteStack.cylinder(...)`** are the same call with the rectangle and
+  the disc plans.
+- **`SpriteStack.fromPixels(pixels, width:, height:, sliceCount:)`** — builds a
+  stack straight from its RGBA strip, the constructor the extrusion paints into
+  and the one any procedural generator needs. It validates the buffer and the
+  slice count like `decode` does.
+- **`extrudePixels(plan, height:, material:)`** — the raw strip
+  (`SpriteStackExtrusion`), for a tool that wants the pixels without an image.
+- Docs: a "No art: extrude a shape" section on Creating Assets and a "Procedural
+  stacks" table in the API reference; `test/scene_preview_test.dart` renders a
+  café corner and the primitives on their own (`extrude_cafe.png`,
+  `extrude_shapes.png`).
+- Tests: plan masks (rect, ellipse, path, closed path, polygon), face painting
+  (front, side, back, top and the per-pixel paints), transparent cells, the
+  footprint mask and the collision volume, and the argument validation.
+
 ## 0.17.1 — 2026-12-23
 
 - **Collision queries reuse the resolved body per prop.** `collisionBodyOf`

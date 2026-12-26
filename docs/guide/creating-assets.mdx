@@ -39,6 +39,59 @@ The same folder ships `viewer.html`, a standalone turntable/exploded/slice-scan
 viewer that opens any strip you drop on it — handy for checking an asset before
 wiring it into the game.
 
+## No art: extrude a shape
+
+Walls, counters, tables and crates do not need a strip at all. A stack is a
+stack of horizontal cross-sections, so these props are an **extrusion**: start
+from a top-down `SpriteStackPlan` and see it up through `height` slices.
+
+```dart
+// A wall 96 long, 8 thick and 40 tall, with a wooden wainscot.
+final wall = await SpriteStack.box(
+  width: 96,
+  depth: 8,
+  height: 40,
+  material: const SpriteStackMaterial(
+    front: Color(0xFFD8D0BC),
+    frontPaint: (x, z) => z < 14 ? const Color(0xFF6E4A2A) : const Color(0xFFD8D0BC),
+  ),
+);
+
+// A table, and a corner of two walls in one stack.
+final table = await SpriteStack.cylinder(
+  width: 30,
+  depth: 30,
+  height: 12,
+  material: const SpriteStackMaterial(front: Color(0xFF6B4526)),
+);
+final corner = await SpriteStack.extrude(
+  SpriteStackPlan.path(
+    const [Offset(0, 0), Offset(110, 0), Offset(110, 80)],
+    width: 8,
+  ),
+  height: 34,
+  material: const SpriteStackMaterial(front: Color(0xFFD8D0BC)),
+);
+```
+
+The plan is the footprint: `rect`, `ellipse` / `circle`, `path` (a stroke — a
+wall, a corridor, a room when `closed: true`), `polygon` or your own
+`fromMask`. One plan cell is one art pixel, and the plan's last row is the face
+that looks at the camera. A single `front` colour is enough — the top, the
+sides and the back are derived from it — and `frontPaint` / `topPaint` /
+`sidePaint` / `backPaint` paint a face per pixel when you want tiled art.
+
+An extruded stack is an ordinary stack: wrap it in a `SpriteStackSceneObject`,
+give it a collider, cut it, outline it, pack it in an atlas. Length is just a
+number, so a room can grow by rebuilding its plan.
+
+Three things to keep in mind: a diagonal edge voxelises into steps; a stack is
+one prop for depth sorting, so a plan that wraps a character (a closed room)
+sorts as a single object — build the walls that the character can walk behind as
+their own stacks; and the strip is one image `height * width` pixels wide, so
+keep that product under the target's texture limit (4096 is the safe cap) and
+split a bigger wall into a few stacks.
+
 ## For AI agents (skill)
 
 The upstream repository ships an **agent skill** that teaches an assistant the

@@ -626,6 +626,245 @@ void main() {
     },
     skip: enabled ? false : 'set SCENE_PREVIEW=1 to render previews',
   );
+
+  test(
+    'renders extruded primitives and a café corner',
+    () async {
+      const size = ui.Size(900, 600);
+      final output = Directory('build/scene_previews')
+        ..createSync(recursive: true);
+
+      const plaster = ui.Color(0xFFD8D0BC);
+      const wainscot = ui.Color(0xFF6E4A2A);
+      const cap = ui.Color(0xFF8F8878);
+      const wood = ui.Color(0xFF3E5B57);
+      const woodTop = ui.Color(0xFFC08A55);
+
+      ui.Color wall(int u, int v) => v < 14 ? wainscot : plaster;
+
+      // --- The café: one L plan, two walls, 34 tall. -------------------------
+      // 34 x 118 = 4012, inside the 4096 px strip width every renderer takes.
+      final room = await SpriteStack.extrude(
+        SpriteStackPlan.path(
+          const [ui.Offset(0, 0), ui.Offset(110, 0), ui.Offset(110, 80)],
+          width: 8,
+        ),
+        height: 34,
+        material: SpriteStackMaterial(
+          front: plaster,
+          top: cap,
+          frontPaint: wall,
+          sidePaint: wall,
+        ),
+      );
+      final counter = await SpriteStack.box(
+        width: 60,
+        depth: 12,
+        height: 18,
+        material: SpriteStackMaterial(
+          front: wood,
+          top: woodTop,
+          frontPaint: (x, z) =>
+              (x ~/ 12).isEven ? wood : const ui.Color(0xFF35504C),
+        ),
+      );
+      final stool = await SpriteStack.cylinder(
+        width: 10,
+        depth: 10,
+        height: 12,
+        material: const SpriteStackMaterial(
+          front: ui.Color(0xFF51331B),
+          top: ui.Color(0xFF8A5B33),
+        ),
+      );
+      final table = await SpriteStack.cylinder(
+        width: 22,
+        depth: 22,
+        height: 10,
+        material: const SpriteStackMaterial(
+          front: ui.Color(0xFF6B4526),
+          top: ui.Color(0xFFC08A55),
+        ),
+      );
+      final cup = await SpriteStack.box(
+        width: 5,
+        depth: 5,
+        height: 4,
+        material: const SpriteStackMaterial(
+          front: ui.Color(0xFFF2EDE2),
+          top: ui.Color(0xFF4A2E18),
+        ),
+      );
+
+      final scene = SpriteStackScene(
+        ground: const SpriteStackGround(
+          extent: 320,
+          step: 0,
+          cellSize: 22,
+          fill: ui.Color(0xFF2A2C33),
+          checker: [ui.Color(0xFF32343C), ui.Color(0xFF2C2E36)],
+          fadeColor: ui.Color(0xFF16181D),
+          fadeDistance: 1200,
+        ),
+        objects: [
+          // The plan's footprint centre at the plan's own centre puts the room
+          // on x 0..118, y 0..88.
+          SpriteStackSceneObject(
+            stack: room,
+            position: const SpriteStackPoint(59, 44, 0),
+          ),
+          SpriteStackSceneObject(
+            stack: counter,
+            position: const SpriteStackPoint(60, 30, 0),
+          ),
+          for (final x in const [45.0, 60.0, 75.0])
+            SpriteStackSceneObject(
+              stack: stool,
+              position: SpriteStackPoint(x, 46, 0),
+            ),
+          SpriteStackSceneObject(
+            stack: table,
+            position: const SpriteStackPoint(42, 70, 0),
+          ),
+          SpriteStackSceneObject(
+            stack: cup,
+            position: const SpriteStackPoint(42, 70, 10),
+          ),
+        ],
+      );
+
+      // Looking from +y towards the plan's front: the camera sits where a
+      // world-aligned prop shows its front, a little off axis so both walls
+      // of the L show a face.
+      final cafeZoom = scene.fitCamera(
+        const [
+          SpriteStackPoint(-8, -8, 0),
+          SpriteStackPoint(126, -8, 0),
+          SpriteStackPoint(126, 96, 0),
+          SpriteStackPoint(-8, 96, 0),
+          SpriteStackPoint(-8, -8, 40),
+          SpriteStackPoint(126, -8, 40),
+          SpriteStackPoint(126, 96, 40),
+          SpriteStackPoint(-8, 96, 40),
+        ],
+        size,
+        yaw: 2.59,
+        pitch: 0.62,
+        margin: 24,
+      );
+      expect(cafeZoom, greaterThan(0));
+      final cafe = await _renderPng(
+        scene,
+        size,
+        File('${output.path}/extrude_cafe.png'),
+      );
+      var plasterPixels = 0;
+      var woodPixels = 0;
+      for (var i = 0; i < cafe.length; i += 4) {
+        final r = cafe[i];
+        final g = cafe[i + 1];
+        final b = cafe[i + 2];
+        if (r > 180 && g > 170 && b > 140) plasterPixels++;
+        if (r > 80 && r < 150 && g > 50 && g < 110 && b < 70) woodPixels++;
+      }
+      expect(plasterPixels, greaterThan(2000),
+          reason: 'the walls did not draw');
+      expect(woodPixels, greaterThan(500), reason: 'the counter did not draw');
+
+      // --- The primitives, on their own. -------------------------------------
+      final crate = await SpriteStack.box(
+        width: 42,
+        depth: 42,
+        height: 30,
+        material: const SpriteStackMaterial(front: ui.Color(0xFF8B5A2B)),
+      );
+      final column = await SpriteStack.cylinder(
+        width: 42,
+        depth: 42,
+        height: 30,
+        material: const SpriteStackMaterial(front: ui.Color(0xFF8E8A82)),
+      );
+      final cornerWall = await SpriteStack.extrude(
+        SpriteStackPlan.path(
+          const [ui.Offset(0, 0), ui.Offset(80, 0), ui.Offset(80, 60)],
+          width: 8,
+        ),
+        height: 30,
+        material: SpriteStackMaterial(
+          front: plaster,
+          top: cap,
+          frontPaint: wall,
+          sidePaint: wall,
+        ),
+      );
+
+      final shapes = SpriteStackScene(
+        ground: const SpriteStackGround(
+          extent: 300,
+          step: 0,
+          cellSize: 28,
+          fill: ui.Color(0xFF2A2C33),
+          checker: [ui.Color(0xFF32343C), ui.Color(0xFF2C2E36)],
+          fadeColor: ui.Color(0xFF16181D),
+          fadeDistance: 1200,
+        ),
+        objects: [
+          SpriteStackSceneObject(
+            stack: crate,
+            position: const SpriteStackPoint(-70, 0, 0),
+          ),
+          SpriteStackSceneObject(
+            stack: column,
+            position: const SpriteStackPoint(0, 0, 0),
+          ),
+          SpriteStackSceneObject(
+            stack: cornerWall,
+            position: const SpriteStackPoint(60, 10, 0),
+          ),
+        ],
+      );
+      shapes.fitCamera(
+        const [
+          SpriteStackPoint(-110, -60, 0),
+          SpriteStackPoint(120, -60, 0),
+          SpriteStackPoint(120, 60, 0),
+          SpriteStackPoint(-110, 60, 0),
+          SpriteStackPoint(-110, -60, 40),
+          SpriteStackPoint(120, -60, 40),
+          SpriteStackPoint(120, 60, 40),
+          SpriteStackPoint(-110, 60, 40),
+        ],
+        size,
+        yaw: 2.72,
+        pitch: 0.62,
+        margin: 30,
+      );
+      final shapesShot = await _renderPng(
+        shapes,
+        size,
+        File('${output.path}/extrude_shapes.png'),
+      );
+      var cratePixels = 0;
+      var stonePixels = 0;
+      for (var i = 0; i < shapesShot.length; i += 4) {
+        final r = shapesShot[i];
+        final g = shapesShot[i + 1];
+        final b = shapesShot[i + 2];
+        if (r > 110 && r < 170 && g > 70 && g < 115 && b < 70) cratePixels++;
+        if (r > 130 && r < 200 && g > 130 && g < 200 && b > 125) stonePixels++;
+      }
+      expect(cratePixels, greaterThan(1500), reason: 'the crate did not draw');
+      expect(stonePixels, greaterThan(1500), reason: 'the column did not draw');
+
+      for (final stack in [room, counter, stool, table, cup]) {
+        stack.dispose();
+      }
+      for (final stack in [crate, column, cornerWall]) {
+        stack.dispose();
+      }
+    },
+    skip: enabled ? false : 'set SCENE_PREVIEW=1 to render previews',
+  );
 }
 
 /// Yaw of the ship at [angle], with the asset's +Y-front convention.

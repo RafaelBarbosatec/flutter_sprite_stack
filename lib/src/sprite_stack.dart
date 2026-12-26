@@ -8,7 +8,9 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'baked_sprite_stack.dart';
 import 'slice_cut.dart';
 import 'sprite_stack_bounds.dart';
+import 'sprite_stack_extrude.dart';
 import 'sprite_stack_motion.dart';
+import 'sprite_stack_plan.dart';
 import 'sprite_stack_volume.dart';
 
 /// Where [SpriteStack.render] puts its `position` relative to the sprite.
@@ -186,6 +188,138 @@ class SpriteStack {
       footprintMasks,
     );
   }
+
+  /// Builds a stack from the pixels of its own strip.
+  ///
+  /// [pixels] is straight-alpha RGBA, `width * height * 4` bytes, row-major,
+  /// laid out like a decoded strip: [sliceCount] cross-sections side by side,
+  /// ground slice on the left, [frameCount] frames stacked below them.
+  ///
+  /// The buffer becomes the stack's pixel data (the software rasteriser reads
+  /// it, and [rgbaPixels] hands it back), so pass a buffer you own and treat it
+  /// as read-only afterwards. [extrude] and [box] are this constructor with a
+  /// painter in front of it.
+  ///
+  /// Throws [ArgumentError] when [width] is not divisible by [sliceCount],
+  /// [height] is not divisible by [frameCount], or [pixels] is not
+  /// `width * height * 4` bytes long.
+  static Future<SpriteStack> fromPixels(
+    Uint8List pixels, {
+    required int width,
+    required int height,
+    required int sliceCount,
+    int frameCount = 1,
+  }) async {
+    if (width <= 0) {
+      throw ArgumentError.value(width, 'width', 'must be greater than 0');
+    }
+    if (height <= 0) {
+      throw ArgumentError.value(height, 'height', 'must be greater than 0');
+    }
+    _validate(
+      sliceCount: sliceCount,
+      frameCount: frameCount,
+      width: width,
+      height: height,
+    );
+    final expected = width * height * 4;
+    if (pixels.length != expected) {
+      throw ArgumentError.value(
+        pixels.length,
+        'pixels.length',
+        'must be width * height * 4 ($expected)',
+      );
+    }
+    final image = await _decodeRgba(pixels, width, height);
+    final sliceWidth = width ~/ sliceCount;
+    final sliceHeight = height ~/ frameCount;
+    final footprintMasks = _buildFootprintMasks(
+      pixels,
+      sliceCount: sliceCount,
+      sliceWidth: sliceWidth,
+      sliceHeight: sliceHeight,
+      frameCount: frameCount,
+    );
+    return SpriteStack._(
+      image,
+      sliceCount,
+      frameCount,
+      pixels,
+      footprintMasks,
+    );
+  }
+
+  /// Extrudes a top-down [plan] into a stack [height] slices tall.
+  ///
+  /// The plan decides the footprint and [height] the number of cross-sections:
+  /// one slice per art pixel of height, the top one the top face. Faces are
+  /// painted by [material]; see [SpriteStackMaterial] for the defaults and the
+  /// per-pixel paints.
+  ///
+  /// The result is an ordinary stack — outline, ground shadow, cutaways,
+  /// animation, atlases, collision volume and both renderers treat it like an
+  /// authored one. Nothing is cached: rebuild it when the dimensions change,
+  /// or keep the result.
+  ///
+  /// The strip is one image `height * plan.width` pixels wide, so keep that
+  /// product inside the target's texture limit — 4096 is the safe cap. A wall
+  /// that would overflow it is built as a few stacks side by side, or with
+  /// fewer slices.
+  ///
+  /// ```dart
+  /// // A wall 96 long, 8 deep and 40 tall (40 x 96 = 3840 px of strip).
+  /// final wall = await SpriteStack.box(
+  ///   width: 96,
+  ///   depth: 8,
+  ///   height: 40,
+  ///   material: const SpriteStackMaterial(front: Color(0xFFD8D2C4)),
+  /// );
+  /// ```
+  ///
+  /// Throws [ArgumentError] when [height] is not positive or [plan] is empty.
+  static Future<SpriteStack> extrude(
+    SpriteStackPlan plan, {
+    required int height,
+    required SpriteStackMaterial material,
+  }) async {
+    final extrusion = extrudePixels(plan, height: height, material: material);
+    return fromPixels(
+      extrusion.rgba,
+      width: extrusion.width,
+      height: extrusion.height,
+      sliceCount: extrusion.sliceCount,
+    );
+  }
+
+  /// A box: a solid [width] x [depth] footprint, [height] slices tall.
+  static Future<SpriteStack> box({
+    required int width,
+    required int depth,
+    required int height,
+    required SpriteStackMaterial material,
+  }) =>
+      extrude(
+        SpriteStackPlan.rect(width: width, depth: depth),
+        height: height,
+        material: material,
+      );
+
+  /// A cylinder: a disc footprint [width] wide and [depth] deep, [height]
+  /// slices tall.
+  ///
+  /// Equal [width] and [depth] give a round column; unequal ones give an
+  /// elliptical one.
+  static Future<SpriteStack> cylinder({
+    required int width,
+    required int depth,
+    required int height,
+    required SpriteStackMaterial material,
+  }) =>
+      extrude(
+        SpriteStackPlan.ellipse(width: width, depth: depth),
+        height: height,
+        material: material,
+      );
 
   static void _validate({
     required int sliceCount,
