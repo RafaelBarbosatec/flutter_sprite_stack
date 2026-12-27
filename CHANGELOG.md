@@ -1,3 +1,28 @@
+## 0.19.0 — 2026-12-26
+
+Additive release: **pixel-art cutout**. The scene cutout can now write its hole
+as an ordered dither instead of a soft gradient, so the window matches pixel art
+the same way `SliceCut` already does.
+
+### Added
+
+- **`SpriteStackCutoutStyle`** (`lib/src/sprite_stack_cutout.dart`, exported) —
+  `soft` (the default, unchanged) and `pixel`. In `pixel`, the radial ramp the
+  gradient uses is quantised on a grid of `pixelSize` (device pixels, rounded to
+  a whole pixel) cells with the 4×4 Bayer matrix `bayer4x4`: every cell is
+  either cut or kept, giving a solid core and a checkerboard rim, with no
+  blended alpha.
+- **`SpriteStackSceneCutout.style`** and **`.pixelSize`** — the cell grid and the
+  window centre snap to the cell, so the dither stays anchored to the screen
+  instead of swimming as the subject walks; `feather` keeps its meaning (the
+  fraction of the radius that thins out). Only `mode: hole` uses the style.
+- The mask is a `Path` of horizontally merged cells, cached per
+  radius/feather/cell/Bayer phase, so a cut prop still costs one draw call.
+- `CutoutScreen` in the example toggles the edge from the app bar and shows a
+  `cell` slider in pixel mode.
+- Tests: the dithered ring has no blended pixels, the core is fully cut, and the
+  still-frame cache keys on the style.
+
 ## 0.18.0 — 2026-12-24
 
 Additive release: **procedural stacks**. A top-down footprint, extruded into

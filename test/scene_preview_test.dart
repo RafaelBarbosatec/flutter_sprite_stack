@@ -865,6 +865,98 @@ void main() {
     },
     skip: enabled ? false : 'set SCENE_PREVIEW=1 to render previews',
   );
+
+  test(
+    'renders the cutout edge: soft and pixel',
+    () async {
+      const size = ui.Size(900, 600);
+      final output = Directory('build/scene_previews')
+        ..createSync(recursive: true);
+
+      final wall = await SpriteStack.box(
+        width: 150,
+        depth: 10,
+        height: 84,
+        material: const SpriteStackMaterial(front: ui.Color(0xFFC25B4A)),
+      );
+      final player = await SpriteStack.cylinder(
+        width: 18,
+        depth: 18,
+        height: 30,
+        material: const SpriteStackMaterial(front: ui.Color(0xFF2FBF4A)),
+      );
+
+      const bg = ui.Color(0xFF131C26);
+      final scene = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(
+          yaw: 0.45,
+          pitch: 0.75,
+          distance: 700,
+          target: const SpriteStackPoint(0, 0, 40),
+        ),
+        zoom: 2.5,
+        background: bg,
+        ground: const SpriteStackGround(
+          extent: 900,
+          step: 80,
+          cellSize: 80,
+          checker: [ui.Color(0xFF162632), ui.Color(0xFF1F323E)],
+          fadeColor: bg,
+          fadeDistance: 1600,
+        ),
+      );
+
+      // The wall goes between the camera and the player, on the ground line
+      // towards the eye, so the cutout window has to clear it.
+      final eye = scene.camera.basis.eye;
+      final towardsEye = SpriteStackPoint(eye.x, eye.y, 0).normalized;
+      final playerObject = SpriteStackSceneObject(
+        stack: player,
+        position: SpriteStackPoint.zero,
+        outline: false,
+        shadow: false,
+      );
+      final wallObject = SpriteStackSceneObject(
+        stack: wall,
+        position: towardsEye * 42,
+        outline: false,
+        shadow: false,
+      );
+      scene.objects.addAll([playerObject, wallObject]);
+
+      final cutout = SpriteStackSceneCutout(
+        subject: playerObject,
+        subjectHeight: 14,
+        radius: 80,
+        feather: 0.55,
+        pixelSize: 4,
+      );
+      scene.cutout = cutout;
+
+      for (final style in SpriteStackCutoutStyle.values) {
+        cutout.style = style;
+        final shot = await _renderPng(
+          scene,
+          size,
+          File('${output.path}/cutout_${style.name}.png'),
+        );
+        var green = 0;
+        for (var i = 0; i < shot.length; i += 4) {
+          if (shot[i + 1] > 150 && shot[i] < 120) green++;
+        }
+        expect(scene.stats.cutouts, 1);
+        expect(
+          green,
+          greaterThan(150),
+          reason: 'the ${style.name} hole did not reveal the player',
+        );
+      }
+
+      wall.dispose();
+      player.dispose();
+    },
+    skip: enabled ? false : 'set SCENE_PREVIEW=1 to render previews',
+  );
 }
 
 /// Yaw of the ship at [angle], with the asset's +Y-front convention.

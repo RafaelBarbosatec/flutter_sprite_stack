@@ -55,4 +55,28 @@ void main() {
     expect(find.text('cutout off'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the pixel edge toggles from the app bar', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(home: CutoutScreen()));
+    await loadScene(tester);
+
+    expect(find.text('cell'), findsNothing);
+    await tester.tap(find.byTooltip('Cutout edge: soft'));
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(find.textContaining('pixel 2'), findsOneWidget);
+    expect(find.text('cell'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Cutout edge: pixel dither'));
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(find.textContaining('soft'), findsOneWidget);
+    expect(find.text('cell'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

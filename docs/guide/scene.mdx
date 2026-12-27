@@ -179,6 +179,26 @@ props between the two and the floor. `SpriteStackCutoutMode.fade` drops the
 entire prop to `fadeOpacity` instead — less magical on a busy street, but the
 building keeps its silhouette.
 
+`style: SpriteStackCutoutStyle.pixel` writes the same radial ramp as an ordered
+dither — the 4×4 Bayer matrix `SliceCut` dissolves its boundary slice with — so
+no blended alpha is written: a solid hole in the middle, then a checkerboard
+that thins out to the rim:
+
+```dart
+scene.cutout = SpriteStackSceneCutout(
+  subject: player,
+  radius: 96,
+  feather: 0.55,
+  style: SpriteStackCutoutStyle.pixel,
+  pixelSize: 2,          // cell side in device pixels
+);
+```
+
+`pixelSize` is rounded to whole device pixels and the grid (with the window
+centre) snaps to the cell, so the pattern stays put on the prop instead of
+swimming while the subject walks. `feather` keeps its meaning — the fraction of
+the radius that thins out.
+
 Props behind the subject are never cut; they are the content the window exists
 to reveal. `scene.stats.cutouts` counts the layers the last frame paid for, and
 `cutout.enabled = false` keeps the object wired for free. `center` aims the

@@ -60,6 +60,9 @@ description: Draw budgets, outline cost, culling and when to bake sprites.
   rasterisation; ten is a fill-rate problem, and `scene.stats.cutouts` is the
   counter to watch. `SpriteStackCutoutMode.fade` uses the same layer, so it is
   not cheaper. Prefer a radius that covers the subject and nothing else.
+  `SpriteStackCutoutStyle.pixel` builds its dither mask once per
+  radius/feather/cell/Bayer phase (a `Path` of merged cells, cached), so the
+  per-frame cost is one `drawPath` — the same layer, no extra pass.
 - **`roll` costs the same as no roll.** It is one `canvas.rotate` around the
   pivot before the stack is rasterised, not an extra pass, and `boundsFor`
   returns the rotated envelope so culling stays exact. Because the art-pixel

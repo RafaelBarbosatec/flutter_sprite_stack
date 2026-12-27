@@ -43,6 +43,8 @@ class _CutoutScreenState extends State<CutoutScreen>
   double _radius = 80;
   double _feather = 0.45;
   SpriteStackCutoutMode? _mode = SpriteStackCutoutMode.hole;
+  SpriteStackCutoutStyle _style = SpriteStackCutoutStyle.soft;
+  double _pixelSize = 2;
   bool _paused = false;
   bool _loading = true;
   String? _error;
@@ -81,6 +83,8 @@ class _CutoutScreenState extends State<CutoutScreen>
       feather: _feather,
       mode: SpriteStackCutoutMode.hole,
       fadeOpacity: 0.22,
+      style: _style,
+      pixelSize: _pixelSize,
       subjectHeight: 12,
     );
     _scene.cutout = _cutout;
@@ -156,6 +160,15 @@ class _CutoutScreenState extends State<CutoutScreen>
     });
   }
 
+  void _toggleStyle() {
+    setState(() {
+      _style = _style == SpriteStackCutoutStyle.pixel
+          ? SpriteStackCutoutStyle.soft
+          : SpriteStackCutoutStyle.pixel;
+      _cutout.style = _style;
+    });
+  }
+
   @override
   void dispose() {
     _ticker.dispose();
@@ -168,7 +181,10 @@ class _CutoutScreenState extends State<CutoutScreen>
     final mode = _mode;
     if (mode == null) return 'cutout off';
     final stats = _scene.stats;
-    return '${mode.name} · r ${_radius.toStringAsFixed(0)} · '
+    final style = _style == SpriteStackCutoutStyle.pixel
+        ? 'pixel ${_pixelSize.round()}'
+        : 'soft';
+    return '${mode.name} · $style · r ${_radius.toStringAsFixed(0)} · '
         'cut ${stats.cutouts}/${stats.drawn}';
   }
 
@@ -181,6 +197,17 @@ class _CutoutScreenState extends State<CutoutScreen>
         foregroundColor: Colors.white,
         title: const Text('Scene cutout', overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: _style == SpriteStackCutoutStyle.pixel
+                ? 'Cutout edge: pixel dither'
+                : 'Cutout edge: soft',
+            icon: Icon(
+              _style == SpriteStackCutoutStyle.pixel
+                  ? Icons.grid_on
+                  : Icons.blur_on,
+            ),
+            onPressed: _toggleStyle,
+          ),
           IconButton(
             tooltip: _paused ? 'Resume' : 'Pause',
             icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
@@ -268,6 +295,17 @@ class _CutoutScreenState extends State<CutoutScreen>
                       _cutout.feather = value;
                     },
                   ),
+                  if (_style == SpriteStackCutoutStyle.pixel)
+                    _Slider(
+                      label: 'cell',
+                      value: _pixelSize,
+                      min: 1,
+                      max: 8,
+                      onChanged: (value) {
+                        setState(() => _pixelSize = value);
+                        _cutout.pixelSize = value;
+                      },
+                    ),
                   _Slider(
                     label: 'orbit',
                     value: _orbit,
