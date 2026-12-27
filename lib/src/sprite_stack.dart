@@ -556,6 +556,11 @@ class SpriteStack {
   /// same way the reference viewer does.
   /// [shadow] draws the projected ground shadow (the union of all slices)
   /// before the stack.
+  /// [shadowOnly] draws *just* that shadow and nothing else: no slices, no
+  /// outline. It is how a prop whose body lifts off the ground keeps a shadow
+  /// on the floor — draw the body with `shadow: false` at its height and this
+  /// one at [position] on the ground. With [shadow] `false` too, nothing is
+  /// drawn.
   /// [pixelSnap] rounds the ground anchor (and the per-slice lifts of the
   /// fallback path) to whole pixels, so an integer [scale] lands exactly on the
   /// device pixel grid instead of blurring every edge.
@@ -602,6 +607,7 @@ class SpriteStack {
     Paint? paint,
     bool outline = true,
     bool shadow = true,
+    bool shadowOnly = false,
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
     Color shadowColor = const Color(0x55000000),
@@ -661,6 +667,7 @@ class SpriteStack {
         cut: activeCut,
         outline: outline,
         shadow: shadow,
+        shadowOnly: shadowOnly,
         pixelSnap: pixelSnap,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
@@ -682,6 +689,7 @@ class SpriteStack {
         paint: paint,
         outline: outline,
         shadow: shadow,
+        shadowOnly: shadowOnly,
         pixelSnap: pixelSnap,
         outlineColor: outlineColor,
         shadowColor: shadowColor,
@@ -1080,6 +1088,7 @@ class SpriteStack {
     required SliceCut? cut,
     required bool outline,
     required bool shadow,
+    required bool shadowOnly,
     required bool pixelSnap,
     required Color outlineColor,
     required Color shadowColor,
@@ -1097,7 +1106,9 @@ class SpriteStack {
     final sa = math.sin(yaw);
 
     final diag = math.sqrt((w * w + h * h).toDouble()).ceil() + 6;
-    final liftMax = ((n - 1) * spacing).ceil();
+    // A shadow-only pass has no slices to lift, so the buffer shrinks to the
+    // footprint: the shadow raster is the cheap half of the prop.
+    final liftMax = shadowOnly ? 0 : ((n - 1) * spacing).ceil();
     // Extra room only when the light moves the shadow further than the
     // default (2, 3) the buffer was laid out for, so the default frame stays
     // pixel-identical.
@@ -1118,7 +1129,7 @@ class SpriteStack {
     final pixelCount = cw * ch;
     final scratch = _acquireScratch();
     try {
-      scratch.ensureRaster(pixelCount, clearAlpha: outline);
+      scratch.ensureRaster(pixelCount, clearAlpha: outline && !shadowOnly);
       final out = scratch.out;
       final alpha = scratch.alpha;
 
@@ -1159,13 +1170,14 @@ class SpriteStack {
         }
       }
 
-      // 2. Body slices, bottom to top, overwriting.
+      // 2. Body slices, bottom to top, overwriting. A shadow-only pass stops
+      // after the footprint above.
       final invSquash = 1 / math.max(squash, 0.1);
       final halfW = (w * ca.abs() + h * sa.abs()) / 2;
       final halfH = (w * sa.abs() + h * ca.abs()) / 2 * squash;
       final stripWidth = n * w;
       final opaque = _opaqueBounds;
-      for (var z = 0; z < n; z++) {
+      for (var z = 0; z < (shadowOnly ? 0 : n); z++) {
         if (step > 1 && z % step != 0 && z != n - 1) continue;
         final visibility = cut?.visibilityAt(z) ?? 1.0;
         if (visibility <= 0) continue;
@@ -1239,7 +1251,7 @@ class SpriteStack {
       }
 
       // 3. Crisp 1 px outer outline (4-connected ring outside the body).
-      if (outline && bodyMaxX >= bodyMinX) {
+      if (outline && !shadowOnly && bodyMaxX >= bodyMinX) {
         final outlineArgb = outlineColor.toARGB32();
         final ox0 = math.max(1, bodyMinX - 1);
         final ox1 = math.min(cw - 2, bodyMaxX + 1);
@@ -1309,7 +1321,9 @@ class SpriteStack {
   /// has to draw the stacks one at a time.
   ///
   /// [SliceCut], [StackMotion] and [sliceStep] apply to this stack's slices
-  /// only: a part is always drawn whole.
+  /// only: a part is always drawn whole. [shadowOnly] draws the union shadow
+  /// and nothing else — no slices, no outline — which is how a lifted prop
+  /// keeps its shadow on the ground.
   bool renderComposite(
     Canvas canvas, {
     required Offset position,
@@ -1324,6 +1338,7 @@ class SpriteStack {
     SliceCut? cut,
     bool outline = true,
     bool shadow = true,
+    bool shadowOnly = false,
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
     Color shadowColor = const Color(0x55000000),
@@ -1505,23 +1520,26 @@ class SpriteStack {
         }
       }
 
-      // 2. The body: every slice of every stack, bottom to top.
+      // 2. The body: every slice of every stack, bottom to top. A shadow-only
+      // pass stops after the union footprint above.
       var bodyMinX = cw;
       var bodyMinY = ch;
       var bodyMaxX = -1;
       var bodyMaxY = -1;
-      for (final piece in pieces) {
-        final box = _rasterCompositeSlice(frameState, piece);
-        if (box.$3 >= box.$1) {
-          bodyMinX = math.min(bodyMinX, box.$1);
-          bodyMinY = math.min(bodyMinY, box.$2);
-          bodyMaxX = math.max(bodyMaxX, box.$3);
-          bodyMaxY = math.max(bodyMaxY, box.$4);
+      if (!shadowOnly) {
+        for (final piece in pieces) {
+          final box = _rasterCompositeSlice(frameState, piece);
+          if (box.$3 >= box.$1) {
+            bodyMinX = math.min(bodyMinX, box.$1);
+            bodyMinY = math.min(bodyMinY, box.$2);
+            bodyMaxX = math.max(bodyMaxX, box.$3);
+            bodyMaxY = math.max(bodyMaxY, box.$4);
+          }
         }
       }
 
       // 3. One crisp 1 px outline around the union of the group.
-      if (outline && bodyMaxX >= bodyMinX) {
+      if (outline && !shadowOnly && bodyMaxX >= bodyMinX) {
         final outlineArgb = outlineColor.toARGB32();
         final ox0 = math.max(1, bodyMinX - 1);
         final ox1 = math.min(cw - 2, bodyMaxX + 1);
@@ -1989,6 +2007,7 @@ class SpriteStack {
     Paint? paint,
     required bool outline,
     required bool shadow,
+    required bool shadowOnly,
     required bool pixelSnap,
     required Color outlineColor,
     required Color shadowColor,
@@ -2032,7 +2051,7 @@ class SpriteStack {
       );
     }
 
-    if (outline && sliceCount > 0) {
+    if (outline && !shadowOnly && sliceCount > 0) {
       final outlinePaint = Paint()
         ..filterQuality = FilterQuality.none
         ..isAntiAlias = false
@@ -2069,7 +2088,7 @@ class SpriteStack {
       }
     }
 
-    for (var slice = 0; slice < sliceCount; slice++) {
+    for (var slice = 0; slice < (shadowOnly ? 0 : sliceCount); slice++) {
       if (step > 1 && slice % step != 0 && slice != sliceCount - 1) continue;
       if (cut != null && cut.visibilityAt(slice) < 0.5) continue;
       final shift = motion?.offsetAt(slice, sliceCount, time) ?? Offset.zero;

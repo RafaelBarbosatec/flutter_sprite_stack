@@ -104,7 +104,9 @@ for something else — the example app asks for a light grey, because its cards
 are pale. `shadowOffset` (art pixels, default `(2, 3)`) is where the light
 throws that shadow: turn it to move the sun, and nothing else on the prop
 moves. It is a translation, not a stretch — a few pixels each way reads as a
-light direction, a long one leaves the shadow floating.
+light direction, a long one leaves the shadow floating. `shadowOnly: true` draws
+just that shadow and no slices — the primitive a game uses to keep a shadow on
+the floor while the body is drawn somewhere above.
 
 ### Plain Flutter
 
@@ -293,6 +295,20 @@ ramp as an **ordered dither** on the 4×4 Bayer matrix `SliceCut` already uses:
 fully kept, and the grid snaps to the screen so the pattern stays put on the
 prop while the subject walks. `feather` still decides how much of the radius
 thins out, so `0.55` gives a solid core and a checkerboard rim.
+
+**Shadows that stay on the ground.** A prop's `position.z` lifts the whole
+sprite, shadow included. Set `shadowAnchor: SpriteStackShadowAnchor.ground` and
+the shadow is cast at the prop's ground point while the body keeps its height,
+with `shadowHeightFalloff` shrinking and fading it as it climbs:
+
+```dart
+final heli = SpriteStackSceneObject(
+  stack: helicopter,
+  position: SpriteStackPoint(x, y, altitude),
+  shadowAnchor: SpriteStackShadowAnchor.ground,
+  shadowHeightFalloff: 0.01,   // 1 / (1 + z * falloff) of size and alpha
+);
+```
 
 **Culling.** Props behind the near plane, props whose projected bounds miss the
 canvas and props smaller than `minimumProjectedPixels` (default `0.5`) never
