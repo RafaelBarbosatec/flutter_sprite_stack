@@ -265,6 +265,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   bool _outlines = true;
   bool _shadows = true;
   bool _cutout = true;
+  bool _cutoutPixel = false;
 
   /// The robot the cutout window follows in the Scene mode.
   SpriteStackSceneObject? _cutoutSubject;
@@ -1283,7 +1284,14 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           }
         }
         scene.cutout = _cutout
-            ? SpriteStackSceneCutout(subject: _cutoutSubject, radius: 70)
+            ? SpriteStackSceneCutout(
+                subject: _cutoutSubject,
+                radius: 70,
+                style: _cutoutPixel
+                    ? SpriteStackCutoutStyle.pixel
+                    : SpriteStackCutoutStyle.soft,
+                pixelSize: 3,
+              )
             : null;
         image = _renderScene(renderer, scene);
       case _DemoMode.stress:
@@ -1305,6 +1313,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                 radius: 76,
                 feather: 0.4,
                 subjectHeight: 14,
+                style: _cutoutPixel
+                    ? SpriteStackCutoutStyle.pixel
+                    : SpriteStackCutoutStyle.soft,
+                pixelSize: 3,
               )
             : null;
         image = _renderScene(renderer, world, ground: _worldPatches);
@@ -1973,6 +1985,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             _cutout,
             (value) => _update(() => _cutout = value),
           ),
+          _switchRow(
+            'pixel cut',
+            _cutoutPixel,
+            (value) => _update(() => _cutoutPixel = value),
+          ),
           _slider(
             label: 'roof',
             value: _roof,
@@ -2123,6 +2140,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   label: const Text('cutout'),
                   selected: _cutout,
                   onSelected: (value) => _update(() => _cutout = value),
+                ),
+                FilterChip(
+                  label: const Text('pixel cut'),
+                  selected: _cutoutPixel,
+                  onSelected: (value) => _update(() => _cutoutPixel = value),
                 ),
               ],
             ),

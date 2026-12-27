@@ -5,6 +5,7 @@ import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'cutout_uniform.dart';
 import 'footprint_atlas.dart';
 import 'frame_uploads.dart';
 import 'gpu_backdrop_batch.dart';
@@ -904,27 +905,14 @@ class SpriteStackGpuRenderer {
   }
 
   /// The `Cutout` uniform block of a pass: centre, radius, the inner edge of
-  /// the feather (1 - `feather`), the fade opacity and the mode (0 hole, 1
-  /// fade). Neutral when the pass has no cutout, although no vertex carries
-  /// the flag then anyway.
+  /// the feather (1 - `feather`), the fade opacity, the mode (0 hole, 1 fade),
+  /// the style (0 soft, 1 pixel dither) and the dither cell side. Neutral when
+  /// the pass has no cutout, although no vertex carries the flag then anyway.
   ByteData _cutoutBytes(
     SpriteStackCutoutWindow? window,
     SpriteStackSceneCutout? cutout,
-  ) {
-    final center = window?.center ?? ui.Offset.zero;
-    final radius = window?.radius ?? 1.0;
-    final inner = cutout == null ? 1.0 : 1.0 - cutout.feather;
-    final fade = cutout?.fadeOpacity ?? 1.0;
-    final mode = cutout?.mode == SpriteStackCutoutMode.fade ? 1.0 : 0.0;
-    return Float32List.fromList(<double>[
-      center.dx,
-      center.dy,
-      radius,
-      inner,
-      fade,
-      mode,
-    ]).buffer.asByteData();
-  }
+  ) =>
+      cutoutUniform(window: window, cutout: cutout).buffer.asByteData();
 
   /// The `InkShift` uniform block: the screen direction (one of
   /// [_kInkShiftDirections], or `(0, 0)` for the body and the shadows) the

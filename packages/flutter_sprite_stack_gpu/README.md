@@ -41,7 +41,8 @@ the 3D scene and the many-props path.
   by the vertex shader), ground
   shadow from a `SpriteStackFootprintAtlas`, `StackMotion`, `SliceCut`, `roll`,
   and the `SpriteStackSceneCutout` window — body, ink and shadow all respect
-  them.
+  them. The hole is the soft gradient, or the core's pixel Bayer dither when
+  the cutout asks for `SpriteStackCutoutStyle.pixel`.
 - **Groups**: a chassis with steering wheels, a turret, a rotor — merged into the
   parent's slice order with one outline and one union shadow.
 - **Animation**: multi-frame strips and the core's `SpriteStackAnimator` clips
