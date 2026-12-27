@@ -69,12 +69,12 @@ void main() {
 
       final plain = await _render(scene);
       final plainBox = _greenBounds(plain)!;
-      final plainPeak = _maxGreen(plain);
+      final plainPeak = _maxShadowGreen(plain);
 
       object.shadowHeightFalloff = 0.01; // 1 / (1 + 0.6) = 0.625
       final faded = await _render(scene);
       final fadedBox = _greenBounds(faded)!;
-      final fadedPeak = _maxGreen(faded);
+      final fadedPeak = _maxShadowGreen(faded);
 
       expect(fadedBox.width, lessThan(plainBox.width));
       expect(fadedBox.height, lessThan(plainBox.height));
@@ -142,7 +142,7 @@ void main() {
 
     test('a nearer prop still covers the shadow on the ground', () async {
       final stack = await _solidStack(const Color(0xFFFFFFFF));
-      final scene = _scene();
+      final scene = _scene()..shadowOffset = Offset.zero;
       final lifted = SpriteStackSceneObject(
         stack: stack,
         position: const SpriteStackPoint(0, 0, 60),
@@ -154,8 +154,8 @@ void main() {
       final eye = scene.camera.basis.eye;
       final towardsEye = SpriteStackPoint(eye.x, eye.y, 0).normalized;
       final blocker = SpriteStackSceneObject(
-        stack: await _solidStack(const Color(0xFF0000FF), width: 8, slices: 8),
-        position: towardsEye * 8,
+        stack: await _solidStack(const Color(0xFF0000FF), width: 8, slices: 16),
+        position: towardsEye * 30,
         scale: 3,
         outline: false,
         shadow: false,
@@ -309,9 +309,12 @@ int _greenCount(Uint8List pixels) {
   return count;
 }
 
-int _maxGreen(Uint8List pixels) {
+/// Peak green of the shadow pixels: the white body would otherwise win the
+/// green channel and hide the fade.
+int _maxShadowGreen(Uint8List pixels) {
   var max = 0;
   for (var i = 0; i < pixels.length; i += 4) {
+    if (pixels[i] > 80 || pixels[i + 2] > 80) continue;
     if (pixels[i + 1] > max) max = pixels[i + 1];
   }
   return max;
