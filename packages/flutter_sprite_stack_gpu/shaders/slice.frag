@@ -4,15 +4,18 @@ uniform sampler2D tex;
 
 // The scene's cutout window, in target pixels (`SpriteStackSceneCutout`).
 // `mode` 0 punches a disc out of the prop, 1 fades it; `inner` is the fraction
-// of the radius where the soft edge starts (1 for a hard circle). A vertex
-// with `v_cut == 0` ignores it, and the caller neutralises the whole block when
-// the scene has no cutout.
+// of the radius where the soft edge starts (1 for a hard circle). `style` 0
+// writes the soft gradient and 1 the pixel Bayer dither on `cell`-pixel cells.
+// A vertex with `v_cut == 0` ignores it, and the caller neutralises the whole
+// block when the scene has no cutout.
 uniform Cutout {
   vec2 center;
   float radius;
   float inner;
   float fadeOpacity;
   float mode;
+  float style;
+  float cell;
 }
 cutout;
 
@@ -56,6 +59,20 @@ float cutout_keep(float d, float inner) {
   return clamp((d - inner) / (1.0 - inner), 0.0, 1.0);
 }
 
+// The hole's mask at `frag`. In the `style.pixel` dither the cell that owns
+// the fragment is decided whole: cut when its share `1 - keep` beats the Bayer
+// threshold — the same rule as the CPU's `bayerAllows`, on the same
+// screen-anchored grid (`round(frag / cell)` is the cell index, whose centre
+// sits on a multiple of `cell`, like the core's).
+float cutout_mask_keep(vec2 frag, float keep, float style, float cell) {
+  if (style < 0.5 || keep >= 1.0) {
+    return keep;
+  }
+  float cx = floor(frag.x / cell + 0.5);
+  float cy = floor(frag.y / cell + 0.5);
+  return (1.0 - keep) > bayerThreshold(cx, cy) ? 0.0 : 1.0;
+}
+
 void main() {
   vec4 texel = texture(tex, v_uv);
   float coverage = texel.a * v_color.a;
@@ -81,9 +98,14 @@ void main() {
     // drawn, so the discarded pixels show them) or fade it as a whole.
     float keep = cutout.mode > 0.5
         ? cutout.fadeOpacity
-        : cutout_keep(
-            distance(gl_FragCoord.xy, cutout.center) / max(cutout.radius, 0.0001),
-            cutout.inner);
+        : cutout_mask_keep(
+            gl_FragCoord.xy,
+            cutout_keep(
+                distance(gl_FragCoord.xy, cutout.center) /
+                    max(cutout.radius, 0.0001),
+                cutout.inner),
+            cutout.style,
+            max(cutout.cell, 1.0));
     alpha *= mix(1.0, keep, v_cut);
     if (alpha <= 0.0) {
       discard;

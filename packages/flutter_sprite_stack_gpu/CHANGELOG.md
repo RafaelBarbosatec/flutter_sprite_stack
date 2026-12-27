@@ -1,3 +1,18 @@
+## 0.16.0
+
+- **Needs `flutter_sprite_stack` 0.19.0.** The dependency moves from `^0.18.0`
+  to `^0.19.0` so `SpriteStackCutoutStyle` is reachable.
+- **The cutout hole is the core's pixel Bayer dither too.** `Cutout` gains
+  `style` (0 soft, 1 pixel) and `cell`; `slice.frag` and `ink.frag` decide the
+  cell that owns the fragment whole — cut when `1 - keep` beats the Bayer
+  threshold at `round(gl_FragCoord / cell)`, the same rule as the core's
+  `bayerAllows` — and the packed centre snaps to the cell like the CPU painter,
+  so body, ink and shadow expose the same cells on both renderers.
+- `cutoutUniform` (`lib/src/cutout_uniform.dart`) is the single packer for the
+  block; tests cover the soft path, the pixel flags and cell, the fade and the
+  neutral case, and check that both shaders declare the 8 floats the packer
+  writes.
+
 ## 0.15.1
 
 - **Needs `flutter_sprite_stack` 0.18.0.** The dependency moves from `^0.17.0`
