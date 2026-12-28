@@ -274,11 +274,11 @@ class Helicopter extends GameComponent {
     super.update(dt);
   }
 
-  /// How fast the ground shadow shrinks and fades per pixel of altitude:
-  /// `f = 1 / (1 + z * falloff)`, the core's `shadowHeightFalloff` rule.
-  static const double shadowHeightFalloff = 0.01;
+  /// How fast the ground shadow spreads and fades per pixel of altitude:
+  /// `f = 1 + z * spread`, the core's `shadowHeightSpread` rule.
+  static const double shadowHeightSpread = 0.01;
 
-  /// The shadow's alpha on the ground, before the height falloff.
+  /// The shadow's alpha on the ground, before the height spread.
   static const double shadowAlpha = 0.30;
 
   @override
@@ -292,15 +292,16 @@ class Helicopter extends GameComponent {
     canvas.translate(size.x / 2, size.y / 2);
 
     // The stack's own footprint stays on the ground while the aircraft climbs,
-    // shrinking and fading with the height, instead of a painted oval: at 120
-    // units up it keeps a little under half its size and alpha.
-    final factor = 1 / (1 + altitude * shadowHeightFalloff);
+    // spreading and fading with the height, instead of a painted oval: at 120
+    // units up it is a little over twice as wide at a little under half the
+    // opacity.
+    final factor = 1 + altitude * shadowHeightSpread;
     visual.paintShadow(
       canvas,
       _flight.spriteYaw,
       _flight.frame,
       factor: factor,
-      alpha: shadowAlpha * factor,
+      alpha: shadowAlpha / factor,
     );
 
     // The art faces *down* at yaw 0, like the car's; [HelicopterFlight.spriteYaw]
@@ -414,8 +415,8 @@ class HelicopterVisual {
   /// Draws the ground shadow with its ground point at the canvas origin —
   /// call it before the body, without the altitude lift.
   ///
-  /// [factor] scales the shadow about that point (it shrinks in place under
-  /// the aircraft) and [alpha] fades it; both come from the height falloff.
+  /// [factor] scales the shadow about that point (it spreads in place under
+  /// the aircraft) and [alpha] fades it; both come from the height spread.
   void paintShadow(
     Canvas canvas,
     double yaw,

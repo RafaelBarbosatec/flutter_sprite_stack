@@ -1,3 +1,35 @@
+## 0.21.0 — 2026-12-28
+
+**The ground shadow now spreads with height instead of shrinking**, and the
+knob is renamed to match.
+
+### Breaking: `shadowHeightSpread` replaces `shadowHeightFalloff`
+
+`SpriteStackSceneObject.shadowHeightSpread` (`0` by default) scales the ground
+shadow **up** with height:
+
+- size × `f`, where `f = 1 + z * shadowHeightSpread`;
+- `shadowColor`'s alpha ÷ `f`.
+
+At `0.01`, a helicopter 50 units up casts a shadow 1.5× as wide at two thirds
+of the opacity — the soft, spreading penumbra of a thing high off the floor,
+instead of the old `1 / (1 + z * k)` that shrank and lightened it. The old
+name described the old direction, so it went with it.
+
+Migration is the rename: `shadowHeightFalloff:` → `shadowHeightSpread:` with
+the same value. There is no shrinking mode any more — a game that wants that
+look can bake its own with `render(shadow: SpriteStackShadowMode.only)` and
+scale it. `anchor: prop` still ignores the field (byte-identical frames) and
+the default `0` keeps every shadow exactly as it was.
+
+- `projectGroundShadow` carries the spread in its scale; the GPU renderer
+  reads the same projection, so it follows for free.
+- `shadowHeightSpread` is still applied to the shadow's own depth-sort entry and
+  its bounds, so spread shadows sort and cull correctly.
+- Tests renamed and flipped: spread widens (bounds grow) and fades (peak
+  green drops); still ignored for `anchor: prop`; still hashed by the
+  still-frame cache.
+
 ## 0.20.0 — 2026-12-27
 
 **Shadows that stay on the ground**, and **one enum instead of shadow booleans**.

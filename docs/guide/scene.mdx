@@ -1044,14 +1044,14 @@ final heli = SpriteStackSceneObject(
   stack: helicopter,
   position: SpriteStackPoint(x, y, altitude),
   shadowAnchor: SpriteStackShadowAnchor.ground,
-  shadowHeightFalloff: 0.01, // smaller and lighter as it climbs
+  shadowHeightSpread: 0.01, // wider and lighter as it climbs
 );
 ```
 
-`shadowHeightFalloff` (`0` by default, so the shadow keeps its size) draws the
-shadow at `f = 1 / (1 + z * falloff)` of its size and reduces `shadowColor`'s
-alpha by the same factor: with `0.01`, a prop 50 units up keeps roughly two
-thirds of its shadow. The shadow keeps the ground's pitch (it does not flatten
+`shadowHeightSpread` (`0` by default, so the shadow keeps its size) draws the
+shadow `f = 1 + z * spread` times as wide and divides `shadowColor`'s alpha by
+the same factor: with `0.01`, a prop 50 units up casts a shadow 1.5× as wide at
+about two thirds of the opacity. The shadow keeps the ground's pitch (it does not flatten
 as the body rises) and sorts by its own ground point, so a nearer prop still
 covers it. The cutout window does not cut it; the shadow stays on the floor.
 

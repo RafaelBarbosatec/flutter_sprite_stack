@@ -97,7 +97,7 @@ box from `heightFor` is used instead, which is close enough to look right.
 | --- | --- |
 | `SpriteStackScene(camera:, zoom:, background:, sky:, ground:, objects:)` | Projects, depth-sorts and draws the props; `sky` wins over the flat `background` |
 | `SpriteStackCamera.orbit(yaw:, pitch:, distance:, target:, near:)` | Camera on a sphere around `target`; `pitch` is clamped just short of top-down |
-| `SpriteStackSceneObject(stack:, position:, yaw:, billboard:, roll:, rollPivot:, scale:, frame:, cut:, motion:, shadowAnchor:, shadowHeightFalloff:, collider:)` | A prop; `position` is the centre of its ground footprint (the sprite is pivoted on it, and the collider is centred on it), `yaw` its world facing (`billboard: false`, the default) or a fixed screen facing (`billboard: true`), `roll` the screen-space bank, `collider` its collision proxy |
+| `SpriteStackSceneObject(stack:, position:, yaw:, billboard:, roll:, rollPivot:, scale:, frame:, cut:, motion:, shadowAnchor:, shadowHeightSpread:, collider:)` | A prop; `position` is the centre of its ground footprint (the sprite is pivoted on it, and the collider is centred on it), `yaw` its world facing (`billboard: false`, the default) or a fixed screen facing (`billboard: true`), `roll` the screen-space bank, `collider` its collision proxy |
 | `SpriteStackSky(top:, horizon:, bottom:, horizonFraction:)` | Gradient backdrop anchored to the ground plane's vanishing line |
 | `SpriteStackGround(extent:, step:, color:, axisColor:, cellSize:, fill:, checker:, colorAt:, texture:, textureMode:, fadeColor:, fadeDistance:, followCamera:)` | Ground plane + grid; painted cells, procedural colors, a per-cell mosaic texture and distance fade. `followCamera` recentres the window on the eye so the plane has no visible edge under a follow camera |
 | `textureMode` | `mosaic` (default) samples the texture once per cell; `perspective` draws the floor as one textured mesh built from the plane's projection — `cellSize` stops mattering and the cost is one draw |
@@ -192,8 +192,8 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `scene.drawOutlines` / `drawShadows` | Whole-pass switches |
 | `scene.shadowOffset` / `object.shadowOffset` | Where the light throws the ground shadows, art pixels (`(2, 3)` by default); the prop override wins |
 | `object.shadowAnchor` | `SpriteStackShadowAnchor.prop` (default, the shadow lifts with `position.z`) or `.ground` (the shadow stays at `z = 0` under the prop) |
-| `object.shadowHeightFalloff` | `0` (default) keeps the ground shadow full size; `f = 1 / (1 + z * falloff)` scales its size and alpha with height |
-| `scene.projectGroundShadow(object, size)` | The projection the ground shadow is drawn with: ground point, depth, scale (with falloff) and pitch |
+| `object.shadowHeightSpread` | `0` (default) keeps the ground shadow full size; `f = 1 + z * spread` widens it with height while dividing its alpha by the same factor |
+| `scene.projectGroundShadow(object, size)` | The projection the ground shadow is drawn with: ground point, depth, scale (with spread) and pitch |
 | `scene.cacheStillFrames` | Replays the last frame while nothing that affects it changes |
 | `scene.stillFrameHits` | How many paints came from the cache |
 | `scene.clearStillCache()` | Drops the cached frame |

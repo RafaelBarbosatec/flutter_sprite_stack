@@ -176,8 +176,8 @@ enum SpriteStackShadowAnchor {
   prop,
 
   /// The shadow stays on the ground plane (`z = 0`) under the prop, the way a
-  /// jump reads: the body rises, its shadow does not. `shadowHeightFalloff`
-  /// then shrinks and lightens the shadow with height.
+  /// jump reads: the body rises, its shadow does not. `shadowHeightSpread`
+  /// then widens and lightens the shadow with height.
   ground,
 }
 
@@ -216,7 +216,7 @@ class SpriteStackSceneObject {
     this.outline = true,
     this.shadow = SpriteStackShadowMode.cast,
     this.shadowAnchor = SpriteStackShadowAnchor.prop,
-    this.shadowHeightFalloff = 0,
+    this.shadowHeightSpread = 0,
     this.pixelSnap = true,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
@@ -235,8 +235,8 @@ class SpriteStackSceneObject {
       'prop is created with: pass `stack: group.stack`.',
     );
     assert(
-      shadowHeightFalloff >= 0,
-      'shadowHeightFalloff shrinks the shadow per unit of height, so it '
+      shadowHeightSpread >= 0,
+      'shadowHeightSpread widens the shadow per unit of height, so it '
       'cannot be negative.',
     );
   }
@@ -337,16 +337,17 @@ class SpriteStackSceneObject {
   /// point, so a nearer prop still covers it.
   SpriteStackShadowAnchor shadowAnchor;
 
-  /// How much the ground shadow shrinks and fades with height.
+  /// How much the ground shadow spreads and fades with height.
   ///
   /// `0` (the default) keeps the shadow the size and opacity [shadowColor]
-  /// asks for. With `f = 1 / (1 + z * shadowHeightFalloff)` the shadow is drawn
-  /// at `f` of its size and the same factor reduces [shadowColor]'s alpha: at
-  /// `0.01`, a prop 50 units up keeps about two thirds of its shadow.
+  /// asks for. With `f = 1 + z * shadowHeightSpread` the shadow is drawn `f`
+  /// times as wide while [shadowColor]'s alpha is divided by `f`: at `0.01`, a
+  /// prop 50 units up casts a shadow 1.5× as wide at about two thirds of the
+  /// opacity — the soft, spreading penumbra of a thing high off the floor.
   ///
   /// Only applies when [shadowAnchor] is [SpriteStackShadowAnchor.ground]; a
   /// prop whose shadow travels with it scales as a whole already.
-  double shadowHeightFalloff;
+  double shadowHeightSpread;
 
   /// Where this prop throws its ground shadow, in art pixels; `null` (the
   /// default) uses [SpriteStackScene.shadowOffset]. Set it to make one prop
@@ -727,7 +728,7 @@ class SpriteStackScene {
   /// [SpriteStackShadowAnchor.ground]).
   ///
   /// The point is the prop's own `x`/`y` with `z = 0`, and the scale carries
-  /// [SpriteStackSceneObject.shadowHeightFalloff] so the shadow shrinks with
+  /// [SpriteStackSceneObject.shadowHeightSpread] so the shadow spreads with
   /// height and keeps the ground's pitch instead of tilting with the body.
   /// Returns `null` when the shadow travels with the prop (`shadowAnchor` is
   /// `prop`), when [SpriteStackSceneObject.position] is on the ground or when
@@ -772,14 +773,20 @@ class SpriteStackScene {
     );
   }
 
-  /// `1 / (1 + z * shadowHeightFalloff)`: the share of its size and opacity a
-  /// ground shadow keeps at the prop's height. `1` when the falloff is off.
+  /// `1 + z * shadowHeightSpread`: how much wider a ground shadow is drawn at
+  /// the prop's height. `1` when the spread is off.
   static double _shadowHeightFactor(SpriteStackSceneObject object) {
-    final falloff = object.shadowHeightFalloff;
-    if (falloff <= 0) return 1;
+    final spread = object.shadowHeightSpread;
+    if (spread <= 0) return 1;
     final z = object.position.z.abs();
-    return z <= 0 ? 1 : 1 / (1 + z * falloff);
+    return z <= 0 ? 1 : 1 + z * spread;
   }
+
+  /// `1 / (1 + z * shadowHeightSpread)`: the share of [shadowColor]'s alpha a
+  /// ground shadow keeps at the prop's height, so a shadow that spreads also
+  /// thins out.
+  static double _shadowHeightAlpha(SpriteStackSceneObject object) =>
+      1 / _shadowHeightFactor(object);
 
   /// The projected box of the footprint [object] throws on the ground, used by
   /// the shadow's own depth-sort entry for culling and the cutout touch test.
@@ -2281,17 +2288,17 @@ class SpriteStackScene {
   }
 
   /// Draws only the ground shadow of [object] at [projection] (the ground
-  /// point, with `shadowHeightFalloff` already folded into the scale).
+  /// point, with `shadowHeightSpread` already folded into the scale).
   void _paintGroundShadow(
     Canvas canvas,
     SpriteStackSceneObject object,
     SpriteStackSceneProjection projection,
   ) {
     final color = object.shadowColor;
-    final factor = _shadowHeightFactor(object);
-    final shadowColor = factor >= 1
+    final alphaFactor = _shadowHeightAlpha(object);
+    final shadowColor = alphaFactor >= 1
         ? color
-        : color.withValues(alpha: (color.a * factor).clamp(0.0, 1.0));
+        : color.withValues(alpha: (color.a * alphaFactor).clamp(0.0, 1.0));
     final offset = object.shadowOffset ?? shadowOffset;
     final group = object.group;
     if (group == null) {
@@ -2514,7 +2521,7 @@ class SpriteStackScene {
         Object.hash(
           object.shadow,
           object.shadowAnchor.index,
-          object.shadowHeightFalloff,
+          object.shadowHeightSpread,
         ),
         object.pixelSnap,
         object.outlineColor,
