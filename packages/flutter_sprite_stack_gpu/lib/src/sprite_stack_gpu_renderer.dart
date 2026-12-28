@@ -86,7 +86,7 @@ class GpuSpriteStackDraw {
     this.depth = 0,
     this.outline = true,
     this.outlineColor = const ui.Color(0xFF181C24),
-    this.shadow = true,
+    this.shadow = SpriteStackShadowMode.cast,
     this.shadowColor = const ui.Color(0x55000000),
     this.shadowOffset = const ui.Offset(
       kGpuShadowOffsetX,
@@ -152,10 +152,12 @@ class GpuSpriteStackDraw {
   /// Ink colour of the outline ring.
   final ui.Color outlineColor;
 
-  /// Whether to draw the ground shadow. Needs the renderer to have a
-  /// [SpriteStackGpuRenderer.footprints] atlas with [stack] in it; without
-  /// one the shadow is skipped.
-  final bool shadow;
+  /// What to draw of the prop and its ground shadow, the core's
+  /// `SpriteStackShadowMode`: `cast` (the default) draws both, `none` draws the
+  /// prop alone and `only` draws just the shadow (no slices, no outline).
+  /// Needs the renderer to have a [SpriteStackGpuRenderer.footprints] atlas
+  /// with [stack] in it; without one the shadow is skipped.
+  final SpriteStackShadowMode shadow;
 
   /// Colour of the ground shadow; its alpha is the shadow's opacity.
   final ui.Color shadowColor;
@@ -974,9 +976,13 @@ class SpriteStackGpuRenderer {
           bandLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
       final inkDepth = bandLow + stride * GpuSceneBatch.inkBandFraction * 0.5;
       final bodyLow = bandLow + stride * GpuSceneBatch.inkBandFraction;
+      // What this draw makes of the prop and its shadow: `only` keeps the
+      // shadow and drops the slices and the ink, `none` the other way round.
+      final drawShadow = draw.shadow != SpriteStackShadowMode.none;
+      final drawBody = draw.shadow != SpriteStackShadowMode.only;
       if (group != null) {
         if (footprints != null &&
-            draw.shadow &&
+            drawShadow &&
             footprints.containsGroup(group)) {
           shadows.addGroupFootprint(
             group,
@@ -994,7 +1000,7 @@ class SpriteStackGpuRenderer {
             shadowOffset: draw.shadowOffset,
           );
         }
-        if (draw.outline) {
+        if (draw.outline && drawBody) {
           ink.addGroupInk(
             group,
             position: draw.position,
@@ -1014,28 +1020,28 @@ class SpriteStackGpuRenderer {
             rollPivot: draw.rollPivot,
           );
         }
-        batch.addGroup(
-          group,
-          position: draw.position,
-          yaw: draw.yaw,
-          pitch: draw.pitch,
-          scale: draw.scale,
-          spacing: draw.spacing,
-          frame: draw.frame,
-          sliceStep: draw.sliceStep,
-          depthLow: bodyLow,
-          depthHigh: bandLow + stride,
-          motion: draw.motion,
-          time: draw.time,
-          cut: draw.cut,
-          roll: draw.roll,
-          rollPivot: draw.rollPivot,
-        );
+        if (drawBody) {
+          batch.addGroup(
+            group,
+            position: draw.position,
+            yaw: draw.yaw,
+            pitch: draw.pitch,
+            scale: draw.scale,
+            spacing: draw.spacing,
+            frame: draw.frame,
+            sliceStep: draw.sliceStep,
+            depthLow: bodyLow,
+            depthHigh: bandLow + stride,
+            motion: draw.motion,
+            time: draw.time,
+            cut: draw.cut,
+            roll: draw.roll,
+            rollPivot: draw.rollPivot,
+          );
+        }
         continue;
       }
-      if (footprints != null &&
-          draw.shadow &&
-          footprints.contains(draw.stack)) {
+      if (footprints != null && drawShadow && footprints.contains(draw.stack)) {
         shadows.addFootprint(
           draw.stack,
           position: draw.position,
@@ -1052,7 +1058,7 @@ class SpriteStackGpuRenderer {
           shadowOffset: draw.shadowOffset,
         );
       }
-      if (draw.outline) {
+      if (draw.outline && drawBody) {
         ink.addInk(
           draw.stack,
           position: draw.position,
@@ -1072,23 +1078,25 @@ class SpriteStackGpuRenderer {
           rollPivot: draw.rollPivot,
         );
       }
-      batch.addStack(
-        draw.stack,
-        position: draw.position,
-        yaw: draw.yaw,
-        pitch: draw.pitch,
-        scale: draw.scale,
-        spacing: draw.spacing,
-        frame: draw.frame,
-        sliceStep: draw.sliceStep,
-        depthLow: bodyLow,
-        depthHigh: bandLow + stride,
-        motion: draw.motion,
-        time: draw.time,
-        cut: draw.cut,
-        roll: draw.roll,
-        rollPivot: draw.rollPivot,
-      );
+      if (drawBody) {
+        batch.addStack(
+          draw.stack,
+          position: draw.position,
+          yaw: draw.yaw,
+          pitch: draw.pitch,
+          scale: draw.scale,
+          spacing: draw.spacing,
+          frame: draw.frame,
+          sliceStep: draw.sliceStep,
+          depthLow: bodyLow,
+          depthHigh: bandLow + stride,
+          motion: draw.motion,
+          time: draw.time,
+          cut: draw.cut,
+          roll: draw.roll,
+          rollPivot: draw.rollPivot,
+        );
+      }
     }
   }
 

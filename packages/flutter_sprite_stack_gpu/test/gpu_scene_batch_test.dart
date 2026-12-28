@@ -643,14 +643,14 @@ void main() {
       scene.drawShadows = true;
 
       // The per-prop flag.
-      object.shadow = false;
+      object.shadow = SpriteStackShadowMode.none;
       expect(
           batch
               .addScene(scene, size, SliceQuadBatch(atlas),
                   shadows: SliceQuadBatch(atlas))
               .shadowed,
           0);
-      object.shadow = true;
+      object.shadow = SpriteStackShadowMode.cast;
 
       // The size floor of the detail tier.
       scene.shadowMinimumPixels = 10000;
@@ -1092,6 +1092,188 @@ void main() {
       GpuSceneBatch(atlas)
           .addScene(scene, size, fading, particles: SolidQuadBatch());
       expect(fading.sliceCount, 2);
+    });
+  });
+
+  group('ground-anchored shadow', () {
+    const size = ui.Size(200, 200);
+
+    SpriteStackScene liftedScene(List<SpriteStackSceneObject> objects) =>
+        SpriteStackScene(
+          camera: SpriteStackCamera.orbit(
+            yaw: 0,
+            pitch: 0.6,
+            distance: 300,
+            target: const SpriteStackPoint(0, 0, 20),
+          ),
+          zoom: 1,
+          objects: objects,
+        );
+
+    test('a lifted prop emits its shadow at the ground point', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(0, 0, 60),
+        scale: 3,
+        outline: false,
+        shadowAnchor: SpriteStackShadowAnchor.ground,
+      );
+      final scene = liftedScene([object]);
+      final body = scene.projectObject(object, size)!;
+      final ground = scene.projectGroundShadow(object, size)!;
+      expect(ground.depth, lessThan(body.depth),
+          reason: 'the ground point is farther than the lifted body');
+
+      final batch = SliceQuadBatch(atlas);
+      final ink = SliceQuadBatch(atlas);
+      final shadows = SliceQuadBatch(atlas);
+      final stats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+        scene,
+        size,
+        batch,
+        ink: ink,
+        shadows: shadows,
+      );
+
+      expect(stats.drawn, 1);
+      expect(stats.shadowed, 1);
+      // The body is still drawn, without its shadow; the shadow is its own
+      // entry, in the band the ground depth sorts into (the farther one).
+      expect(batch.sliceCount, 2);
+      expect(ink.isEmpty, isTrue);
+      expect(shadows.footprintQuadCount, 1);
+
+      const stride = 0.96 / 2;
+      final shadowDepth =
+          kGpuPropDepthLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
+      final bodyLow =
+          kGpuPropDepthLow + stride + stride * GpuSceneBatch.inkBandFraction;
+      for (var vertex = 0; vertex < shadows.vertexCount; vertex++) {
+        final at = vertex * kSpriteStackVertexFloats;
+        expect(shadows.vertices[at + 8], closeTo(shadowDepth, 1e-6));
+      }
+      expect(shadowDepth, lessThan(bodyLow));
+
+      // The quad is the core's `projectGroundShadow`: the ground point, the
+      // ground pitch, the scale with the falloff folded in.
+      final reference = SliceQuadBatch(atlas)
+        ..addFootprint(
+          stack,
+          position: ground.position,
+          uvRect: footprints.uvRectFor(stack, frame: object.frame),
+          color: object.shadowColor,
+          depth: shadowDepth,
+          yaw: ground.yaw,
+          pitch: ground.pitch,
+          scale: ground.scale,
+          spacing: object.spacing,
+          frame: object.frame,
+          pixelSnap: object.pixelSnap,
+          anchor: SpriteStackAnchor.footprintCentre,
+          shadowOffset: scene.shadowOffset,
+        );
+      expect(shadows.vertices.length, reference.vertices.length);
+      for (var i = 0; i < shadows.vertices.length; i++) {
+        expect(shadows.vertices[i], closeTo(reference.vertices[i], 1e-4),
+            reason: 'vertex float $i');
+      }
+
+      // The shadow is on the floor: well below the lifted body.
+      final br = 2 * kSpriteStackVertexFloats;
+      final centreY = (shadows.vertices[5] + shadows.vertices[br + 5]) / 2;
+      expect(centreY, greaterThan(body.position.dy + 20));
+    });
+
+    test('shadowHeightFalloff shrinks the shadow and fades its alpha',
+        () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(0, 0, 60),
+        scale: 3,
+        outline: false,
+        shadowColor: const ui.Color(0xFF00FF00),
+        shadowAnchor: SpriteStackShadowAnchor.ground,
+      );
+      final scene = liftedScene([object]);
+
+      SliceQuadBatch shadowBatch() {
+        final shadows = SliceQuadBatch(atlas);
+        GpuSceneBatch(atlas, footprints: footprints)
+            .addScene(scene, size, SliceQuadBatch(atlas), shadows: shadows);
+        return shadows;
+      }
+
+      double widthOf(SliceQuadBatch quad) {
+        final br = 2 * kSpriteStackVertexFloats;
+        return (quad.vertices[4] - quad.vertices[br + 4]).abs();
+      }
+
+      final plain = shadowBatch();
+      expect(plain.footprintQuadCount, 1);
+      expect(plain.vertices[3], closeTo(1, 1e-6),
+          reason: 'no falloff keeps the shadow alpha');
+
+      object.shadowHeightFalloff = 0.01; // 1 / (1 + 0.6)
+      final faded = shadowBatch();
+      expect(faded.footprintQuadCount, 1);
+      expect(faded.vertices[3], closeTo(0.625, 1e-3));
+      expect(widthOf(faded), lessThan(widthOf(plain)));
+    });
+
+    test('shadow: only draws the shadow and no slices, none the other way',
+        () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final object = SpriteStackSceneObject(stack: stack);
+      final scene = liftedScene([object]);
+
+      final onlyBatch = SliceQuadBatch(atlas);
+      final onlyInk = SliceQuadBatch(atlas);
+      final onlyShadows = SliceQuadBatch(atlas);
+      final onlyStats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+        scene,
+        size,
+        onlyBatch,
+        ink: onlyInk,
+        shadows: onlyShadows,
+      );
+      expect(onlyStats.drawn, 1);
+      expect(onlyStats.shadowed, 1);
+      expect(onlyBatch.isEmpty, isTrue, reason: 'no slices with shadow: only');
+      expect(onlyInk.isEmpty, isTrue, reason: 'no ink with shadow: only');
+      expect(onlyShadows.footprintQuadCount, 1);
+
+      object.shadow = SpriteStackShadowMode.none;
+      final noneBatch = SliceQuadBatch(atlas);
+      final noneShadows = SliceQuadBatch(atlas);
+      final noneStats = GpuSceneBatch(atlas, footprints: footprints).addScene(
+        scene,
+        size,
+        noneBatch,
+        shadows: noneShadows,
+      );
+      expect(noneStats.shadowed, 0);
+      expect(noneBatch.sliceCount, 2);
+      expect(noneShadows.isEmpty, isTrue);
     });
   });
 }

@@ -96,7 +96,9 @@ or a `CustomPainter`.
 `GpuSpriteStackDraw` takes the same knobs as the core `SpriteStack.render`:
 `yaw`, `pitch`, `scale`, `spacing`, `sliceStep`, `frame`, `roll` / `rollPivot`,
 `outline` / `outlineColor`, `shadow` / `shadowColor`, `motion` + `time` and
-`cut`. `depth` is the stack's slot in the painter order.
+`cut`. `depth` is the stack's slot in the painter order. `shadow` is the core's
+`SpriteStackShadowMode` (`none` / `cast` / `only`), so `only` keeps the shadow
+quad and drops the slices and the ink.
 
 ### Showing the frame
 
@@ -315,8 +317,10 @@ no Impeller context, so the renderer itself only runs on a device.
 
 - **Groups in the scene path** — groups are a flat-path draw.
 
-The rest of the core's feature set (outline, shadow, `StackMotion`, `SliceCut`,
-`roll`, the cutout window, slice LOD) works on both paths. The package's
+The rest of the core's feature set (outline, shadow — including a
+`shadowAnchor: ground` prop keeping its shadow on the floor while it lifts,
+with the height falloff — `StackMotion`, `SliceCut`, `roll`, the cutout
+window, slice LOD) works on both paths. The package's
 [README](https://pub.dev/packages/flutter_sprite_stack_gpu) tracks the current
 state and the troubleshooting table.
 
