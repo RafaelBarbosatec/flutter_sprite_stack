@@ -134,7 +134,7 @@ trees, and the camera keeps the character readable from any orbit angle.
 - [x] ground-anchored shadows: `shadowAnchor: SpriteStackShadowAnchor.ground`
       keeps a lifted prop's shadow on the plane while the body rises, with
       `shadowHeightFalloff` shrinking and fading it with height; the shadow
-      sorts at its ground point. `render(shadowOnly: true)` draws just the
+      sorts at its ground point. `render(shadow: SpriteStackShadowMode.only)` draws just the
       shadow for games that place it themselves.
 - [x] scene cutout: keep the camera and clear the prop that covers the avatar
       (`SpriteStackSceneCutout`, with a soft `hole` or a whole-prop `fade`,

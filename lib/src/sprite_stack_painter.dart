@@ -23,7 +23,7 @@ class SpriteStackPainter extends CustomPainter {
     this.cut,
     this.pixelSnap = true,
     this.outline = true,
-    this.shadow = true,
+    this.shadow = SpriteStackShadowMode.cast,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
     this.shadowOffset = const Offset(2, 3),
@@ -71,8 +71,8 @@ class SpriteStackPainter extends CustomPainter {
   /// Whether to draw the crisp 1 px outer outline.
   final bool outline;
 
-  /// Whether to draw the projected ground shadow.
-  final bool shadow;
+  /// What to draw of the prop and its projected ground shadow.
+  final SpriteStackShadowMode shadow;
 
   /// Outline color for the finished stack.
   final Color outlineColor;

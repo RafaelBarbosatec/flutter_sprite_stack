@@ -191,7 +191,7 @@ void main() {
         pitch: 0.6,
         scale: 4,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final picture = recorder.endRecording();
       final rendered = await picture.toImage(200, 260);
@@ -217,7 +217,7 @@ void main() {
         position: const ui.Offset(12, 20),
         pitch: math.pi / 2,
         outline: true,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       // Interior stays red; the four 4-connected neighbours become ink.
@@ -241,7 +241,7 @@ void main() {
         position: const ui.Offset(12, 20),
         pitch: math.pi / 2,
         outline: false,
-        shadow: true,
+        shadow: SpriteStackShadowMode.cast,
       );
 
       // Shadow is the slice dropped at (+2, +3), body is on top of it. The
@@ -269,7 +269,7 @@ void main() {
         position: const ui.Offset(12, 20),
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       // Two 4x4 slices lifted 1 px: the top slice reaches row 15.
@@ -291,7 +291,7 @@ void main() {
       final front = stack.boundsFor(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       expect(front.size.width, closeTo(2, 1e-9));
       expect(front.size.height, closeTo(5, 1e-9)); // 4 tall + 1 lift
@@ -304,7 +304,7 @@ void main() {
         yaw: math.pi / 2,
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       expect(side.size.width, closeTo(4, 1e-9)); // rotated footprint
       expect(side.size.height, closeTo(3, 1e-9)); // 2 tall + 1 lift
@@ -321,7 +321,7 @@ void main() {
       final outline = stack.boundsFor(
         pitch: math.pi / 2,
         outline: true,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       expect(outline.size.width, closeTo(4, 1e-9)); // +1 px each side
       expect(outline.size.height, closeTo(7, 1e-9)); // +1 px below
@@ -331,7 +331,7 @@ void main() {
       final withShadow = stack.boundsFor(
         pitch: math.pi / 2,
         outline: false,
-        shadow: true,
+        shadow: SpriteStackShadowMode.cast,
       );
       // Shadow is dropped +3 px and extends half a slice below the feet.
       expect(withShadow.size.width, closeTo(2, 1e-9));
@@ -350,7 +350,7 @@ void main() {
         pitch: math.pi / 2,
         scale: 4,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       expect(bounds.size, const ui.Size(8, 20));
       expect(bounds.ground, const ui.Offset(4, 20));
@@ -396,7 +396,7 @@ void main() {
       final baked = stack.bake(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       final recorder = ui.PictureRecorder();
@@ -418,7 +418,7 @@ void main() {
             .boundsFor(
               pitch: math.pi / 2,
               outline: false,
-              shadow: false,
+              shadow: SpriteStackShadowMode.none,
             )
             .size,
       );
@@ -441,7 +441,7 @@ void main() {
         buckets: 8,
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(turntable.bakedFrameCount, 0);
@@ -826,14 +826,14 @@ void main() {
         pitch: math.pi / 2,
         spacing: 4,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final cut = stack.boundsFor(
         pitch: math.pi / 2,
         spacing: 4,
         cut: const SliceCut(top: 2),
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(full.size.height, closeTo(16, 1e-9));
@@ -1013,13 +1013,16 @@ void main() {
               yaw: math.pi / 4,
               pitch: pitch,
               outline: false,
-              shadow: false,
+              shadow: SpriteStackShadowMode.none,
             )
             .size
             .width,
         greaterThan(
           stack
-              .boundsFor(pitch: pitch, outline: false, shadow: false)
+              .boundsFor(
+                  pitch: pitch,
+                  outline: false,
+                  shadow: SpriteStackShadowMode.none)
               .size
               .width,
         ),
@@ -1159,7 +1162,7 @@ Future<Uint8List> _renderToPixels(
   double rollPivot = 0,
   double spacing = 1,
   bool outline = false,
-  bool shadow = false,
+  SpriteStackShadowMode shadow = SpriteStackShadowMode.none,
   bool pixelSnap = true,
   int frame = 0,
   StackMotion? motion,

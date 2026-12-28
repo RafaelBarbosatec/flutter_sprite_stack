@@ -370,7 +370,7 @@ void main() {
           stack: stack,
           yaw: yaw,
           scale: 10,
-          shadow: false,
+          shadow: SpriteStackShadowMode.none,
           outline: false,
           pixelSnap: false,
           collider: const SpriteStackCollider(),

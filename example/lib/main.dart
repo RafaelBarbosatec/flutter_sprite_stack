@@ -376,7 +376,9 @@ class _DemoScreenState extends State<DemoScreen>
                         : null,
                     time: _time,
                     outline: _outline,
-                    shadow: _shadow,
+                    shadow: _shadow
+                        ? SpriteStackShadowMode.cast
+                        : SpriteStackShadowMode.none,
                   ),
                 ),
               Positioned(

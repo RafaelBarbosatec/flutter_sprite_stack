@@ -10,7 +10,7 @@ description: SpriteStack, SpriteStackPainter, SpriteStackAnimation and SpriteSta
 | `SpriteStack.load(path, sliceCount:)` | Loads a strip from a Flutter asset |
 | `SpriteStack.decode(bytes, sliceCount:)` | Decodes a strip from memory |
 | `SpriteStack.fromImage(image, sliceCount:)` | Wraps an already decoded `ui.Image` |
-| `render(canvas, position:, yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, sliceStep:, paint:, outline:, shadow:, shadowOnly:, outlineColor:, shadowColor:, shadowOffset:)` | Draws the stack; `shadowOnly: true` draws only the ground shadow (no slices, no outline) |
+| `render(canvas, position:, yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, sliceStep:, paint:, outline:, shadow:, outlineColor:, shadowColor:, shadowOffset:)` | Draws the stack; `shadow` takes a `SpriteStackShadowMode` (`cast` draws body + shadow, `none` body only, `only` the ground shadow alone — no slices, no outline) |
 | `sliceWidth`, `sliceHeight`, `sliceSize`, `sliceCount` | Strip geometry |
 | `heightFor(pitch:, spacing:)` | Rendered height in source pixels |
 | `boundsFor(yaw:, pitch:, roll:, rollPivot:, scale:, spacing:, outline:, shadow:, shadowOffset:)` | Projected bounds: `size` + `ground` point; the envelope is rotated by `roll` |
@@ -57,7 +57,7 @@ collapses to nothing.
 | `scale` | `1` | Uniform scale; keep it integer for crisp pixels |
 | `spacing` | `1` | Lift between slices, source pixels |
 | `outline` | `true` | Crisp 1 px outer outline around the finished stack |
-| `shadow` | `true` | Projected ground shadow |
+| `shadow` | `cast` | `SpriteStackShadowMode`: `none` (no shadow), `cast` (prop + shadow), `only` (shadow alone, no slices or outline) |
 | `outlineColor` | `0xFF181C24` | Outline ink color |
 | `shadowColor` | `0xFFBAC6D4` | Ground shadow color |
 | `shadowOffset` | `Offset(2, 3)` | Where the light throws the ground shadow, art pixels. A few pixels each way reads as a sun; the shadow is translated, not stretched |

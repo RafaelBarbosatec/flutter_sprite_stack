@@ -41,7 +41,7 @@ class SpriteStackGroupImageTurntable {
     this.scale = 1,
     this.spacing = 1,
     this.outline = true,
-    this.shadow = true,
+    this.shadow = SpriteStackShadowMode.cast,
     this.outlineColor = const ui.Color(0xFF181C24),
     this.shadowColor = const ui.Color(0x55000000),
     this.shadowOffset = const ui.Offset(2, 3),
@@ -78,8 +78,8 @@ class SpriteStackGroupImageTurntable {
   /// Whether baked poses include the 1 px outline.
   final bool outline;
 
-  /// Whether baked poses include the projected ground shadow.
-  final bool shadow;
+  /// What baked poses draw of the prop and its ground shadow.
+  final SpriteStackShadowMode shadow;
 
   /// Outline ink colour.
   final ui.Color outlineColor;

@@ -18,7 +18,7 @@ void main() {
       final frame = await stack.bakeImage(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       // 4x4 slice + the documented 3 px bleed on each side.
@@ -53,12 +53,12 @@ void main() {
       final full = await stack.bakeImage(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final cut = await stack.bakeImage(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
         cut: const SliceCut(top: 2),
       );
 
@@ -87,7 +87,7 @@ void main() {
         buckets: 8,
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(turntable.isReady, isFalse);
@@ -131,7 +131,7 @@ void main() {
         buckets: 8,
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       await turntable.bakeYaw(0);
@@ -162,7 +162,7 @@ void main() {
         buckets: 4,
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       await turntable.warmUp();
 

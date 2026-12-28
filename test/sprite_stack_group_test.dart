@@ -280,7 +280,7 @@ void main() {
       final bounds = group.boundsFor(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       // Parent box is 4x4 with its bottom at the anchor, the child reaches
@@ -298,13 +298,13 @@ void main() {
       final withOutline = group.boundsFor(
         pitch: math.pi / 2,
         scale: 2,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final without = group.boundsFor(
         pitch: math.pi / 2,
         scale: 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(
@@ -327,7 +327,7 @@ void main() {
       final bounds = group.boundsFor(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(bounds.size.width, closeTo(4, 0.01));
@@ -426,12 +426,12 @@ void main() {
       final expected = byOffset.boundsFor(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final actual = bySocket.boundsFor(
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(actual.size.width, closeTo(expected.size.width, 0.01));
@@ -526,6 +526,52 @@ void main() {
       );
     });
   });
+
+  group('SpriteStackShadowMode', () {
+    test('only draws the union shadow and no body', () async {
+      final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
+      final group = SpriteStackGroup(parent, children: []);
+
+      final only = await _renderGroup(
+        group,
+        position: const ui.Offset(20, 20),
+        pitch: math.pi / 2,
+        shadow: SpriteStackShadowMode.only,
+      );
+
+      // The default shadow is black at 33% alpha: nothing fully opaque lands,
+      // and something does.
+      var opaque = 0;
+      var drawn = 0;
+      for (var i = 3; i < only.length; i += 4) {
+        if (only[i] == 255) opaque++;
+        if (only[i] > 0) drawn++;
+      }
+      expect(opaque, 0, reason: 'no slice drew');
+      expect(drawn, greaterThan(0), reason: 'the shadow drew');
+    });
+
+    test('none draws the body and no shadow', () async {
+      final parent = await _stack(colors: [0xFF00FF00], width: 4, height: 4);
+      final group = SpriteStackGroup(parent, children: []);
+
+      final none = await _renderGroup(
+        group,
+        position: const ui.Offset(20, 20),
+        pitch: math.pi / 2,
+        shadow: SpriteStackShadowMode.none,
+      );
+
+      var opaque = 0;
+      var translucent = 0;
+      for (var i = 3; i < none.length; i += 4) {
+        if (none[i] == 255) opaque++;
+        if (none[i] > 0 && none[i] < 255) translucent++;
+      }
+      expect(opaque, greaterThan(0), reason: 'the body drew');
+      expect(translucent, 0, reason: 'no shadow drew');
+    });
+  });
 }
 
 /// A strip of [colors.length] solid slices, one colour per slice.
@@ -575,7 +621,7 @@ Future<Uint8List> _renderGroup(
   double scale = 1,
   double spacing = 1,
   bool outline = false,
-  bool shadow = false,
+  SpriteStackShadowMode shadow = SpriteStackShadowMode.none,
 }) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);

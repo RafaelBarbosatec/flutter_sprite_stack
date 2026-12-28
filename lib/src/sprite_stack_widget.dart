@@ -48,7 +48,7 @@ class SpriteStackWidget extends StatefulWidget {
     this.time = 0,
     this.cut,
     this.outline = true,
-    this.shadow = true,
+    this.shadow = SpriteStackShadowMode.cast,
     this.pixelSnap = true,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
@@ -100,8 +100,8 @@ class SpriteStackWidget extends StatefulWidget {
   /// Whether to draw the crisp 1 px outer outline.
   final bool outline;
 
-  /// Whether to draw the projected ground shadow.
-  final bool shadow;
+  /// What to draw of the prop and its projected ground shadow.
+  final SpriteStackShadowMode shadow;
 
   /// Rounds the ground anchor to whole pixels.
   final bool pixelSnap;
@@ -250,7 +250,7 @@ class _SpriteStackWidgetState extends State<SpriteStackWidget>
         position: anchor,
         yaw: i * math.pi / steps,
         scale: 1,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final picture = recorder.endRecording();
       final image = await picture.toImage(side, side);

@@ -158,7 +158,7 @@ void main() {
         position: towardsEye * 30,
         scale: 3,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       scene.objects.addAll([blocker, lifted]);
 
@@ -173,14 +173,57 @@ void main() {
     });
   });
 
-  group('render(shadowOnly)', () {
-    test('draws the footprint and nothing else, on both paths', () async {
+  group('SpriteStackShadowMode', () {
+    test('only draws the footprint and nothing else, on both paths', () async {
       for (final stack in await _bothStacks()) {
-        final pixels = await _renderShadowOnly(stack);
+        final pixels = await _renderMode(stack, SpriteStackShadowMode.only);
         expect(_greenBounds(pixels), isNotNull, reason: 'the shadow drew');
         expect(_whiteBounds(pixels), isNull, reason: 'no slices drew');
         stack.dispose();
       }
+    });
+
+    test('cast draws the prop and its shadow, on both paths', () async {
+      for (final stack in await _bothStacks()) {
+        final pixels = await _renderMode(stack, SpriteStackShadowMode.cast);
+        expect(_greenBounds(pixels), isNotNull, reason: 'the shadow drew');
+        expect(_whiteBounds(pixels), isNotNull, reason: 'the prop drew');
+        stack.dispose();
+      }
+    });
+
+    test('none draws the prop and no shadow, on both paths', () async {
+      for (final stack in await _bothStacks()) {
+        final pixels = await _renderMode(stack, SpriteStackShadowMode.none);
+        expect(_greenBounds(pixels), isNull, reason: 'no shadow drew');
+        expect(_whiteBounds(pixels), isNotNull, reason: 'the prop drew');
+        stack.dispose();
+      }
+    });
+
+    test('the scene forwards the mode to the prop', () async {
+      final stack = await _solidStack(const Color(0xFFFFFFFF));
+      final scene = _scene();
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(0, 0, 0),
+        scale: 3,
+        outline: false,
+        shadowColor: _kShadow,
+        shadow: SpriteStackShadowMode.only,
+      );
+      scene.objects.add(object);
+
+      final caster = await _render(scene);
+      expect(_greenBounds(caster), isNotNull, reason: 'the shadow drew');
+      expect(_whiteBounds(caster), isNull, reason: 'no body drew');
+
+      object.shadow = SpriteStackShadowMode.none;
+      final dark = await _render(scene);
+      expect(_greenBounds(dark), isNull, reason: 'no shadow drew');
+      expect(_whiteBounds(dark), isNotNull, reason: 'the body drew');
+
+      stack.dispose();
     });
   });
 }
@@ -203,7 +246,10 @@ Future<Uint8List> _render(SpriteStackScene scene) async {
   return _rasterise(recorder, 200, 200);
 }
 
-Future<Uint8List> _renderShadowOnly(SpriteStack stack) async {
+Future<Uint8List> _renderMode(
+  SpriteStack stack,
+  SpriteStackShadowMode shadow,
+) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
   stack.render(
@@ -213,8 +259,7 @@ Future<Uint8List> _renderShadowOnly(SpriteStack stack) async {
     pitch: 0.6,
     scale: 3,
     outline: false,
-    shadow: true,
-    shadowOnly: true,
+    shadow: shadow,
     shadowColor: _kShadow,
     anchor: SpriteStackAnchor.footprintCentre,
   );

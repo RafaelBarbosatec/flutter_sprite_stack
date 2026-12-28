@@ -37,7 +37,7 @@ class _HelicopterScreenState extends State<HelicopterScreen>
   bool _spinning = true;
   bool _hovering = true;
   bool _outline = true;
-  bool _shadow = true;
+  SpriteStackShadowMode _shadow = SpriteStackShadowMode.cast;
   double _rpmSpeed = 1.2; // Speed multiplier for the rotor frames
   double _time = 0;
 
@@ -246,8 +246,11 @@ class _HelicopterScreenState extends State<HelicopterScreen>
                                             () => _spinning = !_spinning),
                                         onOutlineToggle: () => setState(
                                             () => _outline = !_outline),
-                                        onShadowToggle: () =>
-                                            setState(() => _shadow = !_shadow),
+                                        onShadowToggle: () => setState(() =>
+                                            _shadow = _shadow ==
+                                                    SpriteStackShadowMode.none
+                                                ? SpriteStackShadowMode.cast
+                                                : SpriteStackShadowMode.none),
                                       ),
                                     ),
                                   ),
@@ -287,7 +290,7 @@ class _Stage extends StatelessWidget {
   final double hoverLift;
   final bool hovering;
   final bool outline;
-  final bool shadow;
+  final SpriteStackShadowMode shadow;
   final void Function(double dx, double dy) onRotate;
 
   @override
@@ -437,7 +440,7 @@ class _HelicopterControls extends StatelessWidget {
   final bool hovering;
   final bool spinning;
   final bool outline;
-  final bool shadow;
+  final SpriteStackShadowMode shadow;
   final bool wide;
   final bool showPitch;
   final ValueChanged<double> onRpmChanged;
@@ -544,7 +547,7 @@ class _HelicopterControls extends StatelessWidget {
             _ChipToggle(
               label: 'Shadow',
               icon: Icons.wb_sunny_outlined,
-              selected: shadow,
+              selected: shadow != SpriteStackShadowMode.none,
               onTap: onShadowToggle,
             ),
           ],

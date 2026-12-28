@@ -1003,7 +1003,8 @@ object.rollPivot = 0.45;
 `roll` rotates the silhouette without revealing a new side of the prop — for
 that, turn `yaw`. `boundsFor` returns the rotated envelope, so culling stays
 exact while the aircraft banks. A flying prop that leaves the ground wants
-`shadowAnchor: SpriteStackShadowAnchor.ground` (see below) or `shadow: false`.
+`shadowAnchor: SpriteStackShadowAnchor.ground` (see below) or
+`shadow: SpriteStackShadowMode.none`.
 
 ### Moving the light
 

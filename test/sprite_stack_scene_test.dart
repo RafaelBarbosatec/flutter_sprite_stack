@@ -350,7 +350,7 @@ void main() {
       const size = ui.Size(200, 200);
       final object = SpriteStackSceneObject(
         stack: stack,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
         outline: false,
         pixelSnap: false,
         collider: const SpriteStackCollider(size: ui.Size(4, 4)),
@@ -824,7 +824,7 @@ void main() {
           yaw: yaw,
           scale: 2,
           outline: false,
-          shadow: false,
+          shadow: SpriteStackShadowMode.none,
         );
 
     test('turns a tall prop on its side at a quarter turn', () async {
@@ -1008,14 +1008,14 @@ void main() {
         position: forward * 60,
         scale: 4,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final nearObject = SpriteStackSceneObject(
         stack: near,
         position: forward * -50,
         scale: 4,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(await paint([farObject, nearObject]), 0xFF00FF00);
@@ -1037,7 +1037,7 @@ void main() {
           stack: stack,
           position: const SpriteStackPoint(0, -200, 0),
           outline: false,
-          shadow: false,
+          shadow: SpriteStackShadowMode.none,
         ),
       );
       scene.objects.add(
@@ -1045,7 +1045,7 @@ void main() {
           stack: stack,
           position: const SpriteStackPoint(10000, 0, 0),
           outline: false,
-          shadow: false,
+          shadow: SpriteStackShadowMode.none,
         ),
       );
 
@@ -1178,7 +1178,7 @@ void main() {
             stack: parent,
             group: group,
             outline: false,
-            shadow: false,
+            shadow: SpriteStackShadowMode.none,
           ),
         ],
       );

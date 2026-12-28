@@ -1,7 +1,6 @@
 ## 0.20.0 — 2026-12-27
 
-Additive release: **shadows that stay on the ground**. A prop that lifts —
-a jump, a take-off — can now keep its shadow on the floor while the body rises.
+**Shadows that stay on the ground**, and **one enum instead of shadow booleans**.
 
 ### Added
 
@@ -17,16 +16,34 @@ a jump, a take-off — can now keep its shadow on the floor while the body rises
 - **`SpriteStackScene.projectGroundShadow(object, size)`** — the projection the
   shadow is drawn with: ground point, depth, scale (with the falloff) and
   pitch. The GPU renderer reads it for parity.
-- **`SpriteStack.render(shadowOnly: true)`**,
-  **`SpriteStack.renderComposite(shadowOnly: true)`** and
-  **`SpriteStackGroup.render(shadowOnly: true)`** — draw just the union
-  footprint shadow: no slices, no outline. A shadow-only software pass sizes
-  its buffer to the footprint (no lift stack), so it is the cheap half of the
-  prop.
+- **`SpriteStackShadowMode`** (`lib/src/sprite_stack.dart`, exported) — what a
+  draw call makes of a prop and its shadow: `none` (prop alone), `cast` (prop
+  with its projected ground shadow — the default) and `only` (the ground
+  shadow alone: no slices, no outline). A shadow-only software pass sizes its
+  buffer to the footprint (no lift stack), so it is the cheap half of the prop.
 - Tests: shadow stays on the ground while the body lifts; falloff shrinks and
   fades; falloff is ignored for `anchor: prop` (byte-identical); the shadow
-  sorts behind a nearer prop; `shadowOnly` draws only the footprint on both
-  rasteriser paths; the still-frame cache hashes the two new fields.
+  sorts behind a nearer prop; `shadow: only` draws only the footprint on both
+  rasteriser paths; `none` draws the same pixels as the old `shadow: false`;
+  the still-frame cache hashes the two new fields.
+
+### Breaking: `shadow` is now a `SpriteStackShadowMode`, not a `bool`
+
+Every `shadow:` parameter that used to be `true`/`false` now takes the enum,
+and the temporary `shadowOnly` flag is gone — it existed only for one release
+and `only` says the same thing in a type that cannot spell "nothing at all".
+
+| where | before | after |
+| --- | --- | --- |
+| `SpriteStack.render`, `.renderComposite`, `.boundsFor`, `.bake`, `.bakeImage` | `shadow: true` / `false` | `shadow: SpriteStackShadowMode.cast` / `.none` |
+| `SpriteStackGroup.render`, `.boundsFor` | same | same |
+| `SpriteStackSceneObject.shadow` | `bool` | `SpriteStackShadowMode` |
+| `SpriteStackPainter`, `SpriteStackWidget`, `BakedSpriteStack`, `SpriteStackTurntable`, `SpriteStackImageTurntable`, `SpriteStackGroupImageTurntable` | `bool` | `SpriteStackShadowMode` |
+
+Nothing else changes: omitting `shadow` still draws the prop with its shadow,
+and `none` draws the exact same pixels the old `shadow: false` drew. The scene
+keeps its own boolean switches (`drawShadows`, `SpriteStackQuality.shadows`),
+because those are a plain "allow shadows" toggle for the whole scene.
 
 ## 0.19.0 — 2026-12-26
 

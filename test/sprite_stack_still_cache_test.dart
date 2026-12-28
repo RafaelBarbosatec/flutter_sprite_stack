@@ -109,7 +109,8 @@ void main() {
       'object spacing': (s) => s.objects.first.spacing = 2,
       'object frame': (s) => s.objects.first.frame = 1,
       'object outline': (s) => s.objects.first.outline = false,
-      'object shadow': (s) => s.objects.first.shadow = false,
+      'object shadow': (s) =>
+          s.objects.first.shadow = SpriteStackShadowMode.none,
       'object pixelSnap': (s) => s.objects.first.pixelSnap = false,
       'object outline colour': (s) =>
           s.objects.first.outlineColor = const Color(0xFFFF0000),

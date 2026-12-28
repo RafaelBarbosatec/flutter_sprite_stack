@@ -88,7 +88,7 @@ robot.render(
   roll: 0,                         // screen-space tilt (bank/lean), radians
   rollPivot: 0,                    // 0 = feet planted, 0.5 = body middle
   outline: true,                   // crisp 1 px ink outline around the stack
-  shadow: true,                    // projected ground shadow
+  shadow: SpriteStackShadowMode.cast, // none / cast / only
 );
 ```
 
@@ -104,9 +104,11 @@ for something else — the example app asks for a light grey, because its cards
 are pale. `shadowOffset` (art pixels, default `(2, 3)`) is where the light
 throws that shadow: turn it to move the sun, and nothing else on the prop
 moves. It is a translation, not a stretch — a few pixels each way reads as a
-light direction, a long one leaves the shadow floating. `shadowOnly: true` draws
-just that shadow and no slices — the primitive a game uses to keep a shadow on
-the floor while the body is drawn somewhere above.
+light direction, a long one leaves the shadow floating. `shadow` is a
+`SpriteStackShadowMode`: `cast` (the default) draws the prop with its shadow,
+`none` draws the prop alone, and `only` draws just the shadow and no slices —
+the primitive a game uses to keep a shadow on the floor while the body is drawn
+somewhere above.
 
 ### Plain Flutter
 

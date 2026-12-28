@@ -484,7 +484,7 @@ void main() {
       final ship = SpriteStackSceneObject(
         stack: shipStack,
         position: const SpriteStackPoint(0, 0, 170),
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
         rollPivot: 0.45,
       );
       scene.objects.add(ship);
@@ -593,7 +593,7 @@ void main() {
       );
       final solo = SpriteStackSceneObject(
         stack: shipStack,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
         outline: false,
         rollPivot: 0.45,
       );
@@ -914,13 +914,13 @@ void main() {
         stack: player,
         position: SpriteStackPoint.zero,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final wallObject = SpriteStackSceneObject(
         stack: wall,
         position: towardsEye * 42,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       scene.objects.addAll([playerObject, wallObject]);
 
