@@ -131,6 +131,11 @@ trees, and the camera keeps the character readable from any orbit angle.
       sight — checkpoints, boost pads and damage zones.
 - [ ] true step-up onto props (the character rises to the prop surface) rather
       than only ignoring short bodies.
+- [x] ground-anchored shadows: `shadowAnchor: SpriteStackShadowAnchor.ground`
+      keeps a lifted prop's shadow on the plane while the body rises, with
+      `shadowHeightFalloff` shrinking and fading it with height; the shadow
+      sorts at its ground point. `render(shadow: SpriteStackShadowMode.only)` draws just the
+      shadow for games that place it themselves.
 - [x] scene cutout: keep the camera and clear the prop that covers the avatar
       (`SpriteStackSceneCutout`, with a soft `hole` or a whole-prop `fade`,
       tracking a subject or a fixed world point; the `hole` can also be a pixel

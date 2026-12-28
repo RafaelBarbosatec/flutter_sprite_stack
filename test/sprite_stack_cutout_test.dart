@@ -178,14 +178,14 @@ void main() {
         position: const SpriteStackPoint(0, 0, 0),
         scale: 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final prop = SpriteStackSceneObject(
         stack: propStack,
         position: towardsEye * 40,
         scale: 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       scene.objects.addAll([subject, prop]);
 
@@ -219,14 +219,14 @@ void main() {
         position: const SpriteStackPoint(0, 0, 0),
         scale: 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       final prop = SpriteStackSceneObject(
         stack: propStack,
         position: towardsEye * 40,
         scale: 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       scene.objects.addAll([subject, prop]);
       final cutout = SpriteStackSceneCutout(
@@ -254,7 +254,7 @@ void main() {
         position: const SpriteStackPoint(0, 0, 0),
         scale: 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       scene.objects.add(prop);
       final cutout = SpriteStackSceneCutout(
@@ -288,7 +288,7 @@ void main() {
           position: const SpriteStackPoint(0, 0, 0),
           scale: 4,
           outline: false,
-          shadow: false,
+          shadow: SpriteStackShadowMode.none,
         ),
       );
 
@@ -339,7 +339,7 @@ void main() {
           position: const SpriteStackPoint(0, 0, 0),
           scale: 4,
           outline: false,
-          shadow: false,
+          shadow: SpriteStackShadowMode.none,
         ),
       );
       final cutout = SpriteStackSceneCutout(

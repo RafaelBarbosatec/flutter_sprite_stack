@@ -1002,7 +1002,9 @@ object.rollPivot = 0.45;
 
 `roll` rotates the silhouette without revealing a new side of the prop — for
 that, turn `yaw`. `boundsFor` returns the rotated envelope, so culling stays
-exact while the aircraft banks. A flying prop usually wants `shadow: false`.
+exact while the aircraft banks. A flying prop that leaves the ground wants
+`shadowAnchor: SpriteStackShadowAnchor.ground` (see below) or
+`shadow: SpriteStackShadowMode.none`.
 
 ### Moving the light
 
@@ -1029,3 +1031,30 @@ away from the prop. Pair it with a flat colour layer over the frame (a
 `ColorFiltered` or a translucent `Container` in front of the scene image) when
 you want the whole scene to go warm at dusk — the package draws no lighting of
 its own.
+
+### Shadows that stay on the ground
+
+`position.z` lifts a whole sprite. A jumping character or a helicopter that
+takes off should not drag its shadow up with it: set `shadowAnchor` to
+`SpriteStackShadowAnchor.ground` and the shadow is cast at the prop's ground
+point (`z = 0`) while the body keeps its height.
+
+```dart
+final heli = SpriteStackSceneObject(
+  stack: helicopter,
+  position: SpriteStackPoint(x, y, altitude),
+  shadowAnchor: SpriteStackShadowAnchor.ground,
+  shadowHeightFalloff: 0.01, // smaller and lighter as it climbs
+);
+```
+
+`shadowHeightFalloff` (`0` by default, so the shadow keeps its size) draws the
+shadow at `f = 1 / (1 + z * falloff)` of its size and reduces `shadowColor`'s
+alpha by the same factor: with `0.01`, a prop 50 units up keeps roughly two
+thirds of its shadow. The shadow keeps the ground's pitch (it does not flatten
+as the body rises) and sorts by its own ground point, so a nearer prop still
+covers it. The cutout window does not cut it; the shadow stays on the floor.
+
+`projectGroundShadow(object, size)` returns that projection — the point, depth,
+scale and pitch the shadow is drawn with — for a game that wants to draw
+something at the shadow's foot.

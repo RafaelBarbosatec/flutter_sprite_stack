@@ -115,7 +115,7 @@ class _FlightScreenState extends State<FlightScreen>
         billboard: false,
         // An airborne prop should not carry the ground shadow baked under its
         // feet; the shadow would float with it.
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
         rollPivot: 0.45,
       );
       _scene.objects.add(_ship);

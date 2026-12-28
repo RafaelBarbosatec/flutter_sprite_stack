@@ -33,7 +33,7 @@ void main() {
         steerBuckets: 3,
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
 
       expect(poses.frameCount, 12);
@@ -95,7 +95,7 @@ void main() {
         steerBuckets: 3,
         pitch: math.pi / 2,
         outline: false,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       await poses.warmUp();
 

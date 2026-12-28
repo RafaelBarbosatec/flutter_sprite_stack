@@ -88,7 +88,8 @@ void main() {
     await tester.pumpWidget(
       _host(
         key,
-        SpriteStackWidget(stack: stack, scale: 4, shadow: false),
+        SpriteStackWidget(
+            stack: stack, scale: 4, shadow: SpriteStackShadowMode.none),
       ),
     );
     await tester.pump();
@@ -116,7 +117,11 @@ void main() {
     await tester.pumpWidget(
       _host(
         spinning,
-        SpriteStackWidget(stack: stack, scale: 4, spin: 2, shadow: false),
+        SpriteStackWidget(
+            stack: stack,
+            scale: 4,
+            spin: 2,
+            shadow: SpriteStackShadowMode.none),
       ),
     );
     await tester.pump();
@@ -132,7 +137,8 @@ void main() {
     await tester.pumpWidget(
       _host(
         still,
-        SpriteStackWidget(stack: stack, scale: 4, shadow: false),
+        SpriteStackWidget(
+            stack: stack, scale: 4, shadow: SpriteStackShadowMode.none),
       ),
     );
     await tester.pump();
@@ -155,7 +161,7 @@ void main() {
         SpriteStackWidget(
           stack: stack,
           scale: 4,
-          shadow: false,
+          shadow: SpriteStackShadowMode.none,
           center: false,
         ),
       ),
@@ -200,7 +206,10 @@ void main() {
 
     final key = GlobalKey();
     await tester.pumpWidget(
-      _host(key, SpriteStackWidget(stack: stackA, scale: 4, shadow: false)),
+      _host(
+          key,
+          SpriteStackWidget(
+              stack: stackA, scale: 4, shadow: SpriteStackShadowMode.none)),
     );
     await tester.pump();
     await tester.runAsync(
@@ -213,7 +222,10 @@ void main() {
     // A palette swap hands the widget a brand new stack instance (the
     // recoloured copy). Its height has not been measured yet.
     await tester.pumpWidget(
-      _host(key, SpriteStackWidget(stack: stackB, scale: 4, shadow: false)),
+      _host(
+          key,
+          SpriteStackWidget(
+              stack: stackB, scale: 4, shadow: SpriteStackShadowMode.none)),
     );
     await tester.pump();
     final whileMeasuring = painterOf(key).offset;

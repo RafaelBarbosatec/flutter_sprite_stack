@@ -303,7 +303,9 @@ class _PaletteScreenState extends State<PaletteScreen>
                   scale: scale,
                   offset: offset,
                   outline: _outline,
-                  shadow: _shadow,
+                  shadow: _shadow
+                      ? SpriteStackShadowMode.cast
+                      : SpriteStackShadowMode.none,
                 ),
               ),
             ),

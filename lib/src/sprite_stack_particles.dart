@@ -477,7 +477,7 @@ class SpriteStackParticleSystem {
       frame: _frame[i],
       cut: cut,
       outline: false,
-      shadow: false,
+      shadow: SpriteStackShadowMode.none,
       pixelSnap: true,
       anchor: SpriteStackAnchor.footprintCentre,
     );

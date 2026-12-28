@@ -32,7 +32,7 @@ Future<double> measureProjectedHeight(SpriteStack stack) async {
       position: anchor,
       yaw: i * math.pi / steps,
       scale: 1,
-      shadow: false,
+      shadow: SpriteStackShadowMode.none,
     );
     final image = await recorder.endRecording().toImage(side, side);
     final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);

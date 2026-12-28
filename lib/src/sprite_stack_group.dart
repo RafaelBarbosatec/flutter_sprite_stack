@@ -226,7 +226,7 @@ class SpriteStackGroup {
     double time = 0,
     SliceCut? cut,
     bool outline = true,
-    bool shadow = true,
+    SpriteStackShadowMode shadow = SpriteStackShadowMode.cast,
     bool pixelSnap = true,
     Color outlineColor = const Color(0xFF181C24),
     Color shadowColor = const Color(0x55000000),
@@ -411,7 +411,7 @@ class SpriteStackGroup {
     int frame = 0,
     SliceCut? cut,
     bool outline = true,
-    bool shadow = true,
+    SpriteStackShadowMode shadow = SpriteStackShadowMode.cast,
     double roll = 0,
     double rollPivot = 0,
     SpriteStackAnchor anchor = SpriteStackAnchor.bottomCentre,
@@ -475,8 +475,10 @@ class SpriteStackGroup {
     }
 
     // One ink ring around the union, in destination pixels: one art pixel
-    // times the scale.
-    if (outline) box = box.inflate(scale);
+    // times the scale. A shadow-only pass draws no ink.
+    if (outline && shadow != SpriteStackShadowMode.only) {
+      box = box.inflate(scale);
+    }
 
     final size = Size(box.width, box.height);
     final groundPoint = -box.topLeft;

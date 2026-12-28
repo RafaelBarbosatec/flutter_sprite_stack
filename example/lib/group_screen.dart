@@ -56,7 +56,7 @@ class _GroupScreenState extends State<GroupScreen>
   bool _spinning = true;
   bool _showWheels = true;
   bool _outline = true;
-  bool _shadow = true;
+  SpriteStackShadowMode _shadow = SpriteStackShadowMode.cast;
   bool _showSockets = false;
   bool _autoSteer = true;
   double _steer = 0;
@@ -157,7 +157,7 @@ class _GroupScreenState extends State<GroupScreen>
     double scale = 1,
     required double pitch,
     required bool outline,
-    required bool shadow,
+    required SpriteStackShadowMode shadow,
   }) {
     Rect? box;
     for (var i = 0; i < 8; i++) {
@@ -400,8 +400,10 @@ class _GroupScreenState extends State<GroupScreen>
                 ),
                 _toggle(
                   label: 'Shadow',
-                  value: _shadow,
-                  onChanged: (value) => setState(() => _shadow = value),
+                  value: _shadow != SpriteStackShadowMode.none,
+                  onChanged: (value) => setState(() => _shadow = value
+                      ? SpriteStackShadowMode.cast
+                      : SpriteStackShadowMode.none),
                 ),
                 _toggle(
                   label: 'Sockets',
@@ -512,7 +514,7 @@ class _GroupPainter extends CustomPainter {
   final double pitch;
   final double scale;
   final bool outline;
-  final bool shadow;
+  final SpriteStackShadowMode shadow;
 
   /// The children are mutated in place rather than rebuilt, so the pose is a
   /// painter field like every other input: that is what makes `shouldRepaint`

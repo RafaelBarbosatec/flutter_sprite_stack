@@ -278,7 +278,9 @@ class _CutawayScreenState extends State<CutawayScreen>
                   offset: offset,
                   cut: _top >= _sliceCount - 1e-9 ? null : SliceCut(top: _top),
                   outline: _outline,
-                  shadow: _shadow,
+                  shadow: _shadow
+                      ? SpriteStackShadowMode.cast
+                      : SpriteStackShadowMode.none,
                 ),
               ),
             ),

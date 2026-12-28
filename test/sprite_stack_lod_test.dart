@@ -205,7 +205,7 @@ Future<Uint8List> _render(SpriteStack stack, {required int sliceStep}) async {
     scale: 1,
     sliceStep: sliceStep,
     outline: false,
-    shadow: false,
+    shadow: SpriteStackShadowMode.none,
   );
   final picture = recorder.endRecording();
   final image = await picture.toImage(_canvasWidth, _canvasHeight);

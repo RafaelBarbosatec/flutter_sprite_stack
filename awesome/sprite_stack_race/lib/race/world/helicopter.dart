@@ -359,7 +359,7 @@ class HelicopterVisual {
         scale: scale,
         spacing: 1,
         frame: frame,
-        shadow: false,
+        shadow: SpriteStackShadowMode.none,
       );
       return recorder.endRecording();
     });

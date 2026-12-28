@@ -168,6 +168,19 @@ class SpriteStackGround {
       fill != null || checker.isNotEmpty || colorAt != null || texture != null;
 }
 
+/// Where a prop's ground shadow is cast when [SpriteStackSceneObject.position]
+/// is above the ground.
+enum SpriteStackShadowAnchor {
+  /// The shadow travels with the prop: lifting it lifts the shadow too. The
+  /// default, and what every prop did before this existed.
+  prop,
+
+  /// The shadow stays on the ground plane (`z = 0`) under the prop, the way a
+  /// jump reads: the body rises, its shadow does not. `shadowHeightFalloff`
+  /// then shrinks and lightens the shadow with height.
+  ground,
+}
+
 /// A prop placed in a [SpriteStackScene].
 ///
 /// [position] is the point the prop stands on: the centre of its ground
@@ -201,7 +214,9 @@ class SpriteStackSceneObject {
     this.motion,
     this.cut,
     this.outline = true,
-    this.shadow = true,
+    this.shadow = SpriteStackShadowMode.cast,
+    this.shadowAnchor = SpriteStackShadowAnchor.prop,
+    this.shadowHeightFalloff = 0,
     this.pixelSnap = true,
     this.outlineColor = const Color(0xFF181C24),
     this.shadowColor = const Color(0x55000000),
@@ -218,6 +233,11 @@ class SpriteStackSceneObject {
       g == null || identical(g.stack, stack),
       'SpriteStackSceneObject.group has to be built around the same stack the '
       'prop is created with: pass `stack: group.stack`.',
+    );
+    assert(
+      shadowHeightFalloff >= 0,
+      'shadowHeightFalloff shrinks the shadow per unit of height, so it '
+      'cannot be negative.',
     );
   }
 
@@ -298,10 +318,35 @@ class SpriteStackSceneObject {
   StackMotion? motion;
   SliceCut? cut;
   bool outline;
-  bool shadow;
+
+  /// What this prop draws of itself and its ground shadow, forwarded to
+  /// `SpriteStack.render`: [SpriteStackShadowMode.cast] (the default) draws the
+  /// prop with its shadow, [SpriteStackShadowMode.none] draws the prop alone
+  /// and [SpriteStackShadowMode.only] draws just the shadow — an invisible
+  /// caster, still depth-sorted at its ground point.
+  SpriteStackShadowMode shadow;
   bool pixelSnap;
   Color outlineColor;
   Color shadowColor;
+
+  /// Where the shadow lands when [position] is above the ground.
+  ///
+  /// `prop` (the default) draws the shadow with the body, so lifting the prop
+  /// lifts the shadow; `ground` keeps the shadow on the plane under it while
+  /// the body rises — a jump, a take-off. The shadow sorts by its own ground
+  /// point, so a nearer prop still covers it.
+  SpriteStackShadowAnchor shadowAnchor;
+
+  /// How much the ground shadow shrinks and fades with height.
+  ///
+  /// `0` (the default) keeps the shadow the size and opacity [shadowColor]
+  /// asks for. With `f = 1 / (1 + z * shadowHeightFalloff)` the shadow is drawn
+  /// at `f` of its size and the same factor reduces [shadowColor]'s alpha: at
+  /// `0.01`, a prop 50 units up keeps about two thirds of its shadow.
+  ///
+  /// Only applies when [shadowAnchor] is [SpriteStackShadowAnchor.ground]; a
+  /// prop whose shadow travels with it scales as a whole already.
+  double shadowHeightFalloff;
 
   /// Where this prop throws its ground shadow, in art pixels; `null` (the
   /// default) uses [SpriteStackScene.shadowOffset]. Set it to make one prop
@@ -314,7 +359,7 @@ class SpriteStackSceneObject {
   /// Like the pitch squash it is a drawing effect, not a re-projection: the
   /// silhouette rotates and no new side of the prop is revealed. The baked
   /// ground shadow tilts with the body, so pair a banked airborne prop with
-  /// `shadow: false`.
+  /// `shadow: SpriteStackShadowMode.none`.
   double roll;
 
   /// Pivot of [roll], as a fraction of the prop's projected body height above
@@ -676,6 +721,107 @@ class SpriteStackScene {
     Size size,
   ) =>
       _projectObject(object, size, camera.basis);
+
+  /// The projection of the shadow [object] casts on the ground while its body
+  /// is lifted ([SpriteStackSceneObject.shadowAnchor] is
+  /// [SpriteStackShadowAnchor.ground]).
+  ///
+  /// The point is the prop's own `x`/`y` with `z = 0`, and the scale carries
+  /// [SpriteStackSceneObject.shadowHeightFalloff] so the shadow shrinks with
+  /// height and keeps the ground's pitch instead of tilting with the body.
+  /// Returns `null` when the shadow travels with the prop (`shadowAnchor` is
+  /// `prop`), when [SpriteStackSceneObject.position] is on the ground or when
+  /// the point is behind the camera. Whether the shadow is drawn at all is a
+  /// separate question: `scene.drawShadows`, `object.shadow` and the
+  /// `shadowMinimumPixels` tier still apply.
+  SpriteStackSceneProjection? projectGroundShadow(
+    SpriteStackSceneObject object,
+    Size size,
+  ) {
+    if (object.shadowAnchor != SpriteStackShadowAnchor.ground) return null;
+    if (object.position.z == 0) return null;
+    final basis = camera.basis;
+    final rx = object.position.x - basis.eye.x;
+    final ry = object.position.y - basis.eye.y;
+    final rz = -basis.eye.z;
+    final depth =
+        rx * basis.forward.x + ry * basis.forward.y + rz * basis.forward.z;
+    if (depth < camera.near) return null;
+    final perspective = zoom * camera.distance / depth;
+    final screen = Offset(
+      size.width / 2 +
+          (rx * basis.right.x + ry * basis.right.y + rz * basis.right.z) *
+              perspective,
+      size.height / 2 -
+          (rx * basis.up.x + ry * basis.up.y + rz * basis.up.z) * perspective,
+    );
+    final horizontal = math.sqrt(rx * rx + ry * ry);
+    final pitch = object.billboard
+        ? camera.pitch
+        : (horizontal < 1e-9 ? math.pi / 2 : math.atan2(-rz, horizontal));
+    final yaw =
+        object.billboard ? object.yaw : camera.yaw - object.yaw + math.pi;
+    final scale = perspective * object.scale * _shadowHeightFactor(object);
+    return SpriteStackSceneProjection(
+      position: screen,
+      depth: depth,
+      scale: scale,
+      yaw: yaw,
+      pitch: pitch,
+      bounds: _groundShadowBounds(object, screen, yaw, pitch, scale),
+    );
+  }
+
+  /// `1 / (1 + z * shadowHeightFalloff)`: the share of its size and opacity a
+  /// ground shadow keeps at the prop's height. `1` when the falloff is off.
+  static double _shadowHeightFactor(SpriteStackSceneObject object) {
+    final falloff = object.shadowHeightFalloff;
+    if (falloff <= 0) return 1;
+    final z = object.position.z.abs();
+    return z <= 0 ? 1 : 1 / (1 + z * falloff);
+  }
+
+  /// The projected box of the footprint [object] throws on the ground, used by
+  /// the shadow's own depth-sort entry for culling and the cutout touch test.
+  Rect _groundShadowBounds(
+    SpriteStackSceneObject object,
+    Offset screen,
+    double yaw,
+    double pitch,
+    double scale,
+  ) {
+    const cut = SliceCut(top: 0);
+    final group = object.group;
+    if (group == null) {
+      return object.stack
+          .boundsFor(
+            yaw: yaw,
+            pitch: pitch,
+            scale: scale,
+            spacing: object.spacing,
+            cut: cut,
+            outline: false,
+            shadow: SpriteStackShadowMode.only,
+            shadowOffset: object.shadowOffset ?? shadowOffset,
+            anchor: SpriteStackAnchor.footprintCentre,
+            frame: object.frame,
+          )
+          .rectAt(screen);
+    }
+    return group
+        .boundsFor(
+          yaw: yaw,
+          pitch: pitch,
+          scale: scale,
+          spacing: object.spacing,
+          cut: cut,
+          outline: false,
+          shadow: SpriteStackShadowMode.only,
+          anchor: SpriteStackAnchor.footprintCentre,
+          frame: object.frame,
+        )
+        .rectAt(screen);
+  }
 
   /// The homography that maps a ground point `(x, y)` to canvas coordinates.
   ///
@@ -1942,6 +2088,7 @@ class SpriteStackScene {
     var tooSmall = 0;
     var slicesDrawn = 0;
     var slicesTotal = 0;
+    var drawn = 0;
     final minPixels = minimumProjectedPixels;
     for (var index = 0; index < objects.length; index++) {
       final object = objects[index];
@@ -1971,10 +2118,25 @@ class SpriteStackScene {
         slicesDrawn += _groupDrawnSliceCount(group, step);
       }
       drawables.add(_Drawable(index, object, projection, step));
+      drawn++;
+      // A ground shadow is its own depth-sort entry: sorted at the ground point
+      // so a nearer prop still covers it, however high the body flies.
+      if (_castsGroundShadow(object) && _wantsShadow(object, projection)) {
+        final shadow = projectGroundShadow(object, size);
+        if (shadow != null) {
+          drawables.add(
+            _Drawable(index, object, shadow, step, groundShadow: true),
+          );
+        }
+      }
     }
     drawables.sort((a, b) {
       final byDepth = b.projection.depth.compareTo(a.projection.depth);
-      return byDepth != 0 ? byDepth : a.index.compareTo(b.index);
+      if (byDepth != 0) return byDepth;
+      if (a.index != b.index) return a.index.compareTo(b.index);
+      // Same prop: the ground shadow is the farther of the two.
+      if (a.groundShadow != b.groundShadow) return a.groundShadow ? -1 : 1;
+      return 0;
     });
 
     // Particles join the same depth order as the props: the scene asks the
@@ -1989,11 +2151,14 @@ class SpriteStackScene {
     var cutouts = 0;
 
     final outlineFloor = outlineMinimumPixels;
-    final shadowFloor = shadowMinimumPixels;
     for (final item in drawables) {
       final object = item.object;
       final projection = item.projection;
       particles?.paintFarTo(canvas, projection.depth);
+      if (item.groundShadow) {
+        _paintGroundShadow(canvas, object, projection);
+        continue;
+      }
       final projectedWidth = projection.bounds.width;
       final projectedHeight = projection.bounds.height;
       // Detail tiers: ink and shadow are each a full sweep of the rasterizer's
@@ -2003,11 +2168,12 @@ class SpriteStackScene {
           !(outlineFloor > 0 &&
               projectedWidth < outlineFloor &&
               projectedHeight < outlineFloor);
-      final shadow = drawShadows &&
-          object.shadow &&
-          !(shadowFloor > 0 &&
-              projectedWidth < shadowFloor &&
-              projectedHeight < shadowFloor);
+      // A prop whose shadow stays on the ground draws it as its own entry,
+      // so the body goes out without one.
+      final shadow =
+          !_castsGroundShadow(object) && _wantsShadow(object, projection)
+              ? object.shadow
+              : SpriteStackShadowMode.none;
       // The subject sits exactly at the window depth, so it is excluded by
       // identity rather than by a strict depth test. That also lets a fixed
       // centre aim at a point *inside* the prop it has to clear.
@@ -2082,7 +2248,7 @@ class SpriteStackScene {
         particles?.paintFarTo(canvas, double.negativeInfinity) ?? 0;
 
     stats = SpriteStackSceneStats(
-      drawn: drawables.length,
+      drawn: drawn,
       culled: culled,
       behindCamera: behindCamera,
       tooSmall: tooSmall,
@@ -2091,6 +2257,78 @@ class SpriteStackScene {
       slicesTotal: slicesTotal,
       particles: particleCount,
     );
+  }
+
+  /// Whether [object]'s shadow stays on the ground instead of travelling with
+  /// its body.
+  static bool _castsGroundShadow(SpriteStackSceneObject object) =>
+      object.shadowAnchor == SpriteStackShadowAnchor.ground &&
+      object.position.z != 0;
+
+  /// Whether [object] gets a ground shadow at this size: the scene switch, the
+  /// prop switch and the `shadowMinimumPixels` tier.
+  bool _wantsShadow(
+    SpriteStackSceneObject object,
+    SpriteStackSceneProjection projection,
+  ) {
+    if (!drawShadows || object.shadow == SpriteStackShadowMode.none) {
+      return false;
+    }
+    final floor = shadowMinimumPixels;
+    if (floor <= 0) return true;
+    return !(projection.bounds.width < floor &&
+        projection.bounds.height < floor);
+  }
+
+  /// Draws only the ground shadow of [object] at [projection] (the ground
+  /// point, with `shadowHeightFalloff` already folded into the scale).
+  void _paintGroundShadow(
+    Canvas canvas,
+    SpriteStackSceneObject object,
+    SpriteStackSceneProjection projection,
+  ) {
+    final color = object.shadowColor;
+    final factor = _shadowHeightFactor(object);
+    final shadowColor = factor >= 1
+        ? color
+        : color.withValues(alpha: (color.a * factor).clamp(0.0, 1.0));
+    final offset = object.shadowOffset ?? shadowOffset;
+    final group = object.group;
+    if (group == null) {
+      object.stack.render(
+        canvas,
+        position: projection.position,
+        yaw: projection.yaw,
+        pitch: projection.pitch,
+        scale: projection.scale,
+        spacing: object.spacing,
+        frame: object.frame,
+        time: object.time,
+        outline: false,
+        shadow: SpriteStackShadowMode.only,
+        pixelSnap: object.pixelSnap,
+        shadowColor: shadowColor,
+        shadowOffset: offset,
+        anchor: SpriteStackAnchor.footprintCentre,
+      );
+    } else {
+      group.render(
+        canvas,
+        position: projection.position,
+        yaw: projection.yaw,
+        pitch: projection.pitch,
+        scale: projection.scale,
+        spacing: object.spacing,
+        frame: object.frame,
+        time: object.time,
+        outline: false,
+        shadow: SpriteStackShadowMode.only,
+        pixelSnap: object.pixelSnap,
+        shadowColor: shadowColor,
+        shadowOffset: offset,
+        anchor: SpriteStackAnchor.footprintCentre,
+      );
+    }
   }
 
   /// Clears [window] out of everything currently on [canvas].
@@ -2272,7 +2510,12 @@ class SpriteStackScene {
         object.spacing,
         object.frame,
         object.outline,
-        object.shadow,
+        // Folded: the hash call is already at its argument limit.
+        Object.hash(
+          object.shadow,
+          object.shadowAnchor.index,
+          object.shadowHeightFalloff,
+        ),
         object.pixelSnap,
         object.outlineColor,
         object.shadowColor,
@@ -3094,12 +3337,22 @@ class SpriteStackScene {
 }
 
 class _Drawable {
-  const _Drawable(this.index, this.object, this.projection, this.step);
+  const _Drawable(
+    this.index,
+    this.object,
+    this.projection,
+    this.step, {
+    this.groundShadow = false,
+  });
 
   final int index;
   final SpriteStackSceneObject object;
   final SpriteStackSceneProjection projection;
   final int step;
+
+  /// The extra entry a `shadowAnchor: ground` prop adds for its shadow: drawn
+  /// on its own, sorted at the ground point, with no slices.
+  final bool groundShadow;
 }
 
 /// Reusable typed buffers for ground cell and perspective mesh batching,
