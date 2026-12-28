@@ -274,6 +274,13 @@ class Helicopter extends GameComponent {
     super.update(dt);
   }
 
+  /// How fast the ground shadow shrinks and fades per pixel of altitude:
+  /// `f = 1 / (1 + z * falloff)`, the core's `shadowHeightFalloff` rule.
+  static const double shadowHeightFalloff = 0.01;
+
+  /// The shadow's alpha on the ground, before the height falloff.
+  static const double shadowAlpha = 0.30;
+
   @override
   void render(Canvas canvas) {
     super.render(canvas);
@@ -284,18 +291,17 @@ class Helicopter extends GameComponent {
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
 
-    if (altitude > 1) {
-      final high = (altitude / 160).clamp(0.0, 1.0);
-      final spread = 0.55 + 0.25 * (1 - high);
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset.zero,
-          width: visual.footprint.width * spread,
-          height: visual.footprint.width * spread * 0.42,
-        ),
-        Paint()..color = Color.fromRGBO(0, 0, 0, 0.26 * (1 - 0.45 * high)),
-      );
-    }
+    // The stack's own footprint stays on the ground while the aircraft climbs,
+    // shrinking and fading with the height, instead of a painted oval: at 120
+    // units up it keeps a little under half its size and alpha.
+    final factor = 1 / (1 + altitude * shadowHeightFalloff);
+    visual.paintShadow(
+      canvas,
+      _flight.spriteYaw,
+      _flight.frame,
+      factor: factor,
+      alpha: shadowAlpha * factor,
+    );
 
     // The art faces *down* at yaw 0, like the car's; [HelicopterFlight.spriteYaw]
     // applies the negative quarter turn. (Adding it left the aircraft flying
@@ -314,12 +320,14 @@ class Helicopter extends GameComponent {
 }
 
 /// Pre-renders the helicopter atlas into one [Picture] per (rotor frame, yaw
-/// bucket).
+/// bucket), plus the ground shadow of each pair.
 ///
 /// Same idea as the scenery's `SpriteStackImageTurntable`: the rasterizer is too
 /// expensive to run every frame, but a few seconds of warm-up buys a picture
-/// that replays with a single `drawPicture`. The shadow is left out because the
-/// aircraft is drawn lifted off the ground; [Helicopter] paints its own.
+/// that replays with a single `drawPicture`. The body is baked without a
+/// shadow — the aircraft is drawn lifted off the ground — and the shadow is a
+/// second picture baked with `SpriteStackShadowMode.only`, the stack's real
+/// footprint, that [Helicopter] scales and fades with the altitude.
 class HelicopterVisual {
   HelicopterVisual(
     this.stack, {
@@ -340,6 +348,7 @@ class HelicopterVisual {
   final Size footprint;
 
   final Map<int, Picture> _cache = {};
+  final Map<int, Picture> _shadowCache = {};
 
   int _bucketFor(double yaw) {
     final turn = (yaw / (2 * math.pi)) % 1.0;
@@ -365,11 +374,34 @@ class HelicopterVisual {
     });
   }
 
+  /// The shadow of (frame, bucket): the core's projected footprint, opaque
+  /// black so the caller can fade it without baking one picture per alpha.
+  Picture _shadowFor(int frame, int bucket) {
+    final key = frame * buckets + bucket;
+    return _shadowCache.putIfAbsent(key, () {
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      stack.render(
+        canvas,
+        position: Offset(0, footprint.height / 2),
+        yaw: bucket * 2 * math.pi / buckets,
+        pitch: SpriteStack.defaultPitch,
+        scale: scale,
+        spacing: 1,
+        frame: frame,
+        shadow: SpriteStackShadowMode.only,
+        shadowColor: const Color(0xFF000000),
+      );
+      return recorder.endRecording();
+    });
+  }
+
   /// Renders every frame/yaw pair now, so the first turn does not hitch.
   void warmUp() {
     for (var frame = 0; frame < stack.frameCount; frame++) {
       for (var bucket = 0; bucket < buckets; bucket++) {
         _pictureFor(frame, bucket);
+        _shadowFor(frame, bucket);
       }
     }
   }
@@ -379,10 +411,42 @@ class HelicopterVisual {
     canvas.drawPicture(_pictureFor(frame, _bucketFor(yaw)));
   }
 
+  /// Draws the ground shadow with its ground point at the canvas origin —
+  /// call it before the body, without the altitude lift.
+  ///
+  /// [factor] scales the shadow about that point (it shrinks in place under
+  /// the aircraft) and [alpha] fades it; both come from the height falloff.
+  void paintShadow(
+    Canvas canvas,
+    double yaw,
+    int frame, {
+    required double factor,
+    required double alpha,
+  }) {
+    if (factor <= 0 || alpha <= 0) return;
+    canvas.save();
+    canvas.scale(factor);
+    canvas.saveLayer(
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: footprint.width * 2 + 32,
+        height: footprint.height * 2 + 32,
+      ),
+      Paint()..color = Color.fromRGBO(0, 0, 0, alpha),
+    );
+    canvas.drawPicture(_shadowFor(frame, _bucketFor(yaw)));
+    canvas.restore();
+    canvas.restore();
+  }
+
   void dispose() {
     for (final picture in _cache.values) {
       picture.dispose();
     }
     _cache.clear();
+    for (final picture in _shadowCache.values) {
+      picture.dispose();
+    }
+    _shadowCache.clear();
   }
 }
