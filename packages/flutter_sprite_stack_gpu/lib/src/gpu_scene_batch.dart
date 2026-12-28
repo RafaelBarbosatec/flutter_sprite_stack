@@ -214,6 +214,9 @@ class GpuSceneBatch {
     var slicesTotal = 0;
 
     final minPixels = scene.minimumProjectedPixels;
+    final shadowFloor = scene.shadowMinimumPixels;
+    final footprintAtlas = footprints;
+    var propsDrawn = 0;
     for (var index = 0; index < scene.objects.length; index++) {
       final object = scene.objects[index];
       final projection = scene.projectObject(object, size);
@@ -242,13 +245,38 @@ class GpuSceneBatch {
         slicesDrawn += _groupDrawnSliceCount(group, step, cut: object.cut);
       }
       drawables.add(_SceneDraw(index, object, projection, step));
+      propsDrawn++;
+      // A ground-anchored shadow of a lifted prop is its own entry, sorted by
+      // the depth of the ground point exactly like the core scene's — so a
+      // nearer prop still covers it however high the body flies.
+      if (shadows != null &&
+          footprintAtlas != null &&
+          _castsGroundShadow(object) &&
+          _wantsShadow(
+            scene,
+            object,
+            projection,
+            shadowFloor,
+            footprintAtlas,
+          )) {
+        final ground = scene.projectGroundShadow(object, size);
+        if (ground != null) {
+          drawables.add(
+            _SceneDraw(index, object, ground, step, groundShadow: true),
+          );
+        }
+      }
     }
 
     // Furthest first: the GPU draws in submission order and the depth band
     // grows with the index, so a nearer prop always wins the depth test.
     drawables.sort((a, b) {
       final byDepth = b.projection.depth.compareTo(a.projection.depth);
-      return byDepth != 0 ? byDepth : a.index.compareTo(b.index);
+      if (byDepth != 0) return byDepth;
+      if (a.index != b.index) return a.index.compareTo(b.index);
+      // Same prop: the ground shadow is the farther of the two.
+      if (a.groundShadow != b.groundShadow) return a.groundShadow ? -1 : 1;
+      return 0;
     });
 
     final count = drawables.length;
@@ -283,8 +311,6 @@ class GpuSceneBatch {
     var inkQuads = 0;
     var shadowed = 0;
     var cutouts = 0;
-    final shadowFloor = scene.shadowMinimumPixels;
-    final footprintAtlas = footprints;
     // The cutout window, resolved once: the renderer binds the same window to
     // the shader, and the quads of the props it cuts carry the flag.
     final cutout = scene.cutout;
@@ -304,6 +330,21 @@ class GpuSceneBatch {
       final bandLow = kGpuPropDepthLow + i * stride;
       final bodyLow = bandLow + stride * inkBandFraction;
       final bodyHigh = bandLow + stride;
+      // The ground shadow of a lifted prop: one footprint quad, at the ground
+      // point, in its own band. The core scene never cuts it and draws it with
+      // the ground's pitch, so the quad carries no cutout flag.
+      if (draw.groundShadow) {
+        _emitGroundShadow(
+          shadows!,
+          object,
+          projection,
+          bandLow + stride * shadowBandFraction * 0.5,
+          scene,
+          footprintAtlas!,
+        );
+        shadowed++;
+        continue;
+      }
       // The core scene's cut condition: a prop nearer than the subject whose
       // projected bounds touch the window, never the subject itself.
       final cut = window != null &&
@@ -314,6 +355,7 @@ class GpuSceneBatch {
 
       if (shadows != null &&
           footprintAtlas != null &&
+          !_castsGroundShadow(object) &&
           _wantsShadow(
             scene,
             object,
@@ -366,6 +408,9 @@ class GpuSceneBatch {
         }
         shadowed++;
       }
+
+      // `shadow: only` draws the shadow and nothing else, like the core.
+      if (object.shadow == SpriteStackShadowMode.only) continue;
 
       if (ink != null && _wantsOutline(scene, object, projection)) {
         final group = object.group;
@@ -472,7 +517,7 @@ class GpuSceneBatch {
     }
 
     return GpuSceneStats(
-      drawn: count,
+      drawn: propsDrawn,
       culled: culled,
       behindCamera: behindCamera,
       tooSmall: tooSmall,
@@ -604,6 +649,69 @@ class GpuSceneBatch {
     return out;
   }
 
+  /// Whether [object]'s shadow stays on the ground instead of travelling with
+  /// its body — the core scene's `_castsGroundShadow`.
+  static bool _castsGroundShadow(SpriteStackSceneObject object) =>
+      object.shadowAnchor == SpriteStackShadowAnchor.ground &&
+      object.position.z != 0;
+
+  /// Emits the ground shadow of a lifted, ground-anchored prop: one footprint
+  /// quad at [projection] (the ground point, `projectGroundShadow`'s scale
+  /// already carries `shadowHeightFalloff`), with `shadowColor`'s alpha scaled
+  /// by the same factor — the core's `_paintGroundShadow` rule. No roll, no
+  /// cut and no motion: the core does not pass those to the shadow either.
+  void _emitGroundShadow(
+    SliceQuadBatch targets,
+    SpriteStackSceneObject object,
+    SpriteStackSceneProjection projection,
+    double depth,
+    SpriteStackScene scene,
+    SpriteStackFootprintAtlas footprintAtlas,
+  ) {
+    final falloff = object.shadowHeightFalloff;
+    final z = object.position.z.abs();
+    final factor = falloff <= 0 || z <= 0 ? 1.0 : 1.0 / (1 + z * falloff);
+    final base = object.shadowColor;
+    final color = factor >= 1
+        ? base
+        : base.withValues(alpha: (base.a * factor).clamp(0.0, 1.0));
+    final shadowOffset = object.shadowOffset ?? scene.shadowOffset;
+    final group = object.group;
+    if (group == null) {
+      targets.addFootprint(
+        object.stack,
+        position: projection.position,
+        uvRect: footprintAtlas.uvRectFor(object.stack, frame: object.frame),
+        color: color,
+        depth: depth,
+        yaw: projection.yaw,
+        pitch: projection.pitch,
+        scale: projection.scale,
+        spacing: object.spacing,
+        frame: object.frame,
+        pixelSnap: object.pixelSnap,
+        anchor: SpriteStackAnchor.footprintCentre,
+        shadowOffset: shadowOffset,
+      );
+    } else {
+      targets.addGroupFootprint(
+        group,
+        position: projection.position,
+        footprints: footprintAtlas,
+        color: color,
+        depth: depth,
+        yaw: projection.yaw,
+        pitch: projection.pitch,
+        scale: projection.scale,
+        spacing: object.spacing,
+        frame: object.frame,
+        pixelSnap: object.pixelSnap,
+        anchor: SpriteStackAnchor.footprintCentre,
+        shadowOffset: shadowOffset,
+      );
+    }
+  }
+
   /// Whether [object] draws its ground shadow, mirroring the core scene's
   /// check: the scene and prop flags, a footprint in the mask atlas, and the
   /// `shadowMinimumPixels` size floor. A grouped prop needs its group in the
@@ -615,7 +723,9 @@ class GpuSceneBatch {
     double floor,
     SpriteStackFootprintAtlas footprints,
   ) {
-    if (!scene.drawShadows || !object.shadow) return false;
+    if (!scene.drawShadows || object.shadow == SpriteStackShadowMode.none) {
+      return false;
+    }
     final group = object.group;
     if (group == null) {
       if (!footprints.contains(object.stack)) return false;
@@ -774,10 +884,20 @@ class _ParticleDraw {
 }
 
 class _SceneDraw {
-  const _SceneDraw(this.index, this.object, this.projection, this.step);
+  const _SceneDraw(
+    this.index,
+    this.object,
+    this.projection,
+    this.step, {
+    this.groundShadow = false,
+  });
 
   final int index;
   final SpriteStackSceneObject object;
   final SpriteStackSceneProjection projection;
   final int step;
+
+  /// True for the extra entry a `shadowAnchor: ground` prop adds for its
+  /// shadow: only the footprint quad is drawn, at the ground point.
+  final bool groundShadow;
 }

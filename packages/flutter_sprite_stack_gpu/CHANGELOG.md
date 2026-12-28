@@ -1,3 +1,26 @@
+## 0.17.0
+
+- **Needs `flutter_sprite_stack` 0.20.0.** The dependency moves from `^0.19.0`
+  to `^0.20.0`: `shadow` is now a `SpriteStackShadowMode` (`none` / `cast` /
+  `only`) in the core, and a `0.x` caret does not cross the minor.
+- **Shadows that stay on the ground.** A prop whose `shadowAnchor` is
+  `SpriteStackShadowAnchor.ground` with `position.z != 0` gets its shadow as
+  its own entry, sorted and banded by the depth of the **ground** point — so a
+  nearer prop still covers it however high the body flies — while the body is
+  emitted without a shadow. The quad is `projectGroundShadow`'s: the ground
+  point, the ground pitch (it does not flatten with the body), the scale with
+  `shadowHeightFalloff` folded in and `shadowColor`'s alpha reduced by the same
+  factor. The cutout window does not cut it, as in the core.
+- **`shadow: only` in the GPU too.** `GpuSpriteStackDraw.shadow` and
+  `SpriteStackSceneObject.shadow` take `SpriteStackShadowMode`; `only` emits
+  the shadow quad and drops the slices and the ink (an invisible caster),
+  `none` drops the shadow and keeps the body — the same three states as the
+  core's `render`.
+- New `SpriteStackShadowMode` tests in `test/gpu_scene_batch_test.dart`: the
+  ground shadow of a lifted prop lands at the ground point and sorts by it,
+  its alpha and scale follow the falloff, and `shadow: only` / `none` emit the
+  right streams.
+
 ## 0.16.0
 
 - **Needs `flutter_sprite_stack` 0.19.0.** The dependency moves from `^0.18.0`
