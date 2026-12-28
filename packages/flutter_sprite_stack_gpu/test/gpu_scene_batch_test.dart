@@ -1128,7 +1128,7 @@ void main() {
       final scene = liftedScene([object]);
       final body = scene.projectObject(object, size)!;
       final ground = scene.projectGroundShadow(object, size)!;
-      expect(ground.depth, lessThan(body.depth),
+      expect(ground.depth, greaterThan(body.depth),
           reason: 'the ground point is farther than the lifted body');
 
       final batch = SliceQuadBatch(atlas);
@@ -1243,7 +1243,10 @@ void main() {
         atlas.dispose();
         stack.dispose();
       });
-      final object = SpriteStackSceneObject(stack: stack);
+      final object = SpriteStackSceneObject(
+        stack: stack,
+        shadow: SpriteStackShadowMode.only,
+      );
       final scene = liftedScene([object]);
 
       final onlyBatch = SliceQuadBatch(atlas);
