@@ -54,7 +54,7 @@ void main() {
       stack.dispose();
     });
 
-    test('shadowHeightFalloff shrinks and fades the shadow', () async {
+    test('shadowHeightSpread widens and fades the shadow', () async {
       final stack = await _solidStack(const Color(0xFFFFFFFF));
       final scene = _scene();
       final object = SpriteStackSceneObject(
@@ -71,13 +71,13 @@ void main() {
       final plainBox = _greenBounds(plain)!;
       final plainPeak = _maxShadowGreen(plain);
 
-      object.shadowHeightFalloff = 0.01; // 1 / (1 + 0.6) = 0.625
+      object.shadowHeightSpread = 0.01; // 1 + 0.6 = 1.6
       final faded = await _render(scene);
       final fadedBox = _greenBounds(faded)!;
       final fadedPeak = _maxShadowGreen(faded);
 
-      expect(fadedBox.width, lessThan(plainBox.width));
-      expect(fadedBox.height, lessThan(plainBox.height));
+      expect(fadedBox.width, greaterThan(plainBox.width));
+      expect(fadedBox.height, greaterThan(plainBox.height));
       expect(fadedPeak, lessThan(plainPeak));
       expect(fadedPeak, greaterThan(80),
           reason: 'still a shadow, just lighter');
@@ -85,7 +85,7 @@ void main() {
       stack.dispose();
     });
 
-    test('the falloff is ignored while the shadow travels with the prop',
+    test('the spread is ignored while the shadow travels with the prop',
         () async {
       final stack = await _solidStack(const Color(0xFFFFFFFF));
       final scene = _scene();
@@ -99,14 +99,14 @@ void main() {
       scene.objects.add(object);
 
       final before = await _render(scene);
-      object.shadowHeightFalloff = 0.05;
+      object.shadowHeightSpread = 0.05;
       final after = await _render(scene);
 
       expect(listEquals(before, after), isTrue);
       stack.dispose();
     });
 
-    test('the still-frame cache hashes the anchor and the falloff', () async {
+    test('the still-frame cache hashes the anchor and the spread', () async {
       final stack = await _solidStack(const Color(0xFFFFFFFF));
       final scene = _scene();
       final object = SpriteStackSceneObject(
@@ -125,10 +125,10 @@ void main() {
       await _render(scene);
       expect(scene.stillFrameHits, 1);
 
-      object.shadowHeightFalloff = 0.01;
+      object.shadowHeightSpread = 0.01;
       await _render(scene);
       expect(scene.stillFrameHits, 1,
-          reason: 'a different falloff is a new frame');
+          reason: 'a different spread is a new frame');
       await _render(scene);
       expect(scene.stillFrameHits, 2);
 

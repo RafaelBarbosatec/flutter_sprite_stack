@@ -301,14 +301,14 @@ thins out, so `0.55` gives a solid core and a checkerboard rim.
 **Shadows that stay on the ground.** A prop's `position.z` lifts the whole
 sprite, shadow included. Set `shadowAnchor: SpriteStackShadowAnchor.ground` and
 the shadow is cast at the prop's ground point while the body keeps its height,
-with `shadowHeightFalloff` shrinking and fading it as it climbs:
+with `shadowHeightSpread` widening and fading it as it climbs:
 
 ```dart
 final heli = SpriteStackSceneObject(
   stack: helicopter,
   position: SpriteStackPoint(x, y, altitude),
   shadowAnchor: SpriteStackShadowAnchor.ground,
-  shadowHeightFalloff: 0.01,   // 1 / (1 + z * falloff) of size and alpha
+  shadowHeightSpread: 0.01,   // wider and lighter as z grows
 );
 ```
 
