@@ -657,7 +657,7 @@ class GpuSceneBatch {
 
   /// Emits the ground shadow of a lifted, ground-anchored prop: one footprint
   /// quad at [projection] (the ground point, `projectGroundShadow`'s scale
-  /// already carries `shadowHeightFalloff`), with `shadowColor`'s alpha scaled
+  /// already carries `shadowHeightSpread`), with `shadowColor`'s alpha divided
   /// by the same factor — the core's `_paintGroundShadow` rule. No roll, no
   /// cut and no motion: the core does not pass those to the shadow either.
   void _emitGroundShadow(
@@ -668,13 +668,13 @@ class GpuSceneBatch {
     SpriteStackScene scene,
     SpriteStackFootprintAtlas footprintAtlas,
   ) {
-    final falloff = object.shadowHeightFalloff;
+    final spread = object.shadowHeightSpread;
     final z = object.position.z.abs();
-    final factor = falloff <= 0 || z <= 0 ? 1.0 : 1.0 / (1 + z * falloff);
+    final factor = spread <= 0 || z <= 0 ? 1.0 : 1.0 + z * spread;
     final base = object.shadowColor;
-    final color = factor >= 1
+    final color = factor <= 1
         ? base
-        : base.withValues(alpha: (base.a * factor).clamp(0.0, 1.0));
+        : base.withValues(alpha: (base.a / factor).clamp(0.0, 1.0));
     final shadowOffset = object.shadowOffset ?? scene.shadowOffset;
     final group = object.group;
     if (group == null) {

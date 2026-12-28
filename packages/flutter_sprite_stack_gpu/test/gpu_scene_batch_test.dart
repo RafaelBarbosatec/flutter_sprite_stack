@@ -1162,7 +1162,7 @@ void main() {
       expect(shadowDepth, lessThan(bodyLow));
 
       // The quad is the core's `projectGroundShadow`: the ground point, the
-      // ground pitch, the scale with the falloff folded in.
+      // ground pitch, the scale with the spread folded in.
       final reference = SliceQuadBatch(atlas)
         ..addFootprint(
           stack,
@@ -1191,8 +1191,7 @@ void main() {
       expect(centreY, greaterThan(body.position.dy + 20));
     });
 
-    test('shadowHeightFalloff shrinks the shadow and fades its alpha',
-        () async {
+    test('shadowHeightSpread widens the shadow and fades its alpha', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
       final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
@@ -1225,13 +1224,13 @@ void main() {
       final plain = shadowBatch();
       expect(plain.footprintQuadCount, 1);
       expect(plain.vertices[3], closeTo(1, 1e-6),
-          reason: 'no falloff keeps the shadow alpha');
+          reason: 'no spread keeps the shadow alpha');
 
-      object.shadowHeightFalloff = 0.01; // 1 / (1 + 0.6)
+      object.shadowHeightSpread = 0.01; // 1 + 0.6 = 1.6
       final faded = shadowBatch();
       expect(faded.footprintQuadCount, 1);
       expect(faded.vertices[3], closeTo(0.625, 1e-3));
-      expect(widthOf(faded), lessThan(widthOf(plain)));
+      expect(widthOf(faded), greaterThan(widthOf(plain)));
     });
 
     test('shadow: only draws the shadow and no slices, none the other way',

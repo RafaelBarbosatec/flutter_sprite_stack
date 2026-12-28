@@ -1,3 +1,17 @@
+## 0.18.0
+
+- **Needs `flutter_sprite_stack` 0.21.0.** The dependency moves from `^0.20.0`
+  to `^0.21.0`: `shadowHeightFalloff` is now `shadowHeightSpread`, and the
+  ground shadow widens with height instead of shrinking.
+- **The ground shadow follows the core's spread rule.** The quad scale comes
+  from `projectGroundShadow` (so `f = 1 + z * spread` is already in it) and
+  `shadowColor`'s alpha is divided by the same `f` — the shadow gets larger
+  and lighter as the prop climbs. Nothing else in `_emitGroundShadow` changed:
+  same depth band at the ground point, same cutout exemption.
+- `test/gpu_scene_batch_test.dart`: the spread test now asserts the quad is
+  **wider** (it used to assert narrower) with alpha `1 / 1.6` at z = 60,
+  `spread = 0.01`.
+
 ## 0.17.0
 
 - **Needs `flutter_sprite_stack` 0.20.0.** The dependency moves from `^0.19.0`
