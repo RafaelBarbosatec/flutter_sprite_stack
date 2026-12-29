@@ -398,10 +398,16 @@ either way, and only the visible ones are drawn.
 
 ## Sorting
 
-Sorting is per object (painter's algorithm) by the depth of the ground point, so
-two intersecting props cannot resolve per pixel. The volume/mesh is not drawn;
-`SpriteStackCollider` uses the volume for collision (see below), and
-`SpriteStackMesher` is available when you need the exact geometry.
+Sorting is per object (painter's algorithm), so two intersecting props cannot
+resolve per pixel. Centre depth is the base order, and separated props whose
+projected bounds overlap get re-ordered from their world-space boxes: a long
+wall whose centre is farther than a small prop still covers it when its near end
+is in front. The same order drives the GPU depth bands and `objectAt`, and
+`sortSpriteStackDepth` is the function both use if you need it for a custom
+layer. Groups, billboards and rolled props fall back to centre depth. The
+volume/mesh is not drawn; `SpriteStackCollider` uses the volume for collision
+(see below), and `SpriteStackMesher` is available when you need the exact
+geometry.
 
 ## Collision
 
@@ -733,14 +739,25 @@ GestureDetector(
 )
 ```
 
-Picking uses the projected `bounds` of the stack, not its silhouette: the
-transparent corners still count. That is what you want for "click the crate" and
-it costs one projection per prop, on the tap only. Use `raycastGround` when the
-shape has to be exact.
+`objectAt` samples the stack's own pixels instead of its rectangle: it reads the
+source alpha at the projected slice coordinates, so the transparent corners of
+an atlas do not steal the click from the prop behind them, at any yaw or pitch.
+Among hits it keeps the scene's depth order and returns the nearest visible
+prop. Groups and stacks whose pixels cannot be read (built from an image) fall
+back to the projected bounds.
+
+```dart
+// A nearby pixel still counts, in canvas pixels (3 by default).
+final hit = scene.objectAt(tap.localPosition, size, hitSlop: 6);
+// The original rectangular test, for a big forgiving target.
+final crate = scene.objectAt(tap.localPosition, size, pixelPerfect: false);
+// Skip props before testing, e.g. the floor you never want to pick.
+final npc = scene.objectAt(tap.localPosition, size, where: (o) => o != floor);
+```
 
 ### Tuning the hit rectangle
 
-The rectangle is the sprite's drawn box, so it is only as good as the art. A wide
+The hit area is the sprite's drawn shape, so it is only as good as the art. A wide
 sprite with thin wheels gets a hit area that is mostly empty air, and a small prop
 on a phone is a hard tap. Both are adjustable, in **art pixels**, so the target
 keeps the same feel at any zoom:
