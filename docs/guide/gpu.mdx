@@ -100,6 +100,14 @@ or a `CustomPainter`.
 `SpriteStackShadowMode` (`none` / `cast` / `only`), so `only` keeps the shadow
 quad and drops the slices and the ink.
 
+The renderer snaps sampling to the core's **art-pixel grid** by default
+(`pixelArt: true`): each slice is enlarged to cover its snapped sample and the
+shader picks the same integer source pixel the CPU rasteriser does, so a stack
+zoomed to a fractional scale keeps the same blocky pixels on both paths.
+`pixelArt: false` on `SpriteStackGpuRenderer` (or on `SliceQuadBatch`) keeps
+continuously sampled quads — smoother, but no longer pixel-identical to the
+core at fractional zooms.
+
 ### Showing the frame
 
 Each call returns a fresh `ui.Image`. Hand it to `SpriteStackGpuFrame`, which
@@ -221,12 +229,9 @@ if (hit != null && ground != null) {
 final corner = scene.projectPoint(SpriteStackPoint(x, y, 0), size);
 ```
 
-`objectAt` samples the stack's source alpha at the projected slice coordinates,
-so transparent corners do not block the props behind them; groups and stacks
-without readable pixels fall back to the projected bounds. `hitSlop` (3 canvas
-pixels by default) accepts a nearby pixel, `pixelPerfect: false` restores the
-rectangular test, and `where:` filters props before the test. Keep a
-`pickPadding` on small props to widen the tap target. `scene.blocks(position, radius: ignore:)` checks a spot against
+`objectAt` uses the projected bounds (transparent corners count) and returns the
+nearest prop when two overlap; keep a `pickPadding` on small props to widen the
+tap target. `scene.blocks(position, radius: ignore:)` checks a spot against
 collider bodies, or keep a grid — the example's **Place** mode does the latter:
 a 5×3 snap grid, drag-to-move, a projected cell ring that goes green/red for
 free/taken, and `example/test/place_board_test.dart` covering the rules headless.

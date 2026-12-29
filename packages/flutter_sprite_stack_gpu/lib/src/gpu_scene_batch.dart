@@ -190,9 +190,8 @@ class GpuSceneBatch {
   /// Projects [scene] for a viewport of [size] and appends one quad set per
   /// visible prop to [batch].
   ///
-  /// Draws are sorted back to front by camera depth and each one gets a depth
-  /// band from that order, so the depth buffer resolves overlapping props the
-  /// same way the core scene's painter order does.
+  /// Draws use the core scene's bounds-aware back-to-front ordering. Each
+  /// receives a depth band so GPU overlap follows the core painter order.
   ///
   /// Pass [ink] to also get the outline quads of the props that draw one
   /// (`scene.drawOutlines`, `object.outline` and `scene.outlineMinimumPixels`,
@@ -278,6 +277,13 @@ class GpuSceneBatch {
       if (a.groundShadow != b.groundShadow) return a.groundShadow ? -1 : 1;
       return 0;
     });
+    sortSpriteStackDepth(
+      drawables,
+      eye: scene.camera.eye,
+      objectOf: (entry) => entry.object,
+      projectionOf: (entry) => entry.projection,
+      groundShadowOf: (entry) => entry.groundShadow,
+    );
 
     final count = drawables.length;
     final stride = count == 0 ? 0.0 : 0.96 / count;
