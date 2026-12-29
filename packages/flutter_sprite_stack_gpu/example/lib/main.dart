@@ -267,6 +267,20 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   bool _cutout = true;
   bool _cutoutPixel = false;
 
+  /// How the renderer snaps sampling to the art grid; cycle with the chip.
+  GpuPixelArt _pixelArt = GpuPixelArt.soft;
+
+  void _cyclePixelArt() {
+    final next = switch (_pixelArt) {
+      GpuPixelArt.soft => GpuPixelArt.grid,
+      GpuPixelArt.grid => GpuPixelArt.off,
+      GpuPixelArt.off => GpuPixelArt.soft,
+    };
+    _pixelArt = next;
+    _renderer?.pixelArt = next;
+    _update(() {});
+  }
+
   /// The robot the cutout window follows in the Scene mode.
   SpriteStackSceneObject? _cutoutSubject;
 
@@ -491,6 +505,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       final renderer = SpriteStackGpuRenderer(
         atlas: atlas,
         footprints: footprints,
+        pixelArt: _pixelArt,
       );
       await renderer.initialize();
       // The perspective ground samples a GPU texture: the upload reads the
@@ -2145,6 +2160,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
                   label: const Text('pixel cut'),
                   selected: _cutoutPixel,
                   onSelected: (value) => _update(() => _cutoutPixel = value),
+                ),
+                FilterChip(
+                  label: Text('pixels: ${_pixelArt.name}'),
+                  selected: _pixelArt != GpuPixelArt.off,
+                  onSelected: (_) => _cyclePixelArt(),
                 ),
               ],
             ),

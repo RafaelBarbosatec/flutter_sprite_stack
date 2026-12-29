@@ -100,13 +100,21 @@ or a `CustomPainter`.
 `SpriteStackShadowMode` (`none` / `cast` / `only`), so `only` keeps the shadow
 quad and drops the slices and the ink.
 
-The renderer snaps sampling to the core's **art-pixel grid** by default
-(`pixelArt: true`): each slice is enlarged to cover its snapped sample and the
-shader picks the same integer source pixel the CPU rasteriser does, so a stack
-zoomed to a fractional scale keeps the same blocky pixels on both paths.
-`pixelArt: false` on `SpriteStackGpuRenderer` (or on `SliceQuadBatch`) keeps
-continuously sampled quads — smoother, but no longer pixel-identical to the
-core at fractional zooms.
+`GpuPixelArt` picks how much body and ink sampling snaps to the core's
+**art-pixel grid**. `soft` (the default) snaps to half an art pixel: blocks are
+twice as fine as the core's, so silhouettes read smoother while the texture
+stays nearest-sampled and pixel-crisp. `grid` snaps to whole art pixels — the
+exact blocks the software rasteriser draws. `off` samples continuously, the
+look the renderer had before the grid. Set it on the constructor or at runtime:
+
+```dart
+final renderer = SpriteStackGpuRenderer(
+  atlas: atlas,
+  footprints: footprints,
+  pixelArt: GpuPixelArt.soft, // the default
+);
+renderer.pixelArt = GpuPixelArt.grid; // next frame onwards
+```
 
 ### Showing the frame
 
