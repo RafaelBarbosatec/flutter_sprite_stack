@@ -2,16 +2,22 @@
 
 - **Needs `flutter_sprite_stack` 0.22.0.** The dependency moves from `^0.21.0`
   to `^0.22.0`: the batch now calls the core's `sortSpriteStackDepth`.
-- **Pixel-art grid in the shader.** `SliceQuadBatch(atlas, pixelArt: true)` and
-  `SpriteStackGpuRenderer(pixelArt: true)` (the default) rasterise each slice at
-  the same integer art coordinates as the core: the quad is enlarged to cover
-  the snapped sample, and `slice.frag`/`ink.frag` quantise `v_screen` to the
-  shared art grid before sampling (keeping `v_uv` as the continuous mapping so
-  the sample lands on the source pixel the CPU picks), discarding samples that
+- **Pixel-art grid in the shader, with three levels.** `GpuPixelArt` chooses how
+  far `SliceQuadBatch` and `SpriteStackGpuRenderer` snap sampling to the core's
+  art grid, and can be changed at runtime on the renderer:
+  - `soft` (the **default**) — snaps to **half an art pixel**: blocks are twice
+    as fine as the core's, so silhouettes read smoother while the texture stays
+    nearest-sampled and pixel-crisp. The middle ground between the old
+    continuous render and the core's exact grid.
+  - `grid` — snaps to whole art pixels, the exact blocks the software
+    rasteriser draws (full parity).
+  - `off` — continuous sampling, the pre-0.19 GPU look.
+
+  In the snapped modes each slice is enlarged to cover its snapped sample and
+  `slice.frag` / `ink.frag` quantise `v_screen` to the shared art grid before
+  sampling (keeping `v_uv` as the continuous mapping), discarding samples that
   fall outside the slice's UV bounds so neighbouring atlas slices cannot bleed
-  in. Fractional zooms and shallow pitches now match the software renderer
-  instead of showing continuous slice edges. `pixelArt: false` keeps the old
-  behaviour.
+  in.
 - **Vertex stream is 24 floats (96 bytes).** The per-vertex layout grew from
   `(color, position, uv, depth, cut, shift)` (11 floats, 44 bytes) to
   `(color, position, uv, layer[depth, cut, shift, artX], uvGradient[4],

@@ -122,6 +122,20 @@ class _VillagePageState extends State<VillagePage>
   ];
 
   bool _follow = false;
+
+  /// How the renderer snaps sampling to the art grid; cycle with the chip.
+  GpuPixelArt _pixelArt = GpuPixelArt.soft;
+
+  void _cyclePixelArt() {
+    final next = switch (_pixelArt) {
+      GpuPixelArt.soft => GpuPixelArt.grid,
+      GpuPixelArt.grid => GpuPixelArt.off,
+      GpuPixelArt.off => GpuPixelArt.soft,
+    };
+    setState(() => _pixelArt = next);
+    _renderer?.pixelArt = next;
+  }
+
   Size _targetSize = const Size(256, 256);
 
   /// Logical size of the frame the gestures arrive in (the render target keeps
@@ -224,6 +238,7 @@ class _VillagePageState extends State<VillagePage>
       final renderer = SpriteStackGpuRenderer(
         atlas: atlas,
         footprints: footprints,
+        pixelArt: _pixelArt,
       );
       await renderer.initialize();
       if (!mounted) {
@@ -849,6 +864,12 @@ class _VillagePageState extends State<VillagePage>
                                 });
                                 _applyCamera();
                               },
+                            ),
+                            const SizedBox(width: 8),
+                            FilterChip(
+                              label: Text('pixels: ${_pixelArt.name}'),
+                              selected: _pixelArt != GpuPixelArt.off,
+                              onSelected: (_) => _cyclePixelArt(),
                             ),
                             const Spacer(),
                             _OverlayLabel(

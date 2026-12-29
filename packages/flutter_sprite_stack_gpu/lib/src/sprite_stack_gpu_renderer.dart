@@ -217,12 +217,27 @@ class GpuSpriteStackDraw {
 /// reset), so that one is still created per frame.
 class SpriteStackGpuRenderer {
   SpriteStackGpuRenderer(
-      {required this.atlas, this.footprints, this.pixelArt = true})
-      : sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
+      {required this.atlas,
+      this.footprints,
+      GpuPixelArt pixelArt = GpuPixelArt.soft})
+      : _pixelArt = pixelArt,
+        sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
 
-  /// Match the core's per-prop art-pixel grid for ordinary stacks.
-  /// Turn off for continuously sampled quads.
-  final bool pixelArt;
+  GpuPixelArt _pixelArt;
+
+  /// How body and ink sampling snaps to the core's art-pixel grid.
+  ///
+  /// Defaults to [GpuPixelArt.soft]: a half-art-pixel grid, between the
+  /// continuous [GpuPixelArt.off] look and the core-exact [GpuPixelArt.grid].
+  /// Changing it rebuilds the scratch batches (their float buffers are
+  /// reallocated) and takes effect on the next frame.
+  GpuPixelArt get pixelArt => _pixelArt;
+  set pixelArt(GpuPixelArt value) {
+    if (value == _pixelArt) return;
+    _pixelArt = value;
+    _bodyBatch = SliceQuadBatch(atlas, pixelArt: value);
+    _inkBatch = SliceQuadBatch(atlas, pixelArt: value);
+  }
 
   /// The atlas every stack is sampled from.
   final SpriteStackAtlas atlas;
@@ -247,10 +262,8 @@ class SpriteStackGpuRenderer {
   /// keeps the growable float buffer, so a steady scene stops re-allocating it
   /// every frame. Only the renderer touches them and each call clears what it
   /// fills, so nothing from the previous frame can leak into the next.
-  late final SliceQuadBatch _bodyBatch =
-      SliceQuadBatch(atlas, pixelArt: pixelArt);
-  late final SliceQuadBatch _inkBatch =
-      SliceQuadBatch(atlas, pixelArt: pixelArt);
+  late SliceQuadBatch _bodyBatch = SliceQuadBatch(atlas, pixelArt: _pixelArt);
+  late SliceQuadBatch _inkBatch = SliceQuadBatch(atlas, pixelArt: _pixelArt);
   late final SliceQuadBatch _shadowBatch = SliceQuadBatch(atlas);
   final SolidQuadBatch _backdropBatch = SolidQuadBatch();
   final GroundQuadBatch _floorBatch = GroundQuadBatch();

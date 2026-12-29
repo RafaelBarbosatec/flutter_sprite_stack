@@ -27,6 +27,33 @@ import 'footprint_atlas.dart';
 /// vertex and follows the attribute order in `shaders/slice.vert`.
 const int kSpriteStackVertexFloats = 24;
 
+/// How the GPU snaps sampling to the core's art-pixel grid.
+///
+/// The core rasteriser always works in whole art pixels: each screen pixel
+/// reads the source pixel it lands on. On the GPU that quantisation is a
+/// choice, because the same quads can also be sampled continuously.
+enum GpuPixelArt {
+  /// Continuous sampling: every fragment reads its own UV, as the renderer did
+  /// before the grid existed. Nearest texels stay crisp, but slice edges land
+  /// at sub-pixel positions.
+  off(0),
+
+  /// Snap to half an art pixel. Blocks are twice as fine as the core's, so
+  /// silhouettes read smoother while the texture is still nearest-sampled and
+  /// pixel-crisp — a middle ground between [off] and [grid].
+  soft(0.5),
+
+  /// Snap to the core's integer art grid: the exact blocks the software
+  /// rasteriser draws.
+  grid(1);
+
+  const GpuPixelArt(this.cellFactor);
+
+  /// Share of an art pixel a grid cell covers: `0.5` for [soft], `1` for
+  /// [grid], `0` for [off] (no grid at all).
+  final double cellFactor;
+}
+
 /// Vertices emitted per drawn cross-section: two triangles, no index buffer.
 const int kSpriteStackVerticesPerSlice = 6;
 
@@ -97,11 +124,13 @@ const double kGpuShadowOffsetY = 3;
 /// every child's slices into the parent's height order and depth band the way
 /// the core's `renderComposite` does.
 class SliceQuadBatch {
-  SliceQuadBatch(this.atlas, {this.pixelArt = false});
+  SliceQuadBatch(this.atlas, {this.pixelArt = GpuPixelArt.off});
 
-  /// Sample body and ink on the core renderer's per-prop art-pixel grid.
-  /// Turn off to retain continuously sampled quads.
-  final bool pixelArt;
+  /// How body and ink sampling snaps to the core's art-pixel grid.
+  ///
+  /// [GpuPixelArt.off] samples continuously; [GpuPixelArt.soft] and
+  /// [GpuPixelArt.grid] snap to half an art pixel or a whole one.
+  final GpuPixelArt pixelArt;
   _PixelGrid? _grid;
 
   /// The atlas the source rectangles come from.
@@ -774,7 +803,10 @@ class SliceQuadBatch {
 
     // Child slices share the parent's art grid. Their UV transform also
     // includes the child's local rotation and scale.
-    if (pixelArt && pixelSnap && scale > 0 && piece.partScale > 0) {
+    if (pixelArt != GpuPixelArt.off &&
+        pixelSnap &&
+        scale > 0 &&
+        piece.partScale > 0) {
       final cp = math.cos(piece.partYaw), sp = math.sin(piece.partYaw);
       final cc = ca * cp - sa * sp, ss = sa * cp + ca * sp;
       final partScale = piece.partScale;
@@ -782,7 +814,7 @@ class SliceQuadBatch {
       _grid = _PixelGrid(
         anchorX,
         anchorY,
-        scale,
+        scale * pixelArt.cellFactor,
         cc / (totalScale * atlasWidth),
         -ss / (totalScale * atlasHeight),
         ss / (totalScale * squash * atlasWidth),
@@ -1030,7 +1062,7 @@ class SliceQuadBatch {
       // Rasterise at the same integer art coordinates as the core, then
       // enlarge each art pixel by [scale]. Merely using a nearest texture
       // sampler leaves the projected slice edges continuous at zoom.
-      if (pixelArt && pixelSnap && scale > 0) {
+      if (pixelArt != GpuPixelArt.off && pixelSnap && scale > 0) {
         final lift = (z * spacing).roundToDouble();
         final depth = fixedDepth
             ? depthLow
@@ -1048,7 +1080,7 @@ class SliceQuadBatch {
         _grid = _PixelGrid(
           anchorX,
           anchorY,
-          scale,
+          scale * pixelArt.cellFactor,
           ca / (scale * aw),
           -sa / (scale * ah),
           sa / (scale * squash * aw),
