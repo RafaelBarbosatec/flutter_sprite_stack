@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
@@ -543,7 +544,8 @@ class SpriteStackSceneStats {
 /// scene.paint(canvas, size);
 /// ```
 ///
-/// Sorting is per object (painter's algorithm), so two intersecting props
+/// Sorting uses world bounds to order separated props where their projected
+/// bounds overlap, with centre depth as a fallback. Two intersecting props
 /// cannot resolve per pixel.
 class SpriteStackScene {
   SpriteStackScene({
@@ -1058,48 +1060,166 @@ class SpriteStackScene {
     );
   }
 
-  /// The prop drawn under the canvas position [screen], or `null` for empty
-  /// space.
+  /// The visible prop under [screen], or null for empty space.
   ///
-  /// Picking is by projected [SpriteStackSceneProjection.bounds], not by the
-  /// sprite's silhouette: the transparent corners of a stack still count as a
-  /// hit. That keeps the test cheap and is what you want for "click the crate";
-  /// use [raycastGround] with a collider when the shape has to be exact.
+  /// By default the source alpha is sampled at the projected slice coordinates,
+  /// so transparent corners do not block props behind them. [hitSlop] allows
+  /// a nearby visible pixel to be picked, in canvas pixels. An exact hit takes
+  /// priority over a nearby one. Among overlapping hits the scene's depth order
+  /// is used. Groups and stacks without readable pixels fall back to bounds.
   ///
-  /// When props overlap on screen the nearest one to the camera wins, which is
-  /// the one the user can actually see.
-  ///
-  /// [padding] grows the rectangle on every prop, in art pixels, so `3` adds
-  /// three source pixels around the sprite on all sides. Negative values shrink
-  /// it, and a rectangle that collapses completely stops being pickable. It is
-  /// added to [SpriteStackSceneObject.pickPadding] (the per-prop knob) and both
-  /// scale with the prop's projected size, so a target keeps the same feel at
-  /// any zoom.
-  ///
-  /// [ignore] skips one object, normally the character itself.
+  /// [where] filters props before hit testing, for example to exclude floors.
+  /// Set [pixelPerfect] to false for the original rectangular picking.
+  /// Explicit [padding] or [SpriteStackSceneObject.pickPadding] uses the
+  /// padded rectangle for that prop, preserving the art-pixel padding API.
   SpriteStackSceneObject? objectAt(
     Offset screen,
     Size size, {
     double padding = 0,
+    bool pixelPerfect = true,
+    double hitSlop = 3,
+    bool Function(SpriteStackSceneObject object)? where,
     SpriteStackSceneObject? ignore,
   }) {
-    SpriteStackSceneObject? nearest;
-    var nearestDepth = double.infinity;
-    for (final object in objects) {
-      if (identical(object, ignore)) continue;
-      final projection = _projectObject(object, size, camera.basis);
+    final hits = <({
+      SpriteStackSceneObject object,
+      SpriteStackSceneProjection projection,
+      int index,
+      double distance,
+    })>[];
+    final basis = camera.basis;
+    final slop = math.max(0.0, hitSlop);
+    for (var index = 0; index < objects.length; index++) {
+      final object = objects[index];
+      if (identical(object, ignore) || (where != null && !where(object))) {
+        continue;
+      }
+      final projection = _projectObject(object, size, basis);
       if (projection == null) continue;
-
       final extra = (padding + object.pickPadding) * projection.scale;
       final bounds =
           extra == 0 ? projection.bounds : projection.bounds.inflate(extra);
-      if (bounds.isEmpty) continue; // Shrunk out of existence.
-      if (!bounds.contains(screen)) continue;
-      if (projection.depth >= nearestDepth) continue;
-      nearestDepth = projection.depth;
-      nearest = object;
+      if (bounds.isEmpty) continue;
+      final usePixels = pixelPerfect &&
+          extra == 0 &&
+          object.group == null &&
+          object.stack.rgbaPixels != null;
+      double distance = 0;
+      if (usePixels) {
+        if (object.shadow == SpriteStackShadowMode.only ||
+            !bounds.inflate(slop + 2 * projection.scale).contains(screen)) {
+          continue;
+        }
+        if (!_stackPixelAt(object, projection, screen)) {
+          if (slop == 0) continue;
+          // Test two rings in screen space. The radius remains usable at
+          // different zoom levels and exact hits are always considered first.
+          var found = false;
+          for (final radius in [slop / 2, slop]) {
+            for (var i = 0; i < 8; i++) {
+              final angle = i * math.pi / 4;
+              final sample = screen +
+                  Offset(math.cos(angle) * radius, math.sin(angle) * radius);
+              if (_stackPixelAt(object, projection, sample)) {
+                distance = radius;
+                found = true;
+                break;
+              }
+            }
+            if (found) break;
+          }
+          if (!found) continue;
+        }
+      } else if (!bounds.contains(screen)) {
+        continue;
+      }
+      hits.add((
+        object: object,
+        projection: projection,
+        index: index,
+        distance: distance
+      ));
     }
-    return nearest;
+    if (hits.isEmpty) return null;
+    final closest = hits.map((hit) => hit.distance).reduce(math.min);
+    hits.removeWhere((hit) => hit.distance > closest);
+    hits.sort((a, b) {
+      final depth = b.projection.depth.compareTo(a.projection.depth);
+      return depth != 0 ? depth : a.index.compareTo(b.index);
+    });
+    sortSpriteStackDepth(
+      hits,
+      eye: camera.eye,
+      objectOf: (entry) => entry.object,
+      projectionOf: (entry) => entry.projection,
+      groundShadowOf: (_) => false,
+    );
+    return hits.last.object;
+  }
+
+  // Inverse of the core slice projection. Read the already decoded pixels;
+  // no GPU readback or per-frame image allocation is required.
+  bool _stackPixelAt(
+    SpriteStackSceneObject object,
+    SpriteStackSceneProjection projection,
+    Offset screen,
+  ) {
+    final stack = object.stack;
+    final pixels = stack.rgbaPixels;
+    final scale = projection.scale;
+    if (pixels == null || scale <= 0) return false;
+    final frame = object.frame.clamp(0, stack.frameCount - 1);
+    final position = projection.position +
+        stack.anchorOffset(
+          anchor: SpriteStackAnchor.footprintCentre,
+          yaw: projection.yaw,
+          pitch: projection.pitch,
+          scale: scale,
+          frame: frame,
+        );
+    if (object.roll != 0) {
+      final pivot = Offset(
+          position.dx,
+          position.dy -
+              stack.heightFor(
+                      pitch: projection.pitch, spacing: object.spacing) *
+                  scale *
+                  object.rollPivot);
+      final delta = screen - pivot;
+      final c = math.cos(object.roll), s = math.sin(object.roll);
+      screen = pivot +
+          Offset(delta.dx * c + delta.dy * s, -delta.dx * s + delta.dy * c);
+    }
+    final squash = SpriteStack.squashFor(projection.pitch);
+    final rawY = position.dy - stack.sliceHeight * squash * scale / 2;
+    final ax = object.pixelSnap ? position.dx.roundToDouble() : position.dx;
+    final ay = object.pixelSnap ? rawY.roundToDouble() : rawY;
+    var x = (screen.dx - ax) / scale;
+    var y = (screen.dy - ay) / scale;
+    if (object.pixelSnap) {
+      x = x.floorToDouble();
+      y = y.floorToDouble();
+    }
+    final ca = math.cos(projection.yaw), sa = math.sin(projection.yaw);
+    final w = stack.sliceWidth, h = stack.sliceHeight;
+    final n = stack.sliceCount;
+    final stride = w * n;
+    final invSquash = 1 / math.max(squash, 0.1);
+    final motion = object.motion;
+    for (var z = n - 1; z >= 0; z--) {
+      if ((object.cut?.visibilityAt(z) ?? 1) <= 0) continue;
+      final shift = motion?.offsetAt(z, n, object.time) ?? Offset.zero;
+      final dx = x - shift.dx.roundToDouble();
+      final dy = (y + (z * object.spacing).round() - shift.dy.roundToDouble()) *
+          invSquash;
+      final sx = dx * ca + dy * sa + w / 2;
+      final sy = -dx * sa + dy * ca + h / 2;
+      if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+      final at =
+          (((frame * h + sy.toInt()) * stride + z * w + sx.toInt()) * 4) + 3;
+      if (pixels[at] != 0) return true;
+    }
+    return false;
   }
 
   /// Casts a ray along the ground plane from [from] and returns the first
@@ -2145,6 +2265,13 @@ class SpriteStackScene {
       if (a.groundShadow != b.groundShadow) return a.groundShadow ? -1 : 1;
       return 0;
     });
+    sortSpriteStackDepth(
+      drawables,
+      eye: camera.eye,
+      objectOf: (entry) => entry.object,
+      projectionOf: (entry) => entry.projection,
+      groundShadowOf: (entry) => entry.groundShadow,
+    );
 
     // Particles join the same depth order as the props: the scene asks the
     // system to project and sort once, then flushes the ones behind each prop
@@ -3494,4 +3621,152 @@ Path _cutoutPixelMask({
   }
   _cutoutPixelMasks[key] = path;
   return path;
+}
+
+/// Orders an already depth-sorted list from back to front using the props'
+/// world-space bounds where those bounds establish an unambiguous order.
+///
+/// A long wall's centre can be behind a small prop even when its visible end
+/// is in front of it. Centre depth alone cannot order that pair correctly.
+/// This adds ordering constraints for overlapping screen bounds and separated
+/// world-space boxes. Ambiguous/intersecting boxes retain the caller's depth
+/// order where possible. Cycles are broken deterministically in that order.
+///
+/// Groups, billboards and rolled props retain the centre-depth fallback until
+/// their world-space bounds can be established. This is a painter ordering
+/// improvement; intersecting geometry still requires per-pixel depth.
+void sortSpriteStackDepth<T>(
+  List<T> entries, {
+  required SpriteStackPoint eye,
+  required SpriteStackSceneObject Function(T) objectOf,
+  required SpriteStackSceneProjection Function(T) projectionOf,
+  required bool Function(T) groundShadowOf,
+}) {
+  final n = entries.length;
+  if (n < 2) return;
+  final projections = [for (final entry in entries) projectionOf(entry)];
+  final objects = [for (final entry in entries) objectOf(entry)];
+  final shadows = [for (final entry in entries) groundShadowOf(entry)];
+  final boxes = [
+    for (var i = 0; i < n; i++) _DepthBox.forObject(objects[i], shadows[i]),
+  ];
+  final byLeft = List<int>.generate(n, (i) => i)
+    ..sort((a, b) =>
+        projections[a].bounds.left.compareTo(projections[b].bounds.left));
+  final next = List<List<int>>.generate(n, (_) => <int>[]);
+  final incoming = List<int>.filled(n, 0);
+  var constraints = 0;
+  for (var a = 0; a < n; a++) {
+    final i = byLeft[a];
+    final bounds = projections[i].bounds;
+    for (var b = a + 1; b < n; b++) {
+      final j = byLeft[b];
+      final other = projections[j].bounds;
+      if (other.left >= bounds.right) break;
+      if (!bounds.overlaps(other)) continue;
+      int order;
+      if (identical(objects[i], objects[j])) {
+        if (shadows[i] == shadows[j]) continue;
+        order = shadows[i] ? -1 : 1;
+      } else {
+        final first = boxes[i], second = boxes[j];
+        if (first == null || second == null) continue;
+        order = first.compareFrom(second, eye);
+      }
+      if (order == 0) continue;
+      final far = order < 0 ? i : j;
+      final near = order < 0 ? j : i;
+      next[far].add(near);
+      incoming[near]++;
+      constraints++;
+    }
+  }
+  if (constraints == 0) return;
+
+  // Original indices are the centre-depth priority for unconstrained entries.
+  final ready = SplayTreeSet<int>();
+  final remaining = SplayTreeSet<int>.from(List<int>.generate(n, (i) => i));
+  for (var i = 0; i < n; i++) {
+    if (incoming[i] == 0) ready.add(i);
+  }
+  final result = <T>[];
+  while (remaining.isNotEmpty) {
+    final i = ready.isNotEmpty ? ready.first : remaining.first;
+    ready.remove(i);
+    remaining.remove(i);
+    result.add(entries[i]);
+    for (final j in next[i]) {
+      if (!remaining.contains(j)) continue;
+      incoming[j]--;
+      if (incoming[j] == 0) ready.add(j);
+    }
+  }
+  entries.setAll(0, result);
+}
+
+class _DepthBox {
+  const _DepthBox(
+      this.center, this.xAxis, this.yAxis, this.halfX, this.halfY, this.halfZ);
+
+  final SpriteStackPoint center, xAxis, yAxis;
+  final double halfX, halfY, halfZ;
+  static const zAxis = SpriteStackPoint(0, 0, 1);
+
+  static _DepthBox? forObject(SpriteStackSceneObject object, bool shadow) {
+    if (object.group != null || object.billboard || object.roll != 0) {
+      return null;
+    }
+    final stack = object.stack;
+    final footprint = stack.footprintFor(frame: object.frame);
+    final scale = object.scale.abs();
+    final width = (footprint?.width ?? stack.sliceWidth.toDouble()) * scale;
+    final depth = (footprint?.height ?? stack.sliceHeight.toDouble()) * scale;
+    final height =
+        shadow ? 0.0 : stack.sliceCount * object.spacing.abs() * scale;
+    final p = object.position;
+    final baseZ = shadow ? 0.0 : p.z;
+    final c = math.cos(object.yaw), s = math.sin(object.yaw);
+    return _DepthBox(
+      SpriteStackPoint(p.x, p.y, baseZ + height / 2),
+      SpriteStackPoint(c, s, 0),
+      SpriteStackPoint(-s, c, 0),
+      width / 2,
+      depth / 2,
+      height / 2,
+    );
+  }
+
+  double radiusOn(SpriteStackPoint axis) =>
+      halfX * xAxis.dot(axis).abs() +
+      halfY * yAxis.dot(axis).abs() +
+      halfZ * zAxis.dot(axis).abs();
+
+  /// Negative means this box is farther, positive means it is nearer.
+  int compareFrom(_DepthBox other, SpriteStackPoint eye) {
+    var order = 0;
+    for (final axis in [xAxis, yAxis, other.xAxis, other.yAxis, zAxis]) {
+      final a = center.dot(axis), b = other.center.dot(axis);
+      final ra = radiusOn(axis), rb = other.radiusOn(axis);
+      const epsilon = 1e-6;
+      // Touching faces also establish an order (e.g. a cup resting on a
+      // table). Treating them as overlapping loses the height constraint.
+      if ((a - b).abs() <= epsilon || (a - b).abs() < ra + rb - epsilon) {
+        continue;
+      }
+      final eyeOnAxis = eye.dot(axis);
+      final int direction;
+      if (eyeOnAxis > math.max(a + ra, b + rb) + epsilon) {
+        direction = a > b ? 1 : -1;
+      } else if (eyeOnAxis < math.min(a - ra, b - rb) - epsilon) {
+        direction = a < b ? 1 : -1;
+      } else {
+        // The eye lies between or inside the separating slabs. A ray cannot
+        // establish an order for both boxes on this axis.
+        return 0;
+      }
+      if (order != 0 && order != direction) return 0;
+      order = direction;
+    }
+    return order;
+  }
 }

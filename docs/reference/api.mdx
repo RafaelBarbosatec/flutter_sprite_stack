@@ -134,7 +134,8 @@ box from `heightFor` is used instead, which is close enough to look right.
 | `system.emit(position:, count:, velocity:, scatter:, spread:, radius:, life:, size:, endSize:, color:, endColor:, fadeIn:, fadeOut:, spin:, stack:, frame:)` | Emits pixel particles (colored squares, `size` in art pixels) or stack particles (`stack:` + `frame`, dissolved by slices on fade-out) |
 | `scene.particles` / `scene.stats.particles` | The system painted in depth order with the props, and how many the last frame drew |
 | `scene.groundPointAt(screen, size)` | Inverse of `projectPoint` on the ground plane: the world point at `z = 0` under a canvas position, or `null` above the horizon |
-| `scene.objectAt(screen, size, padding:, ignore:)` | The prop drawn under a canvas position, nearest to the camera; `padding` grows/shrinks the hit rectangle in art pixels |
+| `scene.objectAt(screen, size, padding:, pixelPerfect:, hitSlop:, where:, ignore:)` | The prop drawn under a canvas position, nearest in the scene's depth order. By default it samples the stack's own alpha (transparent corners do not block), with `hitSlop` canvas pixels of tolerance; `pixelPerfect: false` or a non-zero `padding` uses the projected rectangle instead |
+| `sortSpriteStackDepth(entries, eye:, objectOf:, projectionOf:, groundShadowOf:)` | Refines a back-to-front list with world-space box constraints where projected bounds overlap; the ordering used by `paint`, the GPU batch and `objectAt` |
 | `scene.raycastGround(from, direction, maxDistance:, ignore:, stepHeight:, mask:)` | First collider a ground ray enters, as a `SpriteStackRayHit`, or `null` |
 | `scene.raycast(from, direction, maxDistance:, ignore:, ignoreAll:, stepHeight:, mask:)` | The same, in 3D: the ray is used at its real height and may point up or down |
 | `scene.hasLineOfSight(from, to, ignore:, ignoreAll:, stepHeight:, mask:)` | Whether a straight line between two world points arrives without entering a body |

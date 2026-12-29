@@ -261,7 +261,7 @@ void main() {
       );
       expect(projection.bounds.contains(inside), isTrue);
 
-      expect(scene.objectAt(inside, size), same(prop));
+      expect(scene.objectAt(inside, size, pixelPerfect: false), same(prop));
       expect(scene.objectAt(inside, size, padding: -1), isNull);
     });
 

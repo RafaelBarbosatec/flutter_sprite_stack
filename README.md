@@ -492,13 +492,13 @@ if (hit?.object case final Door door) door.open();
 ```
 
 `groundPointAt` is the inverse of `projectPoint` on the ground plane; `objectAt`
-picks by projected bounds (cheap, rectangle-accurate); `raycastGround` does an
+samples the stack's own pixels (transparent corners do not block); `raycastGround` does an
 exact slab test against the oriented boxes. All three are O(props with a
 collider) and meant to run on input or a throttled AI tick, not per prop per
 frame.
 
-The pick rectangle is the sprite's drawn box, so it is only as good as the art.
-Tune it in art pixels, per prop or per call — negative shrinks, and both scale
+The hit area is the sprite's drawn shape, so it is only as good as the art.
+Widen it in art pixels, per prop or per call — negative shrinks, and both scale
 with the prop so the target feels the same at any zoom:
 
 ```dart

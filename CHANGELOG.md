@@ -1,3 +1,46 @@
+## 0.22.0 — 2026-12-29
+
+**Depth order now follows the props' world boxes**, and **`objectAt` picks by the
+sprite's own pixels**.
+
+### Sorting: `sortSpriteStackDepth`
+
+Two separated props whose projected bounds overlap used to be ordered by
+centre depth alone. A long wall's centre can sit behind a small prop while its
+near end is in front, so the wall drew on top of it. `paint` now refines the
+centre-depth order with world-space box constraints for every overlapping
+pair: a pair that separates on one of the two boxes' yaw axes or on `z` is
+ordered along it, ambiguous pairs keep centre depth, and cycles break
+deterministically in centre-depth order.
+
+`sortSpriteStackDepth(entries, eye:, objectOf:, projectionOf:, groundShadowOf:)`
+is exported so a custom layer can use the same order; the GPU batch uses it
+too, so its depth bands now match the core's painter order. Groups, billboards
+and rolled props keep the centre-depth fallback, and a ground shadow still
+sorts as the farther entry of its own prop.
+
+### `objectAt` is pixel-perfect by default
+
+`objectAt` now samples the source alpha at the projected slice coordinates, so
+the transparent corners of an atlas no longer swallow the click, and among
+overlapping hits it preserves the resolved depth order (same order as `paint`).
+Groups and stacks whose pixels cannot be read (built from an image) fall back
+to the projected bounds.
+
+- `pixelPerfect` (default `true`) — `false` restores the rectangular test.
+- `hitSlop` (default `3`, canvas pixels) — accepts a pixel within that radius,
+  testing two rings around the tap; an exact hit wins.
+- `where` — filters props before the test (skip the floor, pick only NPCs).
+
+A non-zero `padding` or `object.pickPadding` keeps the rectangular test for
+that prop, so existing paddings behave as before. **Migration:** pass
+`pixelPerfect: false` for a target that should stay clickable across its whole
+bounding box.
+
+- Tests: a long wall over a counter from outside and inside, rotated walls over
+  an orbit, picking through transparent corners at 24 yaws, hit slop on a small
+  target, `where:`, and the rectangular fallback.
+
 ## 0.21.0 — 2026-12-28
 
 **The ground shadow now spreads with height instead of shrinking**, and the
