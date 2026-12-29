@@ -14,30 +14,37 @@ uniform InkShift {
 }
 ink_shift;
 
-// Declared colour-first so the vec4 starts at offset 0 and the vec2s and the
-// floats follow with no alignment hole: the vertex stream is the same 44 bytes
-// whether the layout packs inputs sequentially or aligns each attribute.
-// The matching Dart layout is in `SliceQuadBatch` (r, g, b, a, x, y, u, v,
-// depth, cut, shift).
+// The stream is six vec4-aligned groups. The last three describe the
+// per-slice UV transform, UV bounds and the screen-space art-pixel grid.
 in vec4 color;
 in vec2 position;
 in vec2 uv;
-in float depth;
-in float cut;
-in float shift;
+in vec4 layer;
+in vec4 uvGradient;
+in vec4 uvBounds;
+in vec4 artGrid;
 
 out vec4 v_color;
 out vec2 v_uv;
 out float v_cut;
+out vec2 v_screen;
+out vec4 v_gradient;
+out vec4 v_bounds;
+out vec4 v_grid;
 
 void main() {
   v_color = color;
   v_uv = uv;
-  v_cut = cut;
-  vec2 p = position + ink_shift.dir * shift;
+  v_cut = layer.y;
+  // Interpolate the pre-roll position so the art grid rotates with the prop.
+  v_screen = artGrid.z > 0.0 ? vec2(layer.w, artGrid.w) : position;
+  v_gradient = uvGradient;
+  v_bounds = uvBounds;
+  v_grid = artGrid;
+  vec2 p = position + ink_shift.dir * layer.z;
   vec2 clip = vec2(
     (p.x / frame_info.viewport.x) * 2.0 - 1.0,
     1.0 - (p.y / frame_info.viewport.y) * 2.0
   );
-  gl_Position = vec4(clip, depth, 1.0);
+  gl_Position = vec4(clip, layer.x, 1.0);
 }

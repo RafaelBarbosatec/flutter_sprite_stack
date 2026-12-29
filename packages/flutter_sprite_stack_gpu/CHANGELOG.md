@@ -1,3 +1,31 @@
+## 0.19.0
+
+- **Needs `flutter_sprite_stack` 0.22.0.** The dependency moves from `^0.21.0`
+  to `^0.22.0`: the batch now calls the core's `sortSpriteStackDepth`.
+- **Pixel-art grid in the shader.** `SliceQuadBatch(atlas, pixelArt: true)` and
+  `SpriteStackGpuRenderer(pixelArt: true)` (the default) rasterise each slice at
+  the same integer art coordinates as the core: the quad is enlarged to cover
+  the snapped sample, and `slice.frag`/`ink.frag` quantise `v_screen` to the
+  shared art grid before sampling (keeping `v_uv` as the continuous mapping so
+  the sample lands on the source pixel the CPU picks), discarding samples that
+  fall outside the slice's UV bounds so neighbouring atlas slices cannot bleed
+  in. Fractional zooms and shallow pitches now match the software renderer
+  instead of showing continuous slice edges. `pixelArt: false` keeps the old
+  behaviour.
+- **Vertex stream is 24 floats (96 bytes).** The per-vertex layout grew from
+  `(color, position, uv, depth, cut, shift)` (11 floats, 44 bytes) to
+  `(color, position, uv, layer[depth, cut, shift, artX], uvGradient[4],
+  uvBounds[4], artGrid[x, y, cell, artY])`; `kSpriteStackVertexFloats` is still
+  the constant to stride by, and `slice.vert` declares the six vec4-aligned
+  inputs in this order. Code that read `batch.vertices` with a hard-coded 11
+  needs the constant.
+- **Depth order matches the core.** `GpuSceneBatch.addScene` runs
+  `sortSpriteStackDepth` on its drawables before assigning depth bands, so a
+  long wall whose centre is behind a small prop now covers it on the GPU too.
+- Tests: `test/pixel_grid_test.dart` (grid origin, cell size, UV mapping at four
+  pitches, `pixelSnap: false` leaves the grid off) and
+  `test/wall_depth_test.dart` (wall over counter drawn in the core's order).
+
 ## 0.18.0
 
 - **Needs `flutter_sprite_stack` 0.21.0.** The dependency moves from `^0.20.0`

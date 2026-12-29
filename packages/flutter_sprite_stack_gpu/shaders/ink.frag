@@ -65,12 +65,32 @@ float cutout_mask_keep(vec2 frag, float keep, float style, float cell) {
   return (1.0 - keep) > bayerThreshold(cx, cy) ? 0.0 : 1.0;
 }
 
+// Evaluate the source at the same integer art coordinate as the core's
+// software rasteriser. Bounds prevent sampling neighbouring atlas slices.
+in vec2 v_screen;
+in vec4 v_gradient;
+in vec4 v_bounds;
+in vec4 v_grid;
+
+vec2 art_uv() {
+  if (v_grid.z <= 0.0) return v_uv;
+  vec2 snapped = v_grid.xy +
+      floor((v_screen - v_grid.xy) / v_grid.z + vec2(0.0001)) * v_grid.z;
+  vec2 delta = snapped - v_screen;
+  vec2 sampleUv = v_uv + v_gradient.xy * delta.x + v_gradient.zw * delta.y;
+  if (sampleUv.x < v_bounds.x || sampleUv.y < v_bounds.y ||
+      sampleUv.x >= v_bounds.z || sampleUv.y >= v_bounds.w) {
+    discard;
+  }
+  return sampleUv;
+}
+
 void main() {
   // Outline quad: the silhouette comes from the texel's alpha, the colour from
   // the vertex (the prop's `outlineColor`), and the texel's own colour is
   // ignored — ink is flat paint, like the CPU rasteriser's ring. The same
   // pipeline draws the ground shadow: the mask is the footprint there.
-  float coverage = texture(tex, v_uv).a * v_color.a;
+  float coverage = texture(tex, art_uv()).a * v_color.a;
   if (v_cut > 0.0) {
     // The prop stands between the camera and the cutout's subject: its ink
     // (and its shadow) is cut with it, like the layer the CPU punches.

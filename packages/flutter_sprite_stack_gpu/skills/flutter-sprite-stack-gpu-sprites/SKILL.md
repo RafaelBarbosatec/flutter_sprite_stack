@@ -224,6 +224,25 @@ car.child('wheelFL')?.yaw = steer;
    shares one `SpriteStackAtlas` (≤ 4096 px a side).
 7. **No per-slice outline or shadow in the art** — the renderer adds both.
 
+## Continuous surfaces and wall details
+
+- On large flat surfaces, keep the color of a material consistent through the
+  visible thickness. Lighting every interior voxel differently can reveal
+  repeated bands as the stack rotates. Keep deliberate highlights on caps,
+  edges and other exposed faces.
+- For painted windows, signs and framed pictures, extend each color of the
+  motif through the visible thickness of the wall. A one-voxel decal over a
+  differently colored interior can reveal thin strips at oblique angles.
+  Retain a separate exterior layer when the back should look different.
+- Use real depth for details that need visible relief or overhangs. Check
+  these details from both sides before flattening them.
+- Preview at several yaw angles, low and high pitch, and fractional zoom.
+  Compare the core and GPU renders to distinguish art banding from sampling
+  artifacts. Check the actual device as well as the strip preview.
+- Prefer continuous color regions over adding slices solely to hide bands.
+  This improves visual continuity without increasing the slice count or
+  atlas dimensions. Measure frame time separately when optimizing speed.
+
 ## Diagnose a broken render
 
 | Symptom | Cause | Fix |

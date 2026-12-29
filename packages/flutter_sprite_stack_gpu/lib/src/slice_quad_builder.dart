@@ -22,12 +22,10 @@ import 'footprint_atlas.dart';
 ///              share one quad here)
 /// ```
 ///
-/// The colour comes first so the `vec4` sits at offset 0 and the vertex is the
-/// same 44 bytes whether the shader layout packs attributes sequentially or
-/// aligns them (the `in` declarations of `shaders/slice.vert` follow this
-/// order: vec4, vec2, vec2, float, float, float — no attribute needs 8-byte
-/// alignment past 8, so no hole appears).
-const int kSpriteStackVertexFloats = 11;
+/// The remaining aligned attributes carry the UV gradient, UV bounds and
+/// art-pixel grid used by the pixel-art shader. The stream is 96 bytes per
+/// vertex and follows the attribute order in `shaders/slice.vert`.
+const int kSpriteStackVertexFloats = 24;
 
 /// Vertices emitted per drawn cross-section: two triangles, no index buffer.
 const int kSpriteStackVerticesPerSlice = 6;
@@ -91,7 +89,7 @@ const double kGpuShadowOffsetY = 3;
 /// ```dart
 /// final batch = SliceQuadBatch(atlas);
 /// batch.addStack(car, position: const Offset(120, 200), yaw: 0.6);
-/// final vertices = batch.vertices; // vertexCount * 10 floats
+/// final vertices = batch.vertices; // vertexCount * kSpriteStackVertexFloats floats
 /// ```
 ///
 /// A [SpriteStackGroup] — a parent stack with children that move on their own —
@@ -99,7 +97,12 @@ const double kGpuShadowOffsetY = 3;
 /// every child's slices into the parent's height order and depth band the way
 /// the core's `renderComposite` does.
 class SliceQuadBatch {
-  SliceQuadBatch(this.atlas);
+  SliceQuadBatch(this.atlas, {this.pixelArt = false});
+
+  /// Sample body and ink on the core renderer's per-prop art-pixel grid.
+  /// Turn off to retain continuously sampled quads.
+  final bool pixelArt;
+  _PixelGrid? _grid;
 
   /// The atlas the source rectangles come from.
   final SpriteStackAtlas atlas;
@@ -716,6 +719,7 @@ class SliceQuadBatch {
     for (var i = 0; i < total; i++) {
       _emitGroupPiece(
         pieces[i],
+        pixelSnap: pixelSnap,
         anchorX: anchorX,
         anchorY: anchorY,
         ca: ca,
@@ -735,6 +739,7 @@ class SliceQuadBatch {
 
   void _emitGroupPiece(
     _GroupPiece piece, {
+    required bool pixelSnap,
     required double anchorX,
     required double anchorY,
     required double ca,
@@ -766,6 +771,72 @@ class SliceQuadBatch {
     final sv0 = (source.top + bounds.top) / atlasHeight;
     final su1 = (source.left + bounds.right) / atlasWidth;
     final sv1 = (source.top + bounds.bottom) / atlasHeight;
+
+    // Child slices share the parent's art grid. Their UV transform also
+    // includes the child's local rotation and scale.
+    if (pixelArt && pixelSnap && scale > 0 && piece.partScale > 0) {
+      final cp = math.cos(piece.partYaw), sp = math.sin(piece.partYaw);
+      final cc = ca * cp - sa * sp, ss = sa * cp + ca * sp;
+      final partScale = piece.partScale;
+      final totalScale = scale * partScale;
+      _grid = _PixelGrid(
+        anchorX,
+        anchorY,
+        scale,
+        cc / (totalScale * atlasWidth),
+        -ss / (totalScale * atlasHeight),
+        ss / (totalScale * squash * atlasWidth),
+        cc / (totalScale * squash * atlasHeight),
+        su0,
+        sv0,
+        su1,
+        sv1,
+      );
+      final padU = (cc.abs() + ss.abs() / squash) / partScale;
+      final padV = (ss.abs() + cc.abs() / squash) / partScale;
+      final lift = piece.z * spacing;
+      void push(double u, double v) {
+        _pushGroupVertex(
+          piece,
+          u: u,
+          v: v,
+          su: (source.left + u + halfWidth + 0.001) / atlasWidth,
+          sv: (source.top + v + halfHeight + 0.001) / atlasHeight,
+          anchorX: anchorX,
+          anchorY: anchorY,
+          ca: ca,
+          sa: sa,
+          squash: squash,
+          scale: scale,
+          lift: lift,
+          depth: depth,
+          color: color,
+          visibility: piece.visibility,
+          shift: shift,
+          cosPart: cp,
+          sinPart: sp,
+          roll: roll,
+        );
+      }
+
+      final l = u0 - padU, r = u1 + padU;
+      final t = v0 - padV, b = v1 + padV;
+      _ensure(
+          _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+      push(l, t);
+      push(r, t);
+      push(r, b);
+      push(l, t);
+      push(r, b);
+      push(l, b);
+      _grid = null;
+      if (ink) {
+        _inkQuadCount++;
+      } else {
+        _sliceCount++;
+      }
+      return;
+    }
 
     // A band thinner than one art pixel (a shallow pitch, or a slice whose
     // opaque box is a few pixels tall) can fall between pixel centres and
@@ -956,6 +1027,63 @@ class SliceQuadBatch {
       final v0 = bounds.top - halfHeight;
       final v1 = bounds.bottom - halfHeight;
 
+      // Rasterise at the same integer art coordinates as the core, then
+      // enlarge each art pixel by [scale]. Merely using a nearest texture
+      // sampler leaves the projected slice edges continuous at zoom.
+      if (pixelArt && pixelSnap && scale > 0) {
+        final lift = (z * spacing).roundToDouble();
+        final depth = fixedDepth
+            ? depthLow
+            : depthLow + depthSpan * ((z + 0.5) / sliceCount);
+        final motionOffset = motion?.offsetAt(z, sliceCount, time);
+        final slide = motionOffset == null
+            ? Offset.zero
+            : Offset(motionOffset.dx.roundToDouble() * scale,
+                motionOffset.dy.roundToDouble() * scale);
+        // Enlarge the projected quad enough to cover the snapped sample.
+        // The fragment shader rejects samples outside this slice's UV box.
+        final padU = ca.abs() + sa.abs() / squash;
+        final padV = sa.abs() + ca.abs() / squash;
+        final aw = atlas.width.toDouble(), ah = atlas.height.toDouble();
+        _grid = _PixelGrid(
+          anchorX,
+          anchorY,
+          scale,
+          ca / (scale * aw),
+          -sa / (scale * ah),
+          sa / (scale * squash * aw),
+          ca / (scale * squash * ah),
+          (source.left + bounds.left) / aw,
+          (source.top + bounds.top) / ah,
+          (source.left + bounds.right) / aw,
+          (source.top + bounds.bottom) / ah,
+        );
+        void push(double u, double v) {
+          final su = (source.left + u + halfWidth + 0.001) / aw;
+          final sv = (source.top + v + halfHeight + 0.001) / ah;
+          _push(u, v, su, sv, anchorX, anchorY, ca, sa, squash, scale, lift,
+              depth, color, slide, visibility, rollTransform, shift);
+        }
+
+        final l = u0 - padU, r = u1 + padU;
+        final t = v0 - padV, b = v1 + padV;
+        _ensure(
+            _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+        push(l, t);
+        push(r, t);
+        push(r, b);
+        push(l, t);
+        push(r, b);
+        push(l, b);
+        _grid = null;
+        if (ink) {
+          _inkQuadCount++;
+        } else {
+          _sliceCount++;
+        }
+        continue;
+      }
+
       // Half a row down when shallow: the CPU samples a pixel row at its index,
       // the GPU at its centre (index + 0.5), and at a shallow pitch that half a
       // row is `0.5 / squash` source rows — enough to land a slice on its very
@@ -1067,6 +1195,7 @@ class SliceQuadBatch {
     double shift,
   ) {
     final at = _length;
+    final artX = x, artY = y;
     if (roll != null) {
       final dx = x - roll.pivotX;
       final dy = y - roll.pivotY;
@@ -1086,6 +1215,12 @@ class SliceQuadBatch {
     _vertices[at + _kDepthOffset] = depth;
     _vertices[at + _kCutOffset] = _cutout;
     _vertices[at + _kShiftOffset] = shift;
+    _vertices[at + 11] = _grid == null ? 0 : artX;
+    final grid = _grid;
+    for (var i = 12; i < kSpriteStackVertexFloats; i++) {
+      _vertices[at + i] = grid == null ? 0 : grid.values[i - 12];
+    }
+    if (grid != null) _vertices[at + 23] = artY;
     _length = at + kSpriteStackVertexFloats;
   }
 
@@ -1183,4 +1318,13 @@ class _GroupPiece {
   /// Whether the ink pass inks this slice (`visibility == 1`: a partially
   /// dissolved slice has no ring of its own).
   final bool inkAllowed;
+}
+
+// Per-slice affine UV derivatives, bounds and the screen-space art grid.
+// Packed as three vec4 attributes after the original vertex fields.
+class _PixelGrid {
+  _PixelGrid(double x, double y, double scale, double duDx, double dvDx,
+      double duDy, double dvDy, double u0, double v0, double u1, double v1)
+      : values = [duDx, dvDx, duDy, dvDy, u0, v0, u1, v1, x, y, scale, 0];
+  final List<double> values;
 }

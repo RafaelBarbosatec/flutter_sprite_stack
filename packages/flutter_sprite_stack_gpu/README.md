@@ -183,8 +183,9 @@ The geometry half can be reused without the GPU:
 ```dart
 final batch = SliceQuadBatch(atlas)
   ..addStack(car, position: const ui.Offset(120, 200), yaw: 0.4);
-// batch.vertices: vertexCount * 11 floats
-// (r, g, b, a, x, y, u, v, depth, cut, shift)
+// batch.vertices: vertexCount * kSpriteStackVertexFloats floats (24)
+// (r, g, b, a, x, y, u, v, depth, cut, shift, artX,
+//  uvGradient[4], uvBounds[4], artGrid[4])
 ```
 
 ## Scene

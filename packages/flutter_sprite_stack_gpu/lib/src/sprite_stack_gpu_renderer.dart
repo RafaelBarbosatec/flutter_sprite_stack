@@ -216,8 +216,13 @@ class GpuSpriteStackDraw {
 /// reused (`CommandBuffer.submit` throws on a second call and the API has no
 /// reset), so that one is still created per frame.
 class SpriteStackGpuRenderer {
-  SpriteStackGpuRenderer({required this.atlas, this.footprints})
+  SpriteStackGpuRenderer(
+      {required this.atlas, this.footprints, this.pixelArt = true})
       : sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
+
+  /// Match the core's per-prop art-pixel grid for ordinary stacks.
+  /// Turn off for continuously sampled quads.
+  final bool pixelArt;
 
   /// The atlas every stack is sampled from.
   final SpriteStackAtlas atlas;
@@ -242,8 +247,10 @@ class SpriteStackGpuRenderer {
   /// keeps the growable float buffer, so a steady scene stops re-allocating it
   /// every frame. Only the renderer touches them and each call clears what it
   /// fills, so nothing from the previous frame can leak into the next.
-  late final SliceQuadBatch _bodyBatch = SliceQuadBatch(atlas);
-  late final SliceQuadBatch _inkBatch = SliceQuadBatch(atlas);
+  late final SliceQuadBatch _bodyBatch =
+      SliceQuadBatch(atlas, pixelArt: pixelArt);
+  late final SliceQuadBatch _inkBatch =
+      SliceQuadBatch(atlas, pixelArt: pixelArt);
   late final SliceQuadBatch _shadowBatch = SliceQuadBatch(atlas);
   final SolidQuadBatch _backdropBatch = SolidQuadBatch();
   final GroundQuadBatch _floorBatch = GroundQuadBatch();
