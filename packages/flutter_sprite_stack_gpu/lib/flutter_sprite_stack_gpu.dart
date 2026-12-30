@@ -15,6 +15,6 @@ export 'src/gpu_frame.dart';
 export 'src/gpu_scene_batch.dart';
 export 'src/ground_quad_batch.dart';
 export 'src/slice_quad_builder.dart'
-    hide streamRevision, instanceBatch, sliceInstanceFloats;
+    hide streamRevision, instanceBatch, instanceBounds, sliceInstanceFloats;
 export 'src/solid_quad_batch.dart';
 export 'src/sprite_stack_gpu_renderer.dart';

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
+    show instanceBatch;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -251,6 +253,42 @@ void main() {
             .addScene(scene, const ui.Size(200, 200), SliceQuadBatch(atlas)),
         throwsArgumentError,
       );
+    });
+
+    test('only disjoint contiguous outlines can share a stencil mask',
+        () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack]);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final builder = GpuSceneBatch(atlas);
+      for (final mode in [GpuPixelArt.off, GpuPixelArt.soft]) {
+        final body = instanceBatch(atlas, mode, retain: true);
+        final ink = instanceBatch(atlas, mode, retain: true);
+        final camera =
+            SpriteStackCamera.orbit(yaw: 0, pitch: 0.6, distance: 200);
+        void draw(double x, {bool gap = false}) {
+          final scene = SpriteStackScene(camera: camera, objects: [
+            SpriteStackSceneObject(
+                stack: stack, position: const SpriteStackPoint(-40, 0, 0)),
+            if (gap) SpriteStackSceneObject(stack: stack, outline: false),
+            SpriteStackSceneObject(
+                stack: stack, position: SpriteStackPoint(x, 0, 0)),
+          ]);
+          builder.addScene(scene, const ui.Size(200, 200), body..clear(),
+              ink: ink..clear());
+        }
+
+        draw(40);
+        expect(builder.outlineRanges.single.bodyEnd, body.vertexCount);
+        expect(builder.outlineRanges.single.inkEnd, ink.vertexCount);
+        draw(-39);
+        expect(builder.outlineRanges, hasLength(2));
+        draw(40, gap: true);
+        expect(builder.outlineRanges, hasLength(2));
+      }
     });
 
     test('the outline is inked in the prop colour under its body', () async {

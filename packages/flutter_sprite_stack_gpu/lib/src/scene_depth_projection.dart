@@ -8,8 +8,7 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 /// world-space Z plane gives camera-space depth at that sample. This is
 /// independent of the order or bounding boxes of other scene objects.
 ///
-/// The current scene renderer still uses painter bands. This reference is for
-/// validating a future GPU depth pass, including its near-plane behaviour.
+/// Scene batches store an inverse-depth plane per slice for the vertex shader.
 class SceneDepthProjection {
   SceneDepthProjection({
     required this.basis,
@@ -23,6 +22,17 @@ class SceneDepthProjection {
   final Size viewport;
   final double focalLength;
   final double near;
+
+  // Capture only the camera components used by inverseDepthPlane. A fresh
+  // projection is constructed each frame, even when the camera is still.
+  late final planeKey = (
+    basis.eye.z,
+    basis.forward.z,
+    basis.right.z,
+    basis.up.z,
+    viewport,
+    focalLength
+  );
 
   /// Camera-space depth at the intersection, or null outside the visible ray.
   double? depthAt(Offset screen, double worldZ) {

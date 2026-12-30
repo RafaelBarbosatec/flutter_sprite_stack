@@ -762,16 +762,15 @@ class SpriteStackGpuRenderer {
     pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
     pass.setDepthWriteEnable(true);
     pass.setColorBlendEnable(true);
-    pass.setColorBlendEquation(
-      gpu.ColorBlendEquation(
-        colorBlendOperation: gpu.BlendOperation.add,
-        sourceColorBlendFactor: gpu.BlendFactor.sourceAlpha,
-        destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
-        alphaBlendOperation: gpu.BlendOperation.add,
-        sourceAlphaBlendFactor: gpu.BlendFactor.one,
-        destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
-      ),
+    final normalBlend = gpu.ColorBlendEquation(
+      colorBlendOperation: gpu.BlendOperation.add,
+      sourceColorBlendFactor: gpu.BlendFactor.sourceAlpha,
+      destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+      alphaBlendOperation: gpu.BlendOperation.add,
+      sourceAlphaBlendFactor: gpu.BlendFactor.one,
+      destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
     );
+    pass.setColorBlendEquation(normalBlend);
 
     if (!batch.isEmpty ||
         hasBackdrop ||
@@ -906,8 +905,8 @@ class SpriteStackGpuRenderer {
         _drawSlices(pass, batch);
       }
 
-      // Each outlined object gets a temporary stencil silhouette. This is
-      // independent of its depth and of other objects (including the floor).
+      // Each range gets a stencil silhouette independent of scene depth.
+      // Only disjoint silhouettes can share the same stencil reference.
       // The ink is depth tested against the completed scene as usual.
       if (hasInk) {
         final inkView = _inkStorage.upload(host, ink);
@@ -937,11 +936,13 @@ class SpriteStackGpuRenderer {
               sampler: _spriteSampler);
         }
 
+        // All outlines use the same four translations for this frame.
+        final shiftViews = [for (final shift in _shifts) host.emplace(shift)];
+        final shiftSlot = _vertexShader!.getUniformSlot(_kInkShiftUniform);
         void drawInk(gpu.BufferView view, int count) {
           _bindSlices(pass, view);
-          final slot = _vertexShader!.getUniformSlot(_kInkShiftUniform);
-          for (final shift in _shifts) {
-            pass.bindUniform(slot, host.emplace(shift));
+          for (final shift in shiftViews) {
+            pass.bindUniform(shiftSlot, shift);
             if (_instancing) {
               pass.draw(6, instanceCount: count);
             } else {
@@ -955,14 +956,6 @@ class SpriteStackGpuRenderer {
           bindInk();
           drawInk(inkView, ink.vertexCount);
         } else {
-          final normalBlend = gpu.ColorBlendEquation(
-            colorBlendOperation: gpu.BlendOperation.add,
-            sourceColorBlendFactor: gpu.BlendFactor.sourceAlpha,
-            destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
-            alphaBlendOperation: gpu.BlendOperation.add,
-            sourceAlphaBlendFactor: gpu.BlendFactor.one,
-            destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
-          );
           final preserveColor = gpu.ColorBlendEquation(
             colorBlendOperation: gpu.BlendOperation.add,
             sourceColorBlendFactor: gpu.BlendFactor.zero,
@@ -987,46 +980,53 @@ class SpriteStackGpuRenderer {
             }
           }
 
+          final mark = gpu.StencilConfig(
+            depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+          );
+          final outside = gpu.StencilConfig(
+            compareFunction: gpu.CompareFunction.notEqual,
+            writeMask: 0,
+          );
+          final erase = gpu.StencilConfig(
+            depthStencilPassOperation: gpu.StencilOperation.zero,
+          );
+          // Stencil starts at zero. A fresh reference makes all previous
+          // silhouettes irrelevant, even where two objects overlap. Before
+          // recycling the 8-bit IDs, replay the preceding masks as one span.
+          var reference = 0, spanStart = 0, spanEnd = 0;
           for (final range in outlineRanges) {
-            final body = rangeView(
-                bodyView, batch.vertexCount, range.bodyStart, range.bodyEnd);
-            final ring = rangeView(
-                inkView, ink.vertexCount, range.inkStart, range.inkEnd);
-            final bodyCount = range.bodyEnd - range.bodyStart;
             bindBodyMask();
-            _bindSlices(pass, body);
             pass.setDepthWriteEnable(false);
             pass.setDepthCompareOperation(gpu.CompareFunction.always);
             pass.setColorBlendEquation(preserveColor);
-            pass.setStencilReference(1);
-            pass.setStencilConfig(gpu.StencilConfig(
-              depthStencilPassOperation:
-                  gpu.StencilOperation.setToReferenceValue,
-            ));
-            drawRange(bodyCount);
+            if (reference == 255) {
+              pass.setStencilConfig(erase);
+              _bindSlices(pass,
+                  rangeView(bodyView, batch.vertexCount, spanStart, spanEnd));
+              drawRange(spanEnd - spanStart);
+              reference = 0;
+            }
+            if (reference == 0) spanStart = range.bodyStart;
+            spanEnd = range.bodyEnd;
+            pass.setStencilReference(++reference);
+            pass.setStencilConfig(mark);
+            _bindSlices(
+                pass,
+                rangeView(bodyView, batch.vertexCount, range.bodyStart,
+                    range.bodyEnd));
+            drawRange(range.bodyEnd - range.bodyStart);
 
             bindInk();
             pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
             pass.setDepthWriteEnable(true);
             pass.setColorBlendEquation(normalBlend);
-            pass.setStencilReference(0);
-            pass.setStencilConfig(gpu.StencilConfig(
-              compareFunction: gpu.CompareFunction.equal,
-              writeMask: 0,
-            ));
-            drawInk(ring, range.inkEnd - range.inkStart);
-
-            // Clear just this object's mask before reusing the stencil.
-            bindBodyMask();
-            _bindSlices(pass, body);
-            pass.setDepthWriteEnable(false);
-            pass.setDepthCompareOperation(gpu.CompareFunction.always);
-            pass.setColorBlendEquation(preserveColor);
-            pass.setStencilConfig(gpu.StencilConfig(
-              depthStencilPassOperation: gpu.StencilOperation.zero,
-            ));
-            drawRange(bodyCount);
+            pass.setStencilConfig(outside);
+            drawInk(
+                rangeView(
+                    inkView, ink.vertexCount, range.inkStart, range.inkEnd),
+                range.inkEnd - range.inkStart);
           }
+          pass.setStencilReference(0);
           pass.setStencilConfig(gpu.StencilConfig());
           pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
           pass.setDepthWriteEnable(true);

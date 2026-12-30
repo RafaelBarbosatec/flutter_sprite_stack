@@ -154,7 +154,7 @@ Future<void> _exerciseRenderer() async {
             bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
         // Three quads, viewport, cutout, zero shift and four ink shifts.
         _expectEqual(renderer.lastUploadBytes,
-            i == 9 && persistent ? 80 : 3 * (instanced ? 176 : 576) + 80);
+            i == 9 && persistent ? 80 : 3 * (instanced ? 192 : 672) + 80);
       } finally {
         frame.dispose();
       }
@@ -195,6 +195,44 @@ Future<void> _exerciseRenderer() async {
     images.add(sceneImage);
     _expectEqual(renderer.lastSceneStats.drawn, 1);
     _expectEqual(sceneImage.width, 64);
+
+    // The front outline must still cover the rear body after the 8-bit
+    // stencil reference wraps. Extra opaque props share a distant footprint.
+    Future<ByteData> overlap(int copies) async {
+      final layered = SpriteStackScene(
+        camera: SpriteStackCamera.orbit(yaw: 0, pitch: 1.2, distance: 300),
+        zoom: 4,
+        objects: [
+          SpriteStackSceneObject(stack: background),
+          for (var i = 0; i < copies; i++)
+            SpriteStackSceneObject(
+              stack: background,
+              position: const SpriteStackPoint(8, 0, 1),
+            ),
+          SpriteStackSceneObject(
+            stack: foreground,
+            position: const SpriteStackPoint(0, 0, 3),
+            outlineColor: const ui.Color(0xFFFF00FF),
+          ),
+        ],
+      )..drawShadows = false;
+      final frame = renderer.renderScene(scene: layered, width: 96, height: 64);
+      images.add(frame);
+      _expectEqual(renderer.lastSceneStats.drawn, copies + 2);
+      return _pixels(frame);
+    }
+
+    final reference = await overlap(1);
+    final recycled = await overlap(257);
+    var inkPixels = 0;
+    for (var y = 0; y < 64; y++) {
+      for (var x = 0; x < 96; x++) {
+        final expected = _pixel(reference, 96, x, y);
+        if (expected == const ui.Color(0xFFFF00FF)) inkPixels++;
+        _expectEqual(_pixel(recycled, 96, x, y), expected);
+      }
+    }
+    if (inkPixels == 0) throw StateError('Missing front outline');
   } finally {
     for (final image in images) {
       image.dispose();

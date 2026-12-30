@@ -24,8 +24,8 @@ import 'scene_depth_projection.dart';
 /// ```
 ///
 /// The remaining aligned attributes carry the UV gradient, UV bounds and
-/// art-pixel grid used by the pixel-art shader. The stream is 96 bytes per
-/// vertex and follows the attribute order in `shaders/slice.vert`.
+/// art-pixel grid, followed by the scene depth plane. Each 112-byte vertex
+/// follows the attribute order in `shaders/slice.vert`.
 const int kSpriteStackVertexFloats = 28;
 
 /// How the GPU snaps sampling to the core's art-pixel grid.
@@ -137,7 +137,7 @@ class SliceQuadBatch {
   // Physical scene depth is scoped to a prop. Flat draws retain painter depth.
   SceneDepthProjection? _sceneDepth;
   double _baseZ = 0, _zScale = 1, _inverseNear = 1, _inverseFar = 0;
-  double _depthBias = 0;
+  double _depthBias = 0, _depthFactor = 1;
   ({double x, double y, double constant})? _plane;
 
   void setSceneDepth(
@@ -154,6 +154,7 @@ class SliceQuadBatch {
     _inverseNear = inverseNear;
     _inverseFar = inverseFar;
     _depthBias = bias;
+    if (projection != null) _depthFactor = 0.96 / (inverseNear - inverseFar);
     _plane = null;
   }
 
@@ -165,7 +166,7 @@ class SliceQuadBatch {
       _plane = (x: 0.0, y: 0.0, constant: -1.0);
       return;
     }
-    final factor = 0.96 / (_inverseNear - _inverseFar);
+    final factor = _depthFactor;
     _plane = (
       x: inverse.x * factor,
       y: inverse.y * factor,
@@ -1158,9 +1159,20 @@ class SliceQuadBatch {
     double rollPivot = 0,
   }) {
     final start = _length;
-    final key = _history == null || _sceneDepth != null
+    final projection = _sceneDepth;
+    final key = _history == null
         ? null
         : (
+            projection == null
+                ? null
+                : (
+                    projection.planeKey,
+                    _baseZ,
+                    _zScale,
+                    _inverseNear,
+                    _inverseFar,
+                    _depthBias
+                  ),
             stack,
             position,
             yaw,
@@ -1643,7 +1655,7 @@ class _PixelGrid {
   final List<double> values;
 }
 
-/// Layout of the 11 vec4s in instance.vert. Entry 43 selects local projection.
+/// Layout of the 12 vec4s in instance.vert. Entry 43 selects local projection.
 const int sliceInstanceFloats = 48;
 
 /// Renderer-only factory. The exported constructor always emits six vertices.
@@ -1651,6 +1663,49 @@ SliceQuadBatch instanceBatch(SpriteStackAtlas atlas, GpuPixelArt mode,
         {bool retain = false, bool tightEffects = false}) =>
     SliceQuadBatch._packed(
         atlas, mode, sliceInstanceFloats, retain, tightEffects);
+
+/// Conservative screen bounds for batching disjoint stencil silhouettes.
+/// Read the actual packed corners so roll, motion, groups and ink shifts are
+/// covered. Expanded streams keep the per-object fallback.
+Rect? instanceBounds(SliceQuadBatch batch, int start) {
+  if (!batch._instanced) return null;
+  final data = batch._vertices;
+  var left = double.infinity, top = double.infinity;
+  var right = double.negativeInfinity, bottom = double.negativeInfinity;
+  var shift = 0.0;
+  for (var i = start * sliceInstanceFloats;
+      i < batch._length;
+      i += sliceInstanceFloats) {
+    shift = math.max(shift, data[i + 30].abs());
+    if (data[i + 43] > 0.5) {
+      // Same local rectangle and two screen axes as instance.vert.
+      final x0 = data[i], y0 = data[i + 1], x1 = data[i + 2], y1 = data[i + 3];
+      final a = data[i + 8],
+          b = data[i + 9],
+          c = data[i + 10],
+          d = data[i + 11];
+      final x = data[i + 12], y = data[i + 13];
+      left = math.min(
+          left, x + math.min(a * x0, a * x1) + math.min(b * y0, b * y1));
+      right = math.max(
+          right, x + math.max(a * x0, a * x1) + math.max(b * y0, b * y1));
+      top = math.min(
+          top, y + math.min(c * x0, c * x1) + math.min(d * y0, d * y1));
+      bottom = math.max(
+          bottom, y + math.max(c * x0, c * x1) + math.max(d * y0, d * y1));
+    } else {
+      for (var j = i; j < i + 16; j += 4) {
+        left = math.min(left, data[j]);
+        right = math.max(right, data[j]);
+        top = math.min(top, data[j + 1]);
+        bottom = math.max(bottom, data[j + 1]);
+      }
+    }
+  }
+  // Leave one pixel of slack for float32 projection and rasterization.
+  final rect = Rect.fromLTRB(left, top, right, bottom).inflate(shift + 1);
+  return rect.isFinite ? rect : null;
+}
 
 int streamRevision(SliceQuadBatch batch) => batch._revision;
 

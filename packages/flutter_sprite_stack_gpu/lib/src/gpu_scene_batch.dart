@@ -151,7 +151,7 @@ class GpuSceneStats {
 /// tilts exactly like the CPU one. A prop with a `SpriteStackGroup`
 /// ([SpriteStackSceneObject.group]) goes through [SliceQuadBatch.addGroup],
 /// [SliceQuadBatch.addGroupInk] and [SliceQuadBatch.addGroupFootprint]: the
-/// parent and its children are merged into one depth band, one outline and one
+/// parent and its children share one outline and one
 /// union shadow, and the group's projected bounds are what the culling, the
 /// picking and the cutout window see.
 ///
@@ -176,32 +176,25 @@ class GpuSceneBatch {
   /// Masks for the ground shadows. With none, no shadow is emitted.
   final SpriteStackFootprintAtlas? footprints;
 
-  /// Paired body and ink record ranges for each outlined scene object.
+  /// Paired body and ink ranges. Disjoint consecutive objects share a mask.
   final outlineRanges =
       <({int bodyStart, int bodyEnd, int inkStart, int inkEnd})>[];
 
-  /// Share of a prop's depth band reserved for its outline, under the body:
-  /// the ink quads sit in the middle of this slot, the body slices above it.
-  ///
-  /// Reserving it on every prop keeps the bands stable frame to frame and
-  /// leaves ink of a nearer prop above the body of a farther one, which is the
-  /// painter order the CPU scene gives the ring.
+  /// Outline and shadow slots for the flat renderer's painter bands.
+  /// Scene slices use geometric depth instead.
   static const double inkBandFraction = 0.1;
-
-  /// Share of a prop's depth band reserved for its ground shadow, under the
-  /// outline slot: the shadow quad sits in the middle of this slot.
   static const double shadowBandFraction = 0.04;
 
   /// Projects [scene] for a viewport of [size] and appends one quad set per
   /// visible prop to [batch].
   ///
   /// Draws use the core scene's bounds-aware back-to-front ordering. Each
-  /// receives a depth band so GPU overlap follows the core painter order.
+  /// slice carries a camera-space depth plane for the GPU depth test.
   ///
   /// Pass [ink] to also get the outline quads of the props that draw one
   /// (`scene.drawOutlines`, `object.outline` and `scene.outlineMinimumPixels`,
   /// exactly as the core scene decides it). [ink] is a second batch drawn in a
-  /// pass before [batch], with its own pipeline.
+  /// pass after [batch], with its own pipeline.
   GpuSceneStats addScene(
     SpriteStackScene scene,
     Size size,
@@ -211,6 +204,7 @@ class GpuSceneBatch {
     SolidQuadBatch? particles,
   }) {
     outlineRanges.clear();
+    final maskBounds = <Rect>[];
     final drawables = <_SceneDraw>[];
     var behindCamera = 0;
     var culled = 0;
@@ -273,8 +267,7 @@ class GpuSceneBatch {
       }
     }
 
-    // Furthest first: the GPU draws in submission order and the depth band
-    // grows with the index, so a nearer prop always wins the depth test.
+    // Keep painter order for depth ties and translucent effects.
     drawables.sort((a, b) {
       final byDepth = b.projection.depth.compareTo(a.projection.depth);
       if (byDepth != 0) return byDepth;
@@ -583,10 +576,31 @@ class GpuSceneBatch {
       if (wantsInk &&
           ink.vertexCount > inkStart &&
           batch.vertexCount > bodyStart) {
+        // Preserve submission order. A gap could include a particle or an
+        // unoutlined body, which must never contribute to this mask.
+        final bodyRect = instanceBounds(batch, bodyStart);
+        final inkRect = instanceBounds(ink, inkStart);
+        final rect = bodyRect == null || inkRect == null
+            ? null
+            : bodyRect.expandToInclude(inkRect);
+        final previous = outlineRanges.lastOrNull;
+        final merge = previous != null &&
+            previous.bodyEnd == bodyStart &&
+            previous.inkEnd == inkStart &&
+            rect != null &&
+            maskBounds.isNotEmpty &&
+            maskBounds.length < 32 &&
+            !maskBounds.any(rect.overlaps);
+        if (merge) {
+          outlineRanges.removeLast();
+        } else {
+          maskBounds.clear();
+        }
+        if (rect != null) maskBounds.add(rect);
         outlineRanges.add((
-          bodyStart: bodyStart,
+          bodyStart: merge ? previous.bodyStart : bodyStart,
           bodyEnd: batch.vertexCount,
-          inkStart: inkStart,
+          inkStart: merge ? previous.inkStart : inkStart,
           inkEnd: ink.vertexCount
         ));
       }

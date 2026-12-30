@@ -7,7 +7,7 @@ frame_info;
 
 uniform InkShift { vec2 dir; } ink_shift;
 
-// Shared quad selector, followed by 11 vec4 attributes per slice.
+// Shared quad selector, followed by 12 vec4 attributes per slice.
 in vec2 corner;
 in vec4 topLeft;
 in vec4 topRight;

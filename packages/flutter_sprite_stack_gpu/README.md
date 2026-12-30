@@ -28,8 +28,8 @@ flutter run --profile --enable-flutter-gpu
 flutter run -d chrome --release
 ```
 
-The instanced path uses a shared six-vertex quad and 176 bytes per body
-slice, outline or footprint. The expanded path uses 576 bytes per quad.
+The instanced path uses a shared six-vertex quad and 192 bytes per body
+slice, outline or footprint. The expanded path uses 672 bytes per quad.
 The public `SliceQuadBatch.vertices` layout stays unchanged. The instanced
 shader requires 12 vertex attributes.
 
@@ -55,19 +55,18 @@ uniform payload, excluding padding, textures and the static quad.
 
 Add `--dart-define=RUN_GPU_BENCH=true --dart-define=BENCH_MATRIX=true`
 to include a moving-camera trial and separate outline/shadow trials.
-See [measurements and cache limits](validation/persistent.md).
+See [scene depth benchmarks](validation/scene-depth.md) and the
+[original cache measurements](validation/persistent.md).
 
 ## What it does
 
 - **One sprite atlas and instanced quads** per frame: every drawn
   cross-section of every stack becomes a screen-space quad
-  (`x, y, u, v, depth, cut, shift`). The bodies go in one draw, the outline in
-  four draws over the same stream (one per shift direction); the scene backdrop
-  (sky + ground) is one more buffer and one more draw in the same pass, and a
-  perspective ground texture one more.
-- **Depth instead of sorting**: each slice's depth comes from its lift, and each
-  stack gets a depth band from the painter order — slices, groups and neighbours
-  occlude each other at slice granularity, with no per-pixel loop in Dart.
+  with texture coordinates and depth data. Bodies share one draw. Scene
+  outlines use four shifted draws per stencil mask. Consecutive instanced
+  props with disjoint screen bounds can share a mask.
+- **Depth testing** uses an inverse camera-depth plane per slice in
+  `renderScene`. Flat draws retain their painter-order depth bands.
 - **Nearest sampling**: the fragment shader discards transparent texels, so the
   stepped silhouette survives.
 - **Core scenes on the GPU**: `renderScene` takes a core `SpriteStackScene` and
@@ -259,8 +258,7 @@ print(renderer.lastSceneStats); // drawn, culled, behind, slices, LOD saving
 `GpuSceneBatch` is the headless half: it projects `scene.objects` with
 `scene.projectObject` (the core scene's own math), applies the scene's
 thresholds (`minimumProjectedPixels`, `sliceLod`, `sliceLodPixels`,
-`object.sliceStep`), sorts back to front by camera depth and hands each prop a
-depth band. It returns the frame's stats and can be unit tested without a GPU.
+`object.sliceStep`), sorts back to front and computes the depth planes. It returns the frame's stats and can be unit tested without a GPU.
 
 Properties are anchored on their footprint centre
 (`SpriteStackAnchor.footprintCentre`), like the CPU scene, and
@@ -301,12 +299,11 @@ viewport exactly like the core scene, using
 `SpriteStackScene.projectPoint`). The counters land in
 `renderer.lastSceneStats.groundCells` / `groundLines` / `sky`.
 
-The outline is a second batch and a second pipeline in that same pass: every
-drawn slice of a prop that wants one is written four more times (shifted by
-`projection.scale` pixels in ±x and ±y) with the prop's `outlineColor`, in a
-depth slot reserved under the body slices — so ink covers the props behind,
-is covered by its own art, and the counters show up as
-`renderer.lastSceneStats.outlined` / `inkQuads`.
+After the bodies, the renderer marks each silhouette in the stencil buffer
+and draws its outline in four directions outside that mask. The scene depth
+test keeps nearer surfaces in front. The renderer clears used masks in one
+draw before reusing the 255 nonzero stencil IDs. See
+`renderer.lastSceneStats.outlined` and `inkQuads` for object and slice counts.
 
 The perspective ground texture (`SpriteStackGroundTextureMode.perspective`) is
 drawn the way the core scene draws it: instead of cells, `GpuBackdropBatch`
@@ -397,7 +394,7 @@ sparks.emit(
 scene.update(dt);
 ```
 
-The projection, the culling and the depth placement are the core painter's:
+Particle projection and culling use the scene camera.
 
 - **Pixel particles** become one solid quad each in a stream the renderer draws
   after the bodies. They are translucent, so they cannot ride the body stream
@@ -409,8 +406,8 @@ The projection, the culling and the depth placement are the core painter's:
   between, with the camera's yaw plus the particle's spin and its fade-out as
   the core's slice dissolve (`SliceCut`) — no alpha fade, the pixel grid
   survives.
-- Both kinds get a depth band just under the prop they are behind, so smoke
-  behind a house is occluded by it, and `lastSceneStats.particles` counts them.
+- Both kinds use the same inverse-depth range as props. The particle count
+  is available in `lastSceneStats.particles`.
 
 Caveat: the two kinds live in different pipelines, so they do not interleave
 *with each other* — a pixel particle always blends over a stack particle at the

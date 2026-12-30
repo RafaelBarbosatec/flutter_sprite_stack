@@ -5,12 +5,62 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+import 'package:flutter_sprite_stack_gpu/src/scene_depth_projection.dart';
 import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
     show streamRevision, instanceBatch, sliceInstanceFloats;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('scene ranges reuse equivalent planes and invalidate depth changes',
+      () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    final camera = SpriteStackCamera.orbit(pitch: 0.6, distance: 100);
+    void frame({double base = 0, double far = 0, double bias = 0}) {
+      final projection = SceneDepthProjection(
+        basis: camera.basis,
+        viewport: const ui.Size(100, 100),
+        focalLength: 100,
+        near: camera.near,
+      );
+      void build(SliceQuadBatch target) {
+        target
+          ..clear()
+          ..setSceneDepth(projection, baseZ: base, inverseFar: far, bias: bias)
+          ..addStack(stack, position: const ui.Offset(50, 50))
+          ..setSceneDepth(null);
+      }
+
+      build(batch);
+      final fresh = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+      build(fresh);
+      expect(batch.vertices, orderedEquals(fresh.vertices));
+    }
+
+    frame();
+    var revision = streamRevision(batch);
+    frame();
+    expect(streamRevision(batch), revision);
+    camera.pitch = 0.7;
+    frame();
+    expect(streamRevision(batch), greaterThan(revision));
+    revision = streamRevision(batch);
+    frame(base: 1);
+    expect(streamRevision(batch), greaterThan(revision));
+    revision = streamRevision(batch);
+    frame(base: 1, far: 0.001);
+    expect(streamRevision(batch), greaterThan(revision));
+    revision = streamRevision(batch);
+    frame(base: 1, far: 0.001, bias: -0.00001);
+    expect(streamRevision(batch), greaterThan(revision));
+  });
 
   test('retained ranges invalidate independently, including LOD and motion',
       () async {

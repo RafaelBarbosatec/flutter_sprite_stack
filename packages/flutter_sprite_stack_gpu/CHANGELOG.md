@@ -9,6 +9,9 @@
 - Enable GPU instancing, persistent geometry, shader projection for snapped
   slices and tighter outline and footprint bounds by default. Rebuild with
   `--dart-define=SPRITE_STACK_INSTANCING=false` for the expanded path.
+- Resolve scene occlusion using per-slice depth planes. The expanded vertex
+  layout now has 28 floats. Reuse unchanged scene geometry, share outline
+  masks across disjoint instanced props and recycle stencil IDs in batches.
 - Reuse frame uniforms and size new staging blocks for the incoming payload.
   Add `lastUploadBytes` and extend Stress with camera and effect measurements.
 - Route the existing GPU renderer through Scene Core with the Flutter Scene
