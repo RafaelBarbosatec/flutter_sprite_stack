@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'footprint_atlas.dart';
+import 'scene_depth_projection.dart';
 
 /// Floats per vertex of the sprite-stack vertex stream:
 ///
@@ -25,7 +26,7 @@ import 'footprint_atlas.dart';
 /// The remaining aligned attributes carry the UV gradient, UV bounds and
 /// art-pixel grid used by the pixel-art shader. The stream is 96 bytes per
 /// vertex and follows the attribute order in `shaders/slice.vert`.
-const int kSpriteStackVertexFloats = 24;
+const int kSpriteStackVertexFloats = 28;
 
 /// How the GPU snaps sampling to the core's art-pixel grid.
 ///
@@ -132,6 +133,53 @@ class SliceQuadBatch {
   SliceQuadBatch._packed(
       this.atlas, this.pixelArt, this._stride, bool retain, this._tightEffects)
       : _history = retain ? _History() : null;
+
+  // Physical scene depth is scoped to a prop. Flat draws retain painter depth.
+  SceneDepthProjection? _sceneDepth;
+  double _baseZ = 0, _zScale = 1, _inverseNear = 1, _inverseFar = 0;
+  double _depthBias = 0;
+  ({double x, double y, double constant})? _plane;
+
+  void setSceneDepth(
+    SceneDepthProjection? projection, {
+    double baseZ = 0,
+    double zScale = 1,
+    double inverseNear = 1,
+    double inverseFar = 0,
+    double bias = 0,
+  }) {
+    _sceneDepth = projection;
+    _baseZ = baseZ;
+    _zScale = zScale;
+    _inverseNear = inverseNear;
+    _inverseFar = inverseFar;
+    _depthBias = bias;
+    _plane = null;
+  }
+
+  void _slicePlane(double z) {
+    final projection = _sceneDepth;
+    if (projection == null) return;
+    final inverse = projection.inverseDepthPlane(_baseZ + z * _zScale);
+    if (inverse == null) {
+      _plane = (x: 0.0, y: 0.0, constant: -1.0);
+      return;
+    }
+    final factor = 0.96 / (_inverseNear - _inverseFar);
+    _plane = (
+      x: inverse.x * factor,
+      y: inverse.y * factor,
+      constant: 0.02 + (inverse.constant - _inverseFar) * factor + _depthBias,
+    );
+  }
+
+  void _writePlane(Float32List data, int offset) {
+    final plane = _plane;
+    data[offset] = plane?.x ?? 0;
+    data[offset + 1] = plane?.y ?? 0;
+    data[offset + 2] = plane?.constant ?? 0;
+    data[offset + 3] = plane == null ? 0 : 1;
+  }
 
   final _History? _history;
   final bool _tightEffects;
@@ -412,7 +460,7 @@ class SliceQuadBatch {
   }) {
     _cutout = cutout ? 1 : 0;
     final start = _length;
-    final key = _history == null
+    final key = _history == null || _sceneDepth != null
         ? null
         : (
             stack,
@@ -896,6 +944,7 @@ class SliceQuadBatch {
     required bool ink,
     required _Roll? roll,
   }) {
+    _slicePlane(piece.z + piece.partScale * 0.5);
     final stack = piece.stack;
     final bounds = stack.sliceBoundsFor(piece.slice, frame: piece.frame);
     if (bounds == null) return;
@@ -1109,7 +1158,7 @@ class SliceQuadBatch {
     double rollPivot = 0,
   }) {
     final start = _length;
-    final key = _history == null
+    final key = _history == null || _sceneDepth != null
         ? null
         : (
             stack,
@@ -1195,6 +1244,7 @@ class SliceQuadBatch {
       // The outline ring is computed from whole slices: a slice dissolved by
       // the cut's dither has no ring of its own to ink.
       if (ink && visibility < 1) continue;
+      _slicePlane(z + 0.5);
       final bounds = stack.sliceBoundsFor(z, frame: frameIndex);
       if (bounds == null) continue;
       final source = atlas.sliceRect(stack, slice: z, frame: frameIndex);
@@ -1267,6 +1317,7 @@ class SliceQuadBatch {
           data[at + 41] = anchorY;
           data[at + 42] = scale * pixelArt.cellFactor;
           data[at + 43] = 1;
+          _writePlane(data, at + 44);
           _length += _stride;
           if (ink) {
             _inkQuadCount++;
@@ -1460,6 +1511,7 @@ class SliceQuadBatch {
         _vertices[at + 32 + i] = grid == null ? 0 : grid.values[i];
       }
       _vertices[at + 43] = 0;
+      _writePlane(_vertices, at + 44);
       _length += sliceInstanceFloats;
       return;
     }
@@ -1479,10 +1531,11 @@ class SliceQuadBatch {
     _length = at + _stride;
     _vertices[at + 11] = _grid == null ? 0 : artX;
     final grid = _grid;
-    for (var i = 12; i < kSpriteStackVertexFloats; i++) {
+    for (var i = 12; i < 24; i++) {
       _vertices[at + i] = grid == null ? 0 : grid.values[i - 12];
     }
     if (grid != null) _vertices[at + 23] = artY;
+    _writePlane(_vertices, at + 24);
   }
 
   /// The screen-space tilt of `roll` about the pivot `rollPivot` of the way up
@@ -1591,7 +1644,7 @@ class _PixelGrid {
 }
 
 /// Layout of the 11 vec4s in instance.vert. Entry 43 selects local projection.
-const int sliceInstanceFloats = 44;
+const int sliceInstanceFloats = 48;
 
 /// Renderer-only factory. The exported constructor always emits six vertices.
 SliceQuadBatch instanceBatch(SpriteStackAtlas atlas, GpuPixelArt mode,

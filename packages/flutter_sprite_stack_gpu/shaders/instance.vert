@@ -20,6 +20,8 @@ in vec4 layer;
 in vec4 uvGradient;
 in vec4 uvBounds;
 in vec4 artGrid;
+// Affine inverse-camera-depth plane for the scene, or zero for flat draws.
+in vec4 depthPlane;
 
 out vec4 v_color;
 out vec2 v_uv;
@@ -57,5 +59,7 @@ void main() {
     (p.x / frame_info.viewport.x) * 2.0 - 1.0,
     1.0 - (p.y / frame_info.viewport.y) * 2.0
   );
-  gl_Position = vec4(clip, layer.x, 1.0);
+  float depth = depthPlane.w > 0.5
+      ? dot(depthPlane.xyz, vec3(point.xy, 1.0)) : layer.x;
+  gl_Position = vec4(clip, depth, 1.0);
 }

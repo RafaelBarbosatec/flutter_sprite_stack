@@ -39,6 +39,7 @@ const _instanceNames = [
   'uvGradient',
   'uvBounds',
   'artGrid',
+  'depthPlane',
 ];
 
 final _instanceLayout = gpu.VertexLayout(buffers: [
@@ -675,6 +676,7 @@ class SpriteStackGpuRenderer {
     return _submit(
       batch: batch,
       ink: ink,
+      outlineRanges: sceneBatch.outlineRanges,
       shadows: shadows,
       backdrop: backdrop,
       floor: floor,
@@ -703,6 +705,8 @@ class SpriteStackGpuRenderer {
   ui.Image _submit({
     required SliceQuadBatch batch,
     SliceQuadBatch? ink,
+    List<({int bodyStart, int bodyEnd, int inkStart, int inkEnd})>?
+        outlineRanges,
     SliceQuadBatch? shadows,
     SolidQuadBatch? backdrop,
     GroundQuadBatch? floor,
@@ -876,46 +880,10 @@ class SpriteStackGpuRenderer {
         _drawSlices(pass, shadows);
       }
 
-      // The outline quads go next, in their own pipeline: the ink colour comes
-      // from the vertex and only the texel's alpha is sampled, and their depth
-      // sits between the body slices of the props behind and the ones they
-      // belong to.
-      if (hasInk) {
-        pass.clearBindings();
-        final inkView = _inkStorage.upload(host, ink);
-        pass.bindPipeline(_inkPipeline!);
-        _bindSlices(pass, inkView);
-        pass.bindUniform(
-          _vertexShader!.getUniformSlot(_kFrameInfoUniform),
-          frameInfo,
-        );
-        pass.bindUniform(
-          _inkFragmentShader!.getUniformSlot(_kCutoutUniform),
-          cutoutView,
-        );
-        pass.bindTexture(
-          _inkFragmentShader!.getUniformSlot(_kTextureUniform),
-          _atlasTexture!,
-          sampler: _spriteSampler,
-        );
-        // The ring is the union of four copies of every slice, shifted one art
-        // pixel along +-x and +-y. The stream carries one quad per slice with
-        // the shift in its vertex attribute; the four draws only change the
-        // direction uniform, so the vertex work is a quarter of the four
-        // copies and the GPU does the same fragments.
-        final shiftSlot = _vertexShader!.getUniformSlot(_kInkShiftUniform);
-        for (final shift in _shifts) {
-          pass.bindUniform(
-            shiftSlot,
-            host.emplace(shift),
-          );
-          _drawSlices(pass, ink);
-        }
-      }
-
+      late final bodyView = _bodyStorage.upload(host, batch);
       if (!batch.isEmpty) {
         pass.clearBindings();
-        final vertexView = _bodyStorage.upload(host, batch);
+        final vertexView = bodyView;
         pass.bindPipeline(_pipeline!);
         _bindSlices(pass, vertexView);
         pass.bindUniform(
@@ -936,6 +904,134 @@ class SpriteStackGpuRenderer {
           sampler: _spriteSampler,
         );
         _drawSlices(pass, batch);
+      }
+
+      // Each outlined object gets a temporary stencil silhouette. This is
+      // independent of its depth and of other objects (including the floor).
+      // The ink is depth tested against the completed scene as usual.
+      if (hasInk) {
+        final inkView = _inkStorage.upload(host, ink);
+        void bindBodyMask() {
+          pass.clearBindings();
+          pass.bindPipeline(_pipeline!);
+          pass.bindUniform(
+              _vertexShader!.getUniformSlot(_kFrameInfoUniform), frameInfo);
+          pass.bindUniform(
+              _vertexShader!.getUniformSlot(_kInkShiftUniform), zeroShift);
+          pass.bindUniform(
+              _fragmentShader!.getUniformSlot(_kCutoutUniform), cutoutView);
+          pass.bindTexture(
+              _fragmentShader!.getUniformSlot(_kTextureUniform), _atlasTexture!,
+              sampler: _spriteSampler);
+        }
+
+        void bindInk() {
+          pass.clearBindings();
+          pass.bindPipeline(_inkPipeline!);
+          pass.bindUniform(
+              _vertexShader!.getUniformSlot(_kFrameInfoUniform), frameInfo);
+          pass.bindUniform(
+              _inkFragmentShader!.getUniformSlot(_kCutoutUniform), cutoutView);
+          pass.bindTexture(_inkFragmentShader!.getUniformSlot(_kTextureUniform),
+              _atlasTexture!,
+              sampler: _spriteSampler);
+        }
+
+        void drawInk(gpu.BufferView view, int count) {
+          _bindSlices(pass, view);
+          final slot = _vertexShader!.getUniformSlot(_kInkShiftUniform);
+          for (final shift in _shifts) {
+            pass.bindUniform(slot, host.emplace(shift));
+            if (_instancing) {
+              pass.draw(6, instanceCount: count);
+            } else {
+              pass.draw(count);
+            }
+          }
+        }
+
+        if (outlineRanges == null) {
+          // Flat draws have painter depth bands, with ink behind their body.
+          bindInk();
+          drawInk(inkView, ink.vertexCount);
+        } else {
+          final normalBlend = gpu.ColorBlendEquation(
+            colorBlendOperation: gpu.BlendOperation.add,
+            sourceColorBlendFactor: gpu.BlendFactor.sourceAlpha,
+            destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+            alphaBlendOperation: gpu.BlendOperation.add,
+            sourceAlphaBlendFactor: gpu.BlendFactor.one,
+            destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+          );
+          final preserveColor = gpu.ColorBlendEquation(
+            colorBlendOperation: gpu.BlendOperation.add,
+            sourceColorBlendFactor: gpu.BlendFactor.zero,
+            destinationColorBlendFactor: gpu.BlendFactor.one,
+            alphaBlendOperation: gpu.BlendOperation.add,
+            sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+            destinationAlphaBlendFactor: gpu.BlendFactor.one,
+          );
+          gpu.BufferView rangeView(
+              gpu.BufferView view, int total, int start, int end) {
+            final stride = view.lengthInBytes ~/ total;
+            return gpu.BufferView(view.buffer,
+                offsetInBytes: view.offsetInBytes + start * stride,
+                lengthInBytes: (end - start) * stride);
+          }
+
+          void drawRange(int count) {
+            if (_instancing) {
+              pass.draw(6, instanceCount: count);
+            } else {
+              pass.draw(count);
+            }
+          }
+
+          for (final range in outlineRanges) {
+            final body = rangeView(
+                bodyView, batch.vertexCount, range.bodyStart, range.bodyEnd);
+            final ring = rangeView(
+                inkView, ink.vertexCount, range.inkStart, range.inkEnd);
+            final bodyCount = range.bodyEnd - range.bodyStart;
+            bindBodyMask();
+            _bindSlices(pass, body);
+            pass.setDepthWriteEnable(false);
+            pass.setDepthCompareOperation(gpu.CompareFunction.always);
+            pass.setColorBlendEquation(preserveColor);
+            pass.setStencilReference(1);
+            pass.setStencilConfig(gpu.StencilConfig(
+              depthStencilPassOperation:
+                  gpu.StencilOperation.setToReferenceValue,
+            ));
+            drawRange(bodyCount);
+
+            bindInk();
+            pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
+            pass.setDepthWriteEnable(true);
+            pass.setColorBlendEquation(normalBlend);
+            pass.setStencilReference(0);
+            pass.setStencilConfig(gpu.StencilConfig(
+              compareFunction: gpu.CompareFunction.equal,
+              writeMask: 0,
+            ));
+            drawInk(ring, range.inkEnd - range.inkStart);
+
+            // Clear just this object's mask before reusing the stencil.
+            bindBodyMask();
+            _bindSlices(pass, body);
+            pass.setDepthWriteEnable(false);
+            pass.setDepthCompareOperation(gpu.CompareFunction.always);
+            pass.setColorBlendEquation(preserveColor);
+            pass.setStencilConfig(gpu.StencilConfig(
+              depthStencilPassOperation: gpu.StencilOperation.zero,
+            ));
+            drawRange(bodyCount);
+          }
+          pass.setStencilConfig(gpu.StencilConfig());
+          pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
+          pass.setDepthWriteEnable(true);
+          pass.setColorBlendEquation(normalBlend);
+        }
       }
 
       // Pixel particles last, as solid quads. They are translucent, so they

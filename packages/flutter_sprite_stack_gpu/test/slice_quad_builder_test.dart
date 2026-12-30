@@ -212,14 +212,17 @@ void main() {
         final xyuv = start + 4 * corner;
         final art = start + 16 + 2 * corner;
         final grid = packed[start + 42] > 0;
-        expect([
-          ...packed.getRange(start + 24, start + 28),
-          ...packed.getRange(xyuv, xyuv + 4),
-          ...packed.getRange(start + 28, start + 31),
-          grid ? packed[art] : 0.0,
-          ...packed.getRange(start + 32, start + 43),
-          grid ? packed[art + 1] : 0.0,
-        ], expanded.sublist(i * 24, i * 24 + 24));
+        expect(
+            [
+              ...packed.getRange(start + 24, start + 28),
+              ...packed.getRange(xyuv, xyuv + 4),
+              ...packed.getRange(start + 28, start + 31),
+              grid ? packed[art] : 0.0,
+              ...packed.getRange(start + 32, start + 43),
+              grid ? packed[art + 1] : 0.0,
+            ],
+            expanded.sublist(i * kSpriteStackVertexFloats,
+                i * kSpriteStackVertexFloats + 24));
       }
       instances
         ..clear()

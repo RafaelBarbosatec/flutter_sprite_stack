@@ -6,6 +6,7 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'footprint_atlas.dart';
 import 'gpu_backdrop_batch.dart';
 import 'slice_quad_builder.dart';
+import 'scene_depth_projection.dart';
 import 'solid_quad_batch.dart';
 
 /// Counters for one [GpuSceneBatch.addScene] call, the same shape as the core
@@ -175,6 +176,10 @@ class GpuSceneBatch {
   /// Masks for the ground shadows. With none, no shadow is emitted.
   final SpriteStackFootprintAtlas? footprints;
 
+  /// Paired body and ink record ranges for each outlined scene object.
+  final outlineRanges =
+      <({int bodyStart, int bodyEnd, int inkStart, int inkEnd})>[];
+
   /// Share of a prop's depth band reserved for its outline, under the body:
   /// the ink quads sit in the middle of this slot, the body slices above it.
   ///
@@ -205,6 +210,7 @@ class GpuSceneBatch {
     SliceQuadBatch? shadows,
     SolidQuadBatch? particles,
   }) {
+    outlineRanges.clear();
     final drawables = <_SceneDraw>[];
     var behindCamera = 0;
     var culled = 0;
@@ -288,22 +294,64 @@ class GpuSceneBatch {
     final count = drawables.length;
     final stride = count == 0 ? 0.0 : 0.96 / count;
     final camera = scene.camera;
+    final depthProjection = SceneDepthProjection(
+      basis: camera.basis,
+      viewport: size,
+      focalLength: scene.zoom * camera.distance,
+      near: camera.near,
+    );
+    // One camera-space range for every prop. Bounds include slice height and
+    // group children so depth remains comparable across all submitted quads.
+    var nearDepth = double.infinity, farDepth = camera.near + 1;
+    for (final draw in drawables) {
+      final object = draw.object;
+      final stack = object.stack;
+      var radius = stack.sliceWidth +
+          stack.sliceHeight +
+          stack.sliceCount * object.spacing.abs();
+      final group = object.group;
+      if (group != null) {
+        for (final child in group.children) {
+          radius += child.offset.distance +
+              child.elevation.abs() * object.spacing.abs() +
+              child.scale.abs() *
+                  (child.stack.sliceWidth +
+                      child.stack.sliceHeight +
+                      child.stack.sliceCount * object.spacing.abs());
+        }
+      }
+      radius = (radius * object.scale.abs() + 4) * 2;
+      nearDepth = math.min(nearDepth, draw.projection.depth - radius);
+      farDepth = math.max(farDepth, draw.projection.depth + radius);
+    }
     final projected = _projectParticles(scene, size);
+    for (final particle in projected) {
+      final radius = particle.stack == null
+          ? 1.0
+          : (particle.stack!.sliceWidth +
+                      particle.stack!.sliceHeight +
+                      particle.stack!.sliceCount) *
+                  particle.size *
+                  2 +
+              4;
+      nearDepth = math.min(nearDepth, particle.depth - radius);
+      farDepth = math.max(farDepth, particle.depth + radius);
+    }
+    nearDepth =
+        math.max(camera.near, nearDepth.isFinite ? nearDepth : camera.near);
+    farDepth = math.max(nearDepth + 1, farDepth);
+    final inverseNear = 1 / nearDepth, inverseFar = 1 / farDepth;
     var particleCount = 0;
     final stackParticles = <_ParticleDraw>[];
     if (projected.isNotEmpty) {
       // Far to near, exactly like the props, and each one gets a depth just
       // under the prop it is behind: `sliceStep`-free `bandFor` below.
       projected.sort((a, b) => b.depth.compareTo(a.depth));
-      final bandStride = count == 0 ? 0.96 : stride;
       for (final particle in projected) {
-        var ahead = 0;
-        while (ahead < count &&
-            drawables[ahead].projection.depth > particle.depth) {
-          ahead++;
-        }
-        particle.band = kGpuPropDepthLow + (ahead + 0.004) * bandStride;
-        particle.bandWidth = bandStride * 0.01;
+        particle.band = 0.02 +
+            0.96 *
+                ((1 / particle.depth - inverseFar) /
+                    (inverseNear - inverseFar));
         particleCount++;
         if (particle.stack != null) {
           stackParticles.add(particle);
@@ -327,7 +375,8 @@ class GpuSceneBatch {
       // before it, the same place the core painter flushes them.
       while (stackCursor < stackParticles.length &&
           stackParticles[stackCursor].depth >= drawables[i].projection.depth) {
-        _emitStackParticle(batch, stackParticles[stackCursor], camera);
+        _emitStackParticle(batch, stackParticles[stackCursor], camera,
+            depthProjection, inverseNear, inverseFar);
         stackCursor++;
       }
       final draw = drawables[i];
@@ -344,7 +393,7 @@ class GpuSceneBatch {
           shadows!,
           object,
           projection,
-          bandLow + stride * shadowBandFraction * 0.5,
+          0.01,
           scene,
           footprintAtlas!,
         );
@@ -379,7 +428,7 @@ class GpuSceneBatch {
             position: projection.position,
             uvRect: footprintAtlas.uvRectFor(object.stack, frame: object.frame),
             color: object.shadowColor,
-            depth: bandLow + stride * shadowBandFraction * 0.5,
+            depth: 0.01,
             yaw: projection.yaw,
             pitch: projection.pitch,
             scale: projection.scale,
@@ -398,7 +447,7 @@ class GpuSceneBatch {
             position: projection.position,
             footprints: footprintAtlas,
             color: object.shadowColor,
-            depth: bandLow + stride * shadowBandFraction * 0.5,
+            depth: 0.01,
             yaw: projection.yaw,
             pitch: projection.pitch,
             scale: projection.scale,
@@ -418,7 +467,23 @@ class GpuSceneBatch {
       // `shadow: only` draws the shadow and nothing else, like the core.
       if (object.shadow == SpriteStackShadowMode.only) continue;
 
-      if (ink != null && _wantsOutline(scene, object, projection)) {
+      // Body and ink use the same geometric depth. The ink is biased
+      // behind its surface by a small amount to avoid self-occlusion.
+      batch.setSceneDepth(depthProjection,
+          baseZ: object.position.z,
+          zScale: object.scale * object.spacing,
+          inverseNear: inverseNear,
+          inverseFar: inverseFar);
+      ink?.setSceneDepth(depthProjection,
+          baseZ: object.position.z,
+          zScale: object.scale * object.spacing,
+          inverseNear: inverseNear,
+          inverseFar: inverseFar,
+          bias: -0.00001);
+      final bodyStart = batch.vertexCount;
+      final inkStart = ink?.vertexCount ?? 0;
+      final wantsInk = ink != null && _wantsOutline(scene, object, projection);
+      if (wantsInk) {
         final group = object.group;
         if (group == null) {
           ink.addInk(
@@ -515,10 +580,23 @@ class GpuSceneBatch {
           cutout: cut,
         );
       }
+      if (wantsInk &&
+          ink.vertexCount > inkStart &&
+          batch.vertexCount > bodyStart) {
+        outlineRanges.add((
+          bodyStart: bodyStart,
+          bodyEnd: batch.vertexCount,
+          inkStart: inkStart,
+          inkEnd: ink.vertexCount
+        ));
+      }
+      batch.setSceneDepth(null);
+      ink?.setSceneDepth(null);
     }
 
     while (stackCursor < stackParticles.length) {
-      _emitStackParticle(batch, stackParticles[stackCursor], camera);
+      _emitStackParticle(batch, stackParticles[stackCursor], camera,
+          depthProjection, inverseNear, inverseFar);
       stackCursor++;
     }
 
@@ -578,6 +656,9 @@ class GpuSceneBatch {
     SliceQuadBatch batch,
     _ParticleDraw particle,
     SpriteStackCamera camera,
+    SceneDepthProjection projection,
+    double inverseNear,
+    double inverseFar,
   ) {
     final stack = particle.stack;
     if (stack == null) return;
@@ -589,6 +670,11 @@ class GpuSceneBatch {
       final remaining = ((1 - particle.progress) / fadeOut).clamp(0.0, 1.0);
       cut = SliceCut(top: sliceCount * remaining);
     }
+    batch.setSceneDepth(projection,
+        baseZ: particle.worldZ,
+        zScale: particle.size,
+        inverseNear: inverseNear,
+        inverseFar: inverseFar);
     batch.addStack(
       stack,
       position: Offset(particle.x, particle.y),
@@ -602,6 +688,7 @@ class GpuSceneBatch {
       depthHigh: particle.band + particle.bandWidth,
       cut: cut,
     );
+    batch.setSceneDepth(null);
   }
 
   /// Projects the scene's particles the way the core scene does: same camera
@@ -643,6 +730,7 @@ class GpuSceneBatch {
         y: sy,
         scale: scale,
         depth: depth,
+        worldZ: position.z,
         size: particle.size,
         color: particle.color,
         angle: particle.angle,
@@ -849,6 +937,7 @@ class _ParticleDraw {
     required this.y,
     required this.scale,
     required this.depth,
+    required this.worldZ,
     required this.size,
     required this.color,
     required this.angle,
@@ -866,6 +955,7 @@ class _ParticleDraw {
 
   /// Camera-space depth, the key both streams are sorted by.
   final double depth;
+  final double worldZ;
 
   /// Art pixels (pixel kind) or art scale (stack kind).
   final double size;

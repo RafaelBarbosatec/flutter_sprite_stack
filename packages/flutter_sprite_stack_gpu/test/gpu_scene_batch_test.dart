@@ -56,6 +56,7 @@ void main() {
         );
       expect(batch.vertexCount, reference.vertexCount);
       for (var i = 0; i < batch.vertices.length; i++) {
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -265,7 +266,8 @@ void main() {
 
       final batch = SliceQuadBatch(atlas);
       final ink = SliceQuadBatch(atlas);
-      final stats = GpuSceneBatch(atlas).addScene(
+      final builder = GpuSceneBatch(atlas);
+      final stats = builder.addScene(
         scene,
         size,
         batch,
@@ -273,6 +275,14 @@ void main() {
       );
 
       expect(stats.outlined, 1);
+      expect(builder.outlineRanges, [
+        (
+          bodyStart: 0,
+          bodyEnd: batch.vertexCount,
+          inkStart: 0,
+          inkEnd: ink.vertexCount
+        ),
+      ]);
       // Two slices, one quad each: the four shifted copies are the pass's
       // four draws, and the shift rides in the vertex.
       expect(stats.inkQuads, 2);
@@ -453,8 +463,7 @@ void main() {
       expect(shadows.vertexCount, 6);
 
       const stride = 0.96;
-      final shadowDepth =
-          kGpuPropDepthLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
+      const shadowDepth = 0.01;
       final inkDepth =
           kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction * 0.5;
       for (var vertex = 0; vertex < shadows.vertexCount; vertex++) {
@@ -521,8 +530,7 @@ void main() {
           position: projection.position,
           uvRect: footprints.uvRectFor(stack),
           color: object.shadowColor,
-          depth:
-              kGpuPropDepthLow + 0.96 * GpuSceneBatch.shadowBandFraction * 0.5,
+          depth: 0.01,
           yaw: projection.yaw,
           pitch: projection.pitch,
           scale: projection.scale,
@@ -843,6 +851,7 @@ void main() {
         );
       expect(batch.vertices.length, reference.vertices.length);
       for (var i = 0; i < batch.vertices.length; i++) {
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -929,6 +938,7 @@ void main() {
         );
       expect(batch.vertices.length, reference.vertices.length);
       for (var i = 0; i < batch.vertices.length; i++) {
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -991,8 +1001,7 @@ void main() {
       expect(v[3], closeTo(1, 1e-6));
     });
 
-    test('a particle gets a depth band between the props it sits between',
-        () async {
+    test('particles use the same camera depth as scene props', () async {
       final stack = await _stack([0xFFFF0000]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
       addTearDown(() {
@@ -1031,18 +1040,15 @@ void main() {
       final pixels = SolidQuadBatch();
       GpuSceneBatch(atlas).addScene(scene, size, batch, particles: pixels);
 
-      // Sorted far to near: the far particle's band sits under the prop's body
-      // (so the depth test hides it there) and the near one's over the prop's
-      // whole band (so it paints in front).
-      const stride = 0.96;
-      final bodyLow = kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction;
+      // All streams share the same inverse-camera-depth mapping.
       final farDepth = pixels.vertices[6];
       final nearDepth =
           pixels.vertices[kSolidVerticesPerQuad * kSolidVertexFloats + 6];
-      expect(farDepth, closeTo(kGpuPropDepthLow + 0.004 * stride, 1e-6));
-      expect(nearDepth, closeTo(kGpuPropDepthLow + 1.004 * stride, 1e-6));
-      expect(farDepth, lessThan(bodyLow));
-      expect(nearDepth, greaterThan(kGpuPropDepthLow + stride));
+      final bodyDepth = batch.vertices[24] * (size.width / 2) +
+          batch.vertices[25] * (size.height / 2) +
+          batch.vertices[26];
+      expect(farDepth, lessThan(bodyDepth));
+      expect(nearDepth, greaterThan(bodyDepth));
       final propDepth = scene.projectObject(object, size)!.depth;
       expect(scene.camera.basis.depthOf(forward * 10), greaterThan(propDepth));
       expect(scene.camera.basis.depthOf(forward * -10), lessThan(propDepth));
@@ -1151,8 +1157,7 @@ void main() {
       expect(shadows.footprintQuadCount, 1);
 
       const stride = 0.96 / 2;
-      final shadowDepth =
-          kGpuPropDepthLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
+      const shadowDepth = 0.01;
       final bodyLow =
           kGpuPropDepthLow + stride + stride * GpuSceneBatch.inkBandFraction;
       for (var vertex = 0; vertex < shadows.vertexCount; vertex++) {
