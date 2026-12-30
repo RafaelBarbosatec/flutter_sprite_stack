@@ -228,9 +228,11 @@ The geometry half can be reused without the GPU:
 ```dart
 final batch = SliceQuadBatch(atlas)
   ..addStack(car, position: const ui.Offset(120, 200), yaw: 0.4);
-// batch.vertices: vertexCount * kSpriteStackVertexFloats floats (24)
+// batch.vertices: vertexCount * kSpriteStackVertexFloats floats (28)
 // (r, g, b, a, x, y, u, v, depth, cut, shift, artX,
-//  uvGradient[4], uvBounds[4], artGrid[4])
+//  uvGradient[4], uvBounds[4], artGrid[4], depthPlane[4])
+// depthPlane is the affine inverse-camera-depth plane for scene draws,
+// or zero for flat draws (which keep their painter depth in `depth`).
 ```
 
 ## Scene

@@ -18,6 +18,15 @@
 - Add a web example shell and browser GPU smoke coverage; release GPU textures
   and staging buffers through the backend when retired. Explicit nearest
   sampling preserves pixel-art edges on WebGL2 as on Impeller.
+- **Vertex stream is 28 floats (112 bytes).** Every vertex carries a fourth
+  vec4 — the affine inverse-camera-depth plane scene draws use for per-fragment
+  depth (zero for flat draws, which keep their painter depth). The instanced
+  record is 48 floats; stride by `kSpriteStackVertexFloats` / the internal
+  `sliceInstanceFloats` instead of hard-coded counts.
+- **Scene depth is geometric.** `GpuSceneBatch` now maps each slice's plane to
+  camera depth (shader-interpolated) instead of painter bands, so intersecting
+  props resolve per pixel in the depth buffer; particles use the same mapping.
+  Ground shadows stay at depth `0.01`.
 
 ## 0.19.0
 
