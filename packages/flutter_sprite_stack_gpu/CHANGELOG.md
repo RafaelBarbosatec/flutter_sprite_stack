@@ -15,9 +15,8 @@
 - Cache outline bounds with retained ranges and reuse depth planes at matching
   heights within a projection. Add continuous zoom, maximum frame time,
   over-budget frame counts and peak upload bytes to the Stress matrix.
-- Patch sparse changes to retained body, outline and shadow buffers after
-  GPU completion. Use `--dart-define=SPRITE_STACK_PARTIAL=false` to compare
-  against full uploads with geometry retention still enabled.
+- Keep full uploads for changed streams by default. Opt in to experimental
+  partial writes with `--dart-define=SPRITE_STACK_PARTIAL=true`.
 - Reuse frame uniforms and size new staging blocks for the incoming payload.
   Add `lastUploadBytes` and extend Stress with camera and effect measurements.
 - Route the existing GPU renderer through Scene Core with the Flutter Scene

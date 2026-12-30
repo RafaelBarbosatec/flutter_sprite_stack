@@ -128,8 +128,7 @@ Future<void> _exerciseRenderer() async {
         bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
     const persistent = instanced &&
         bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
-    const partial = persistent &&
-        bool.fromEnvironment('SPRITE_STACK_PARTIAL', defaultValue: true);
+    const partial = persistent && bool.fromEnvironment('SPRITE_STACK_PARTIAL');
     // Cycle every staging slot twice. Each pass has exactly one instance,
     // and the same quad must pick up the current position, mask and shift.
     for (var i = 0; i < 11; i++) {

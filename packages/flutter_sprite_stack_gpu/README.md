@@ -33,9 +33,9 @@ slice, outline or footprint. The expanded path uses 672 bytes per quad.
 The public `SliceQuadBatch.vertices` layout stays unchanged. The instanced
 shader requires 12 vertex attributes.
 
-Unchanged ranges reuse CPU storage and keep their outline bounds. The
-renderer can patch changed ranges of a resident GPU buffer after the GPU
-finishes reading it. Dense changes and resized streams use full uploads.
+Unchanged ranges reuse CPU storage and keep their outline bounds.
+By default the renderer retains unchanged GPU buffers and uploads changed
+streams in full. Partial writes are experimental and opt-in.
 See [partial upload measurements and limits](validation/partial-uploads.md).
 Within a scene, slices at matching heights can reuse normalized depth planes.
 The shader projects snapped, unrolled single stacks.
@@ -51,7 +51,7 @@ Rebuild after changing a flag. Remove the override to restore the default.
 | --- | --- |
 | `--dart-define=SPRITE_STACK_INSTANCING=false` | Use expanded geometry and disable both dependent optimizations. |
 | `--dart-define=SPRITE_STACK_PERSISTENT=false` | Disable geometry retention, partial uploads and local shader projection. |
-| `--dart-define=SPRITE_STACK_PARTIAL=false` | Retain static geometry but upload whole changed streams. |
+| `--dart-define=SPRITE_STACK_PARTIAL=true` | Enable experimental partial writes to resident buffers. |
 | `--dart-define=SPRITE_STACK_TIGHT_EFFECTS=false` | Restore full outline margins and uncropped footprints. |
 
 Disable persistence and tight effects together to benchmark instancing alone.

@@ -22,8 +22,8 @@ const bool _instancing =
     bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
 const bool _persistent = _instancing &&
     bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
-const bool _partial = _persistent &&
-    bool.fromEnvironment('SPRITE_STACK_PARTIAL', defaultValue: true);
+const bool _partial =
+    _persistent && bool.fromEnvironment('SPRITE_STACK_PARTIAL');
 const bool _tightEffects = _instancing &&
     bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS', defaultValue: true);
 const String _kVertexShaderName =
@@ -566,7 +566,7 @@ class SpriteStackGpuRenderer {
   /// stack higher slices are in front of lower ones.
   ///
   /// The returned image is owned by the caller: dispose it when done. The
-  /// colour and depth targets are reused (a ring of two per viewport size), so
+  /// colour and depth targets are reused (a ring of four per viewport size), so
   /// the image is a fresh handle over a recycled texture — finish with it
   /// before the same target comes round again, which is what
   /// `SpriteStackGpuFrame`'s one-frame disposal deferral buys.
@@ -617,11 +617,9 @@ class SpriteStackGpuRenderer {
   /// owned by the caller, dispose it when done. Native frames wrap a target
   /// from the renderer's reusable ring; web frames are snapshots.
   ///
-  /// Call it at most once per frame. With a ring of two targets, a second call
-  /// in the same frame clears and redraws the target behind the image that is
-  /// still on screen — which is what makes props flicker while dragging if a
-  /// gesture callback renders on top of the ticker. Change state in the
-  /// callback and let the ticker paint.
+  /// Call it at most once per display frame. Repeated submissions during a
+  /// drag can recycle a target that the compositor is still reading. Accumulate
+  /// camera changes in gesture callbacks and render once from the ticker.
   ///
   /// [ground] paints extra floor rectangles on top of the scene's own ground
   /// cells (streets, sidewalks, lawns — see [GpuGroundPatch]). They need a

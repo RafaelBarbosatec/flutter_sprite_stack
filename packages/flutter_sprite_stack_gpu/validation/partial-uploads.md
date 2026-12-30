@@ -1,7 +1,7 @@
 # Partial GPU buffer uploads
 
-The renderer enables sparse writes by default with instancing and persistent
-geometry. Body, outline and shadow streams are tracked separately. Camera
+Sparse writes are experimental. They require instancing, persistent
+geometry and `--dart-define=SPRITE_STACK_PARTIAL=true`. Body, outline and shadow streams are tracked separately. Camera
 projection, draw order, stencil masks and the shader layout are unchanged.
 
 ## What can be reused
@@ -49,8 +49,8 @@ The baseline uses 96a1f22 with the benchmark added. See the
 The largest reduction was in upload bytes. Frame-time improvements were
 smaller, and p95 was slightly higher at 100 and 1,000 rotating props.
 
-Run from the example directory. For a full-upload comparison with static
-retention, append `--dart-define=SPRITE_STACK_PARTIAL=false`.
+Run from the example directory. For the experimental variant, append
+`--dart-define=SPRITE_STACK_PARTIAL=true`.
 
 ```sh
 flutter run -d linux --profile --enable-impeller --enable-flutter-gpu \
