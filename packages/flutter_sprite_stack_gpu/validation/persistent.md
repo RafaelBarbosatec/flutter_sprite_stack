@@ -13,6 +13,9 @@ as applicable. Replacing a batch for a different pixel mode resets its
 history. Groups rebuild explicitly. The cache keeps two alternating maps
 per batch, bounded by recent draw counts.
 
+The following allocation policy describes the original benchmark. The
+current renderer also supports [partial uploads](partial-uploads.md).
+
 The first submission uses staging. The next equal stream is promoted
 to an immutable device buffer. Further matches reuse that buffer. Reuse
 requires the same batch identity, write revision and byte length. Each

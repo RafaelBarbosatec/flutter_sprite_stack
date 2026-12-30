@@ -132,12 +132,13 @@ No optimisation lands without a before/after on a device.
       call, so the growable `Float32List` grown on the first frame is reused
       instead of starting from zero every time.
 - [x] Reuse matching CPU ranges for individual stacks and footprints.
-  Retain one immutable GPU stream per unchanged body, ink or shadow pass.
+- [x] Retain body, ink and shadow streams. Update sparse ranges only after
+  GPU completion. See [partial uploads](validation/partial-uploads.md).
 - [x] Expand and project unrolled pixel-snapped slices in the vertex shader.
 - [ ] Decouple per-asset geometry from camera parameters for moving views.
   Measure grouping and draw-count costs. Dynamic groups currently rebuild.
 - [ ] Measure resident and peak memory, live composition and device-specific
-  shader precision. Investigate partial uploads for sparsely changing batches.
+  shader precision.
 
 ### 3. Reusable render target (proposal 4.6)
 

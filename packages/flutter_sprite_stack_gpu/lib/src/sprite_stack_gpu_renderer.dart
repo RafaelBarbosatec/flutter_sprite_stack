@@ -22,6 +22,8 @@ const bool _instancing =
     bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
 const bool _persistent = _instancing &&
     bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
+const bool _partial = _persistent &&
+    bool.fromEnvironment('SPRITE_STACK_PARTIAL', defaultValue: true);
 const bool _tightEffects = _instancing &&
     bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS', defaultValue: true);
 const String _kVertexShaderName =
@@ -721,6 +723,7 @@ class SpriteStackGpuRenderer {
   }) {
     final context = gpu.gpuContext;
     lastUploadBytes = 0;
+    final readers = <_ResidentBuffer>[];
     final hasBackdrop = backdrop != null && !backdrop.isEmpty;
     final hasFloor = floor != null &&
         !floor.isEmpty &&
@@ -856,7 +859,7 @@ class SpriteStackGpuRenderer {
       // the bottom of each prop's band, under its outline and its body.
       if (hasShadows) {
         pass.clearBindings();
-        final shadowView = _shadowStorage.upload(host, shadows);
+        final shadowView = _shadowStorage.upload(host, shadows, readers);
         pass.bindPipeline(_inkPipeline!);
         _bindSlices(pass, shadowView);
         pass.bindUniform(
@@ -879,7 +882,7 @@ class SpriteStackGpuRenderer {
         _drawSlices(pass, shadows);
       }
 
-      late final bodyView = _bodyStorage.upload(host, batch);
+      late final bodyView = _bodyStorage.upload(host, batch, readers);
       if (!batch.isEmpty) {
         pass.clearBindings();
         final vertexView = bodyView;
@@ -909,7 +912,7 @@ class SpriteStackGpuRenderer {
       // Only disjoint silhouettes can share the same stencil reference.
       // The ink is depth tested against the completed scene as usual.
       if (hasInk) {
-        final inkView = _inkStorage.upload(host, ink);
+        final inkView = _inkStorage.upload(host, ink, readers);
         void bindBodyMask() {
           pass.clearBindings();
           pass.bindPipeline(_pipeline!);
@@ -1058,7 +1061,11 @@ class SpriteStackGpuRenderer {
       lastUploadBytes = host.bytesWritten;
     }
 
-    commands.submit();
+    if (readers.isEmpty) {
+      commands.submit();
+    } else {
+      _submitWithReaders(commands, readers);
+    }
     return target.color.asImage();
   }
 
@@ -1357,47 +1364,110 @@ class _GpuTarget {
   final gpu.Texture depth;
 }
 
-// Promote only a repeated stream. A changing camera stays on the staging
-// ring. Published buffers are immutable, including while draws are in flight.
+// Multiple submissions may read an unchanged buffer concurrently. Writes
+// must wait for every reader, even when a render target has been recycled.
+void _submitWithReaders(
+    gpu.CommandBuffer commands, List<_ResidentBuffer> readers) {
+  for (final slot in readers) {
+    slot.readers++;
+  }
+  void complete(gpu.CompletionStatus status) {
+    for (final slot in readers) {
+      slot.readers--;
+      if (status != gpu.CompletionStatus.successful) slot.revision = -1;
+    }
+  }
+
+  try {
+    commands.submit(completionCallback: complete);
+  } catch (_) {
+    complete(gpu.CompletionStatus.error);
+    rethrow;
+  }
+}
+
+class _ResidentBuffer {
+  _ResidentBuffer(this.view);
+  final gpu.BufferView view;
+  int revision = -1;
+  int readers = 0;
+}
+
+// Promote repeated or sparsely changing streams. A busy copy is read-only.
+// Each idle copy is patched from its own revision, never from the last draw.
 class _RetainedStream {
   SliceQuadBatch? _owner;
   int _revision = -1;
   int _length = 0;
-  gpu.BufferView? _resident;
+  final _slots = <_ResidentBuffer>[];
 
-  gpu.BufferView upload(GpuFrameUploads host, SliceQuadBatch batch) {
-    final stream = batch.vertices;
-    final length = stream.lengthInBytes;
-    final bytes = stream.buffer.asByteData(stream.offsetInBytes, length);
+  gpu.BufferView upload(GpuFrameUploads host, SliceQuadBatch batch,
+      List<_ResidentBuffer> readers) {
+    final bytes = ByteData.sublistView(batch.vertices);
     if (!_persistent) return host.emplace(bytes);
+    final length = bytes.lengthInBytes;
     final revision = streamRevision(batch);
+    final writes = revision - _revision;
     if (!identical(batch, _owner) ||
-        revision != _revision ||
-        length != _length) {
+        length != _length ||
+        (writes != 0 && (!_partial || writes * 2 >= batch.vertexCount))) {
       dispose();
       _owner = batch;
       _revision = revision;
       _length = length;
       return host.emplace(bytes);
     }
-    final existing = _resident;
-    if (existing != null) return existing;
-    final buffer =
-        gpu.gpuContext.createDeviceBuffer(gpu.StorageMode.hostVisible, length);
-    if (!buffer.overwrite(bytes, destinationOffsetInBytes: 0)) {
-      gpu.gpuHost.releaseBuffer(buffer);
-      return host.emplace(bytes);
+    _revision = revision;
+
+    _ResidentBuffer? idle;
+    for (final slot in _slots) {
+      if (slot.revision == revision) {
+        if (_partial) readers.add(slot);
+        return slot.view;
+      }
+      if (slot.readers == 0 &&
+          (idle == null || slot.revision > idle.revision)) {
+        idle = slot;
+      }
     }
-    buffer.flush(offsetInBytes: 0, lengthInBytes: length);
-    host.bytesWritten += length;
-    return _resident =
-        gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: length);
+
+    if (idle == null) {
+      if (_slots.length >= 3) return host.emplace(bytes);
+      final buffer = gpu.gpuContext
+          .createDeviceBuffer(gpu.StorageMode.hostVisible, length);
+      idle = _ResidentBuffer(
+          gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: length));
+      _slots.add(idle);
+    }
+
+    final slot = idle;
+    final patches = streamPatches(batch, slot.revision);
+    // A failed or interrupted write must never become a valid cache hit.
+    slot.revision = -1;
+    final buffer = slot.view.buffer;
+    for (final patch in patches ?? [(start: 0, end: length)]) {
+      final data = ByteData.sublistView(bytes, patch.start, patch.end);
+      if (!buffer.overwrite(data, destinationOffsetInBytes: patch.start)) {
+        _slots.remove(slot);
+        gpu.gpuHost.releaseBuffer(buffer);
+        return host.emplace(bytes);
+      }
+      buffer.flush(
+          offsetInBytes: patch.start, lengthInBytes: data.lengthInBytes);
+      host.bytesWritten += data.lengthInBytes;
+    }
+    slot.revision = revision;
+    if (_partial) readers.add(slot);
+    return slot.view;
   }
 
   void dispose() {
-    final view = _resident;
-    if (view != null) gpu.gpuHost.releaseBuffer(view.buffer);
-    _resident = null;
+    for (final slot in _slots) {
+      gpu.gpuHost.releaseBuffer(slot.view.buffer);
+    }
+    _slots.clear();
     _owner = null;
+    _revision = -1;
+    _length = 0;
   }
 }

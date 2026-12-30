@@ -1,7 +1,7 @@
 # Flutter Sprite Stack GPU example
 
 Run from this directory with Flutter 3.47.6 or newer. The example uses the
-local renderer package. Instancing, persistent geometry and tighter effect
+local renderer package. Instancing, partial uploads, persistent geometry and tighter effect
 bounds are enabled by default.
 
 ```sh

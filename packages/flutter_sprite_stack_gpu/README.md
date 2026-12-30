@@ -33,8 +33,10 @@ slice, outline or footprint. The expanded path uses 672 bytes per quad.
 The public `SliceQuadBatch.vertices` layout stays unchanged. The instanced
 shader requires 12 vertex attributes.
 
-Unchanged ranges reuse CPU storage and repeated streams are promoted to
-immutable GPU buffers. Retained geometry also keeps its outline bounds.
+Unchanged ranges reuse CPU storage and keep their outline bounds. The
+renderer can patch changed ranges of a resident GPU buffer after the GPU
+finishes reading it. Dense changes and resized streams use full uploads.
+See [partial upload measurements and limits](validation/partial-uploads.md).
 Within a scene, slices at matching heights can reuse normalized depth planes.
 The shader projects snapped, unrolled single stacks.
 A changing camera still requires CPU projection and upload. The renderer
@@ -48,10 +50,11 @@ Rebuild after changing a flag. Remove the override to restore the default.
 | Override | Effect |
 | --- | --- |
 | `--dart-define=SPRITE_STACK_INSTANCING=false` | Use expanded geometry and disable both dependent optimizations. |
-| `--dart-define=SPRITE_STACK_PERSISTENT=false` | Disable geometry retention and local shader projection. |
+| `--dart-define=SPRITE_STACK_PERSISTENT=false` | Disable geometry retention, partial uploads and local shader projection. |
+| `--dart-define=SPRITE_STACK_PARTIAL=false` | Retain static geometry but upload whole changed streams. |
 | `--dart-define=SPRITE_STACK_TIGHT_EFFECTS=false` | Restore full outline margins and uncropped footprints. |
 
-Use the last two overrides together to benchmark instancing alone.
+Disable persistence and tight effects together to benchmark instancing alone.
 Inspect `renderer.lastUploadBytes` after a render to measure vertex and
 uniform payload, excluding padding, textures and the static quad.
 

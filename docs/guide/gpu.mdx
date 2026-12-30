@@ -57,13 +57,15 @@ from 0.19.x, the diagnostic `shaderLibrary` getter returns Scene Core's
 
 Instancing, persistent geometry and tighter outline and shadow bounds are
 enabled on native and Web builds. No sprite-stack flags are required.
-Unchanged geometry can remain on the GPU. Moving the camera invalidates
+Unchanged geometry can remain on the GPU. When only a few props change,
+the renderer can update their byte ranges once the GPU finishes reading
+the buffer. Moving the camera invalidates
 projected records. Check `renderer.lastUploadBytes` after a render to see
 how much vertex and uniform data was uploaded.
 
 For diagnostics, rebuild with `--dart-define=SPRITE_STACK_INSTANCING=false`
 to restore expanded geometry. To disable just one optimization, set
-`SPRITE_STACK_PERSISTENT=false` or `SPRITE_STACK_TIGHT_EFFECTS=false`
+`SPRITE_STACK_PARTIAL=false`, `SPRITE_STACK_PERSISTENT=false` or `SPRITE_STACK_TIGHT_EFFECTS=false`
 with `--dart-define`.
 
 ## Drawing with the flat path

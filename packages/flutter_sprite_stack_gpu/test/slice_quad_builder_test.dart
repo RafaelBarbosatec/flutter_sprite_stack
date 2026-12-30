@@ -7,7 +7,12 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 import 'package:flutter_sprite_stack_gpu/src/scene_depth_projection.dart';
 import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
-    show streamRevision, instanceBatch, instanceBounds, sliceInstanceFloats;
+    show
+        streamPatches,
+        streamRevision,
+        instanceBatch,
+        instanceBounds,
+        sliceInstanceFloats;
 import 'package:flutter_test/flutter_test.dart';
 
 class _CountingProjection extends SceneDepthProjection {
@@ -30,6 +35,79 @@ class _CountingProjection extends SceneDepthProjection {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('partial uploads merge writes and catch up older GPU copies', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    const stride = 2 * sliceInstanceFloats * 4;
+    void draw(Set<int> shifted) {
+      batch.clear();
+      for (var i = 0; i < 10; i++) {
+        batch.addStack(stack,
+            position: ui.Offset(i * 20.0, shifted.contains(i) ? 20 : 0));
+      }
+    }
+
+    draw({});
+    final initial = streamRevision(batch);
+    final copy = Uint8List.fromList(Uint8List.sublistView(batch.vertices));
+    draw({1, 2});
+    expect(streamPatches(batch, initial), [(start: stride, end: 3 * stride)]);
+    final next = streamRevision(batch);
+    draw({1, 2, 9});
+    expect(streamPatches(batch, next), [(start: 9 * stride, end: 10 * stride)]);
+    final patches = streamPatches(batch, initial)!;
+    expect(patches, [
+      (start: stride, end: 3 * stride),
+      (start: 9 * stride, end: 10 * stride)
+    ]);
+    final current = Uint8List.sublistView(batch.vertices);
+    for (final patch in patches) {
+      copy.setRange(patch.start, patch.end, current, patch.start);
+    }
+    expect(copy, orderedEquals(current));
+    final last = streamRevision(batch);
+    draw({1, 2, 9});
+    expect(streamPatches(batch, last), isEmpty);
+    draw({0, 1, 2, 9});
+    expect(streamPatches(batch, last), [(start: 0, end: stride)]);
+    draw({3, 4, 5, 6, 7});
+    expect(streamPatches(batch, last), isNull);
+    expect(streamPatches(batch, -1), isNull);
+  });
+
+  test('fragmented uploads fall back to one full write', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.off, retain: true);
+    void draw(double offset, {int count = 100}) {
+      batch.clear();
+      for (var i = 0; i < count; i++) {
+        batch.addStack(stack,
+            position: ui.Offset(i * 20.0, i < 100 && i % 3 == 0 ? offset : 0));
+      }
+    }
+
+    draw(0);
+    final initial = streamRevision(batch);
+    draw(20);
+    expect(streamPatches(batch, initial), isNull);
+
+    // The same 34 disjoint writes save considerably more in a large stream.
+    draw(0, count: 300);
+    final larger = streamRevision(batch);
+    draw(20, count: 300);
+    expect(streamPatches(batch, larger), hasLength(34));
+  });
 
   test('outline bounds follow only the exact retained range', () async {
     final stack = await _frameStack();

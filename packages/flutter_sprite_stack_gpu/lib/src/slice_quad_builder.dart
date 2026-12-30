@@ -264,7 +264,7 @@ class SliceQuadBatch {
 
   void _remember(Record? key, int start) {
     if (key != null && _length > start) {
-      _history!.current[start] = _Range(key, _length);
+      _history!.current[start] = _Range(key, _length, _revision);
     }
   }
 
@@ -1761,6 +1761,38 @@ Rect? instanceBounds(SliceQuadBatch batch, int start) {
 
 int streamRevision(SliceQuadBatch batch) => batch._revision;
 
+/// Byte ranges needed to bring a same-sized copy of this batch up to date.
+/// Only an exact range hit keeps its original write revision. The ordered
+/// history therefore identifies clean spans even for an older buffer slot.
+/// Gaps (e.g. groups) are always rewritten. Null requests a full upload.
+List<({int start, int end})>? streamPatches(
+    SliceQuadBatch batch, int revision) {
+  final history = batch._history;
+  if (history == null || revision < 0 || revision > batch._revision) {
+    return null;
+  }
+  final patches = <({int start, int end})>[];
+  var cursor = 0, changed = 0;
+  // Large streams justify more calls. Allow one range per 2 KiB of
+  // geometry, with a hard ceiling even for very large crowds.
+  final limit = (batch._length ~/ 512).clamp(32, 128);
+  bool append(int end) {
+    if (end == cursor) return true;
+    changed += end - cursor;
+    if (changed * 2 >= batch._length || patches.length >= limit) return false;
+    patches.add((start: cursor * 4, end: end * 4));
+    return true;
+  }
+
+  for (final start in history.current.keys) {
+    final range = history.current[start]!;
+    if (range.writtenAt > revision) continue;
+    if (!append(start)) return null;
+    cursor = range.end;
+  }
+  return append(batch._length) ? patches : null;
+}
+
 typedef _Plane = ({double x, double y, double constant});
 typedef _PlaneEntry = ({
   double worldZ,
@@ -1771,7 +1803,8 @@ typedef _PlaneEntry = ({
 });
 
 class _Range {
-  _Range(this.key, this.end);
+  _Range(this.key, this.end, this.writtenAt);
+  final int writtenAt;
   final Record key;
   final int end;
   Rect? bounds;

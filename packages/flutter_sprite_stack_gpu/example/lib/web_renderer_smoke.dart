@@ -124,6 +124,12 @@ Future<void> _exerciseRenderer() async {
     final oldPixels = await _pixels(image);
     _expectEqual(_pixel(oldPixels, 64, 32, 28), const ui.Color(0xFFFF0000));
 
+    const instanced =
+        bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
+    const persistent = instanced &&
+        bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
+    const partial = persistent &&
+        bool.fromEnvironment('SPRITE_STACK_PARTIAL', defaultValue: true);
     // Cycle every staging slot twice. Each pass has exactly one instance,
     // and the same quad must pick up the current position, mask and shift.
     for (var i = 0; i < 11; i++) {
@@ -152,10 +158,6 @@ Future<void> _exerciseRenderer() async {
             _pixel(pixels, 64, x + 24, 32), const ui.Color(0xFF00FFFF));
         _expectEqual(
             _pixel(pixels, 64, x - 13, 32), const ui.Color(0x00000000));
-        const instanced =
-            bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
-        const persistent = instanced &&
-            bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
         // Three quads, viewport, cutout, zero shift and four ink shifts.
         _expectEqual(
             renderer.lastUploadBytes,
@@ -170,6 +172,47 @@ Future<void> _exerciseRenderer() async {
         frame.dispose();
       }
     }
+
+    // Only the middle prop moves. All three streams must patch a nonzero
+    // offset without disturbing either neighbour or leaving the old pixels.
+    var sawPatch = false;
+    for (var i = 0; i < 12; i++) {
+      final y = i.isEven ? 32 : 64;
+      final frame = renderer.render(width: 320, height: 96, draws: [
+        for (var j = 0; j < 5; j++)
+          GpuSpriteStackDraw(
+            stack: background,
+            depth: j.toDouble(),
+            position: ui.Offset(32.0 + 64 * j, j == 2 ? y.toDouble() : 32),
+            pitch: math.pi / 2,
+            scale: 4,
+            outlineColor: const ui.Color(0xFFFF00FF),
+            shadowOffset: const ui.Offset(6, 0),
+            shadowColor: const ui.Color(0xFF00FFFF),
+          ),
+      ]);
+      try {
+        final pixels = await _pixels(frame);
+        for (var j = 0; j < 5; j++) {
+          final x = 32 + 64 * j, row = (j == 2 ? y : 32) - 8;
+          _expectEqual(_pixel(pixels, 320, x, row), const ui.Color(0xFF00FF00));
+          _expectEqual(
+              _pixel(pixels, 320, x - 10, row), const ui.Color(0xFFFF00FF));
+          _expectEqual(
+              _pixel(pixels, 320, x + 24, row), const ui.Color(0xFF00FFFF));
+        }
+        _expectEqual(
+            _pixel(pixels, 320, 160, 96 - y - 8), const ui.Color(0x00000000));
+        if (renderer.lastUploadBytes == 80 + 3 * sliceInstanceFloats * 4) {
+          sawPatch = true;
+        }
+      } finally {
+        frame.dispose();
+      }
+      // Let the backend deliver its command completion callback.
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+    _expectEqual(sawPatch, partial);
 
     // The first column of foreground is transparent. Cropping its footprint
     // must not stretch the remaining three columns over that empty space.

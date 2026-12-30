@@ -50,7 +50,7 @@ class GpuFrameUploads {
   /// uniform binding.
   late final int _alignment = _context.minimumUniformByteAlignment;
 
-  /// Payload only, excluding alignment padding and persistent buffers.
+  /// Staged payload and resident buffer writes, excluding alignment padding.
   int bytesWritten = 0;
 
   int _slot = -1;
