@@ -6,6 +6,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+// The instanced record width is an internal detail the smoke asserts on.
+// ignore: implementation_imports
+import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
+    show sliceInstanceFloats;
 
 /// Run with `flutter run -d chrome -t lib/web_renderer_smoke.dart`.
 /// A real browser app is used so Flutter runs the WebGL shader asset hook
@@ -153,8 +157,15 @@ Future<void> _exerciseRenderer() async {
         const persistent = instanced &&
             bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
         // Three quads, viewport, cutout, zero shift and four ink shifts.
-        _expectEqual(renderer.lastUploadBytes,
-            i == 9 && persistent ? 80 : 3 * (instanced ? 192 : 672) + 80);
+        _expectEqual(
+            renderer.lastUploadBytes,
+            i == 9 && persistent
+                ? 80
+                : 3 *
+                        (instanced
+                            ? sliceInstanceFloats * 4
+                            : 6 * kSpriteStackVertexFloats * 4) +
+                    80);
       } finally {
         frame.dispose();
       }
