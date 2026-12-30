@@ -7,11 +7,109 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 import 'package:flutter_sprite_stack_gpu/src/scene_depth_projection.dart';
 import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
-    show streamRevision, instanceBatch, sliceInstanceFloats;
+    show streamRevision, instanceBatch, instanceBounds, sliceInstanceFloats;
 import 'package:flutter_test/flutter_test.dart';
+
+class _CountingProjection extends SceneDepthProjection {
+  _CountingProjection(SpriteStackCamera camera, double zoom)
+      : super(
+          basis: camera.basis,
+          viewport: const ui.Size(100, 100),
+          focalLength: camera.distance * zoom,
+          near: camera.near,
+        );
+
+  int calls = 0;
+
+  @override
+  ({double x, double y, double constant})? inverseDepthPlane(double worldZ) {
+    calls++;
+    return super.inverseDepthPlane(worldZ);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('outline bounds follow only the exact retained range', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    ui.Rect draw(double x, {double shift = 1}) {
+      final start = batch.vertexCount;
+      batch.addInk(stack,
+          position: ui.Offset(x, 50),
+          color: const ui.Color(0xFF101010),
+          depth: 0.5,
+          shift: shift);
+      return instanceBounds(batch, start)!;
+    }
+
+    final first = draw(20);
+    final second = draw(80);
+    expect(instanceBounds(batch, 0), first.expandToInclude(second));
+    batch.clear();
+    expect(draw(20), same(first));
+    expect(draw(80), same(second));
+    batch.clear();
+    expect(draw(20, shift: 4), first.inflate(3));
+    expect(draw(60), second.shift(const ui.Offset(-20, 0)));
+  });
+
+  test('repeated heights share planes until depth inputs or zoom change',
+      () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final camera = SpriteStackCamera.orbit(pitch: 0.6, distance: 100);
+    final batch = instanceBatch(atlas, GpuPixelArt.soft);
+    for (final zoom in [0.5, 1.0, 2.0, 0.5]) {
+      final projection = _CountingProjection(camera, zoom);
+      void draw(
+          {double base = 0,
+          double scale = 1,
+          double bias = 0,
+          double near = 1,
+          double far = 0}) {
+        batch
+          ..clear()
+          ..setSceneDepth(projection,
+              baseZ: base,
+              zScale: scale,
+              bias: bias,
+              inverseNear: near,
+              inverseFar: far)
+          ..addStack(stack, position: const ui.Offset(50, 50))
+          ..setSceneDepth(null);
+        final fresh = instanceBatch(atlas, GpuPixelArt.soft)
+          ..setSceneDepth(_CountingProjection(camera, zoom),
+              baseZ: base,
+              zScale: scale,
+              bias: bias,
+              inverseNear: near,
+              inverseFar: far)
+          ..addStack(stack, position: const ui.Offset(50, 50));
+        expect(batch.vertices, orderedEquals(fresh.vertices));
+      }
+
+      draw();
+      draw();
+      expect(projection.calls, stack.sliceCount);
+      draw(base: 5);
+      draw(base: 5, scale: 2);
+      draw(base: 5, scale: 2, bias: -0.00001);
+      draw(near: 0.5);
+      draw(near: 0.75, far: 0.25);
+      draw();
+    }
+  });
 
   test('scene ranges reuse equivalent planes and invalidate depth changes',
       () async {

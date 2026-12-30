@@ -41,3 +41,40 @@ on each revision and capture the lines through `bench complete`.
 flutter run -d linux --profile --enable-flutter-gpu \
   --dart-define=RUN_GPU_BENCH=true --dart-define=BENCH_MATRIX=true
 ```
+
+## Continuous zoom and cache measurements
+
+The same command now runs two zoom cases in the Stress matrix. Each case
+warms up for 10 frames and measures 120. Zoom follows
+`1.25 - 0.75 * cos(4π * frame / 120)`, two cycles from 0.5× to 2×.
+The yaw is fixed. Each case reports the maximum frame duration, the number
+of samples over 16.67 ms and the largest upload. Drawn, culled, slice counts
+and the ordinary upload field describe the last frame.
+
+The baseline uses 53ec5ad with the updated benchmark. The other build adds
+both caches. Runs on Linux profile with AMD Radeon and Impeller used the
+same 256 × 256 target, culling, LOD, outlines and shadows. Run order was
+base, cached, cached, base, base, cached. Each entry below is the median
+of three per-run statistics, shown as baseline → cached.
+
+| Props | Camera | Mean (ms) | p95 (ms) | Max (ms) | Over 16.67 ms / 120 |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | Still | 7.06 → 6.60 | 8.78 → 8.14 | 10.50 → 9.04 | 0 → 0 |
+| 5,000 | Still | 10.77 → 10.26 | 12.00 → 11.71 | 12.82 → 12.34 | 0 → 0 |
+| 1,000 | Rotation | 13.14 → 12.63 | 15.76 → 16.07 | 19.03 → 17.82 | 2 → 4 |
+| 1,000 | Zoom | 10.43 → 10.02 | 15.86 → 17.21 | 18.78 → 18.00 | 3 → 8 |
+| 5,000 | Zoom | 21.12 → 20.74 | 49.85 → 50.32 | 60.87 → 54.09 | 48 → 50 |
+
+Mean times decreased in these trials. Zoom still exceeded the frame budget
+frequently, and the zoom p95 rose at both densities. The peak uploads stayed
+at 2,880,332 and 6,188,540 bytes respectively. The [raw samples by trial](zoom-stress.csv)
+include p99 and the individual effect cases. These measurements cover
+synchronous submission and back-pressure on one desktop, excluding UI
+composition. The threshold counts describe measured calls, not dropped frames.
+
+An exact retained body or ink range owns its screen bounds. Changing its
+geometry invalidates the bounds with the range. Each slice batch also has
+128 lazy slots for normalized depth planes within one camera projection.
+A hit requires the same world height, normalization factor, inverse far
+depth and bias. Collisions just replace the slot. Zoom changes projection
+and still requires rebuilding projected geometry and uploading it.

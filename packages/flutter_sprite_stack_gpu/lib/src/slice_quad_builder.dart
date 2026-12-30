@@ -138,7 +138,14 @@ class SliceQuadBatch {
   SceneDepthProjection? _sceneDepth;
   double _baseZ = 0, _zScale = 1, _inverseNear = 1, _inverseFar = 0;
   double _depthBias = 0, _depthFactor = 1;
-  ({double x, double y, double constant})? _plane;
+  _Plane? _plane;
+
+  // A batch usually emits the same slice heights across many props. Keep
+  // bounded slots per stream (body, ink, shadow), populated only on writes.
+  // The slice number is just a hint. Heights can differ even at the same
+  // index, e.g. group children with their own elevation or scale.
+  late final _planes = List<_PlaneEntry?>.filled(128, null);
+  SceneDepthProjection? _planeCamera;
 
   void setSceneDepth(
     SceneDepthProjection? projection, {
@@ -158,20 +165,43 @@ class SliceQuadBatch {
     _plane = null;
   }
 
-  void _slicePlane(double z) {
+  void _slicePlane(double z, [int slice = 0]) {
     final projection = _sceneDepth;
     if (projection == null) return;
-    final inverse = projection.inverseDepthPlane(_baseZ + z * _zScale);
-    if (inverse == null) {
-      _plane = (x: 0.0, y: 0.0, constant: -1.0);
+    // Each scene submission owns an immutable camera projection.
+    if (!identical(projection, _planeCamera)) {
+      _planes.fillRange(0, _planes.length, null);
+      _planeCamera = projection;
+    }
+    final worldZ = _baseZ + z * _zScale;
+    final slot = slice % _planes.length;
+    final cached = _planes[slot];
+    if (cached != null &&
+        cached.worldZ == worldZ &&
+        cached.factor == _depthFactor &&
+        cached.far == _inverseFar &&
+        cached.bias == _depthBias) {
+      _plane = cached.plane;
       return;
     }
-    final factor = _depthFactor;
-    _plane = (
-      x: inverse.x * factor,
-      y: inverse.y * factor,
-      constant: 0.02 + (inverse.constant - _inverseFar) * factor + _depthBias,
+    final inverse = projection.inverseDepthPlane(worldZ);
+    final plane = inverse == null
+        ? (x: 0.0, y: 0.0, constant: -1.0)
+        : (
+            x: inverse.x * _depthFactor,
+            y: inverse.y * _depthFactor,
+            constant: 0.02 +
+                (inverse.constant - _inverseFar) * _depthFactor +
+                _depthBias,
+          );
+    _planes[slot] = (
+      worldZ: worldZ,
+      factor: _depthFactor,
+      far: _inverseFar,
+      bias: _depthBias,
+      plane: plane
     );
+    _plane = plane;
   }
 
   void _writePlane(Float32List data, int offset) {
@@ -234,7 +264,7 @@ class SliceQuadBatch {
 
   void _remember(Record? key, int start) {
     if (key != null && _length > start) {
-      _history!.current[start] = (key: key, end: _length);
+      _history!.current[start] = _Range(key, _length);
     }
   }
 
@@ -961,7 +991,7 @@ class SliceQuadBatch {
     required bool ink,
     required _Roll? roll,
   }) {
-    _slicePlane(piece.z + piece.partScale * 0.5);
+    _slicePlane(piece.z + piece.partScale * 0.5, piece.slice);
     final stack = piece.stack;
     final bounds = stack.sliceBoundsFor(piece.slice, frame: piece.frame);
     if (bounds == null) return;
@@ -1272,7 +1302,7 @@ class SliceQuadBatch {
       // The outline ring is computed from whole slices: a slice dissolved by
       // the cut's dither has no ring of its own to ink.
       if (ink && visibility < 1) continue;
-      _slicePlane(z + 0.5);
+      _slicePlane(z + 0.5, z);
       final bounds = stack.sliceBoundsFor(z, frame: frameIndex);
       if (bounds == null) continue;
       final source = atlas.sliceRect(stack, slice: z, frame: frameIndex);
@@ -1685,13 +1715,17 @@ SliceQuadBatch instanceBatch(SpriteStackAtlas atlas, GpuPixelArt mode,
 /// covered. Expanded streams keep the per-object fallback.
 Rect? instanceBounds(SliceQuadBatch batch, int start) {
   if (!batch._instanced) return null;
+  // History uses float offsets. Only cache an exact single range, never
+  // a prefix of a group or a span containing later draws.
+  final offset = start * sliceInstanceFloats;
+  final range = batch._history?.current[offset];
+  final exact = range != null && range.end == batch._length;
+  if (exact && range.bounds != null) return range.bounds;
   final data = batch._vertices;
   var left = double.infinity, top = double.infinity;
   var right = double.negativeInfinity, bottom = double.negativeInfinity;
   var shift = 0.0;
-  for (var i = start * sliceInstanceFloats;
-      i < batch._length;
-      i += sliceInstanceFloats) {
+  for (var i = offset; i < batch._length; i += sliceInstanceFloats) {
     shift = math.max(shift, data[i + 30].abs());
     if (data[i + 43] > 0.5) {
       // Same local rectangle and two screen axes as instance.vert.
@@ -1720,12 +1754,28 @@ Rect? instanceBounds(SliceQuadBatch batch, int start) {
   }
   // Leave one pixel of slack for float32 projection and rasterization.
   final rect = Rect.fromLTRB(left, top, right, bottom).inflate(shift + 1);
-  return rect.isFinite ? rect : null;
+  if (!rect.isFinite) return null;
+  if (exact) range.bounds = rect;
+  return rect;
 }
 
 int streamRevision(SliceQuadBatch batch) => batch._revision;
 
-typedef _Range = ({Record key, int end});
+typedef _Plane = ({double x, double y, double constant});
+typedef _PlaneEntry = ({
+  double worldZ,
+  double factor,
+  double far,
+  double bias,
+  _Plane plane,
+});
+
+class _Range {
+  _Range(this.key, this.end);
+  final Record key;
+  final int end;
+  Rect? bounds;
+}
 
 class _History {
   Map<int, _Range> previous = {};

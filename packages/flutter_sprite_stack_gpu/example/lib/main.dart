@@ -111,6 +111,8 @@ const double _kStressSpacing = 12;
 /// hundreds of them at once.
 const double _kStressScale = 0.25;
 
+enum _BenchCamera { still, rotate, zoom }
+
 enum _DemoMode { sprites, scene, stress, drive, place, field }
 
 // The Place mode: a 5 x 3 snap grid of 40-unit cells, centred so its cell
@@ -1403,15 +1405,18 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     ];
     const matrix = bool.fromEnvironment('BENCH_MATRIX');
     final cases = [
-      for (final count in _kStressCounts) (count, false, _outlines, _shadows),
+      for (final count in _kStressCounts)
+        (count, _BenchCamera.still, _outlines, _shadows),
       if (matrix) ...[
-        (1000, true, true, true),
-        (1000, false, true, false),
-        (1000, false, false, true),
-        (1000, false, false, false),
+        (1000, _BenchCamera.rotate, true, true),
+        (1000, _BenchCamera.still, true, false),
+        (1000, _BenchCamera.still, false, true),
+        (1000, _BenchCamera.still, false, false),
+        (1000, _BenchCamera.zoom, true, true),
+        (5000, _BenchCamera.zoom, true, true),
       ],
     ];
-    for (final (count, moving, outlines, shadows) in cases) {
+    for (final (count, camera, outlines, shadows) in cases) {
       final scene = _buildStressScene(count);
       scene.camera
         ..yaw = _stressYaw
@@ -1422,8 +1427,17 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       scene.sliceLod = _sliceLod;
       scene.minimumProjectedPixels = _culling ? 0.5 : 0;
       final yaw = scene.camera.yaw;
+      void positionCamera(int frame) {
+        if (camera == _BenchCamera.rotate) {
+          scene.camera.yaw = yaw + frame * 0.005;
+        } else if (camera == _BenchCamera.zoom) {
+          // Two smooth round trips, independent of the device frame rate.
+          scene.zoom = 1.25 - 0.75 * math.cos(4 * math.pi * frame / frames);
+        }
+      }
+
       for (var i = 0; i < warmup; i++) {
-        if (moving) scene.camera.yaw = yaw + (i - warmup) * 0.005;
+        positionCamera(i - warmup);
         handles.add(
           renderer.renderScene(
             scene: scene,
@@ -1434,10 +1448,11 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         );
       }
       final samples = List<int>.filled(frames, 0);
+      var peakUpload = 0;
       final stopwatch = Stopwatch()..start();
       var previous = 0;
       for (var i = 0; i < frames; i++) {
-        if (moving) scene.camera.yaw = yaw + i * 0.005;
+        positionCamera(i);
         handles.add(
           renderer.renderScene(
             scene: scene,
@@ -1446,6 +1461,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             clearColor: _kClearColor,
           ),
         );
+        peakUpload = math.max(peakUpload, renderer.lastUploadBytes);
         final elapsed = stopwatch.elapsedMicroseconds;
         samples[i] = elapsed - previous;
         previous = elapsed;
@@ -1462,7 +1478,10 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         'drawn ${stats.drawn} · culled ${stats.culled} · '
         'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
         'ink ${stats.inkQuads} quads · upload ${renderer.lastUploadBytes} B '
-        '· moving $moving · outline $outlines · shadow $shadows',
+        '· moving ${camera != _BenchCamera.still} · outline $outlines · shadow $shadows '
+        '· camera ${camera.name} · max ${percentile(100)} ms '
+        '· over 16.67 ms ${samples.where((us) => us > 16667).length}/$frames '
+        '· peak upload $peakUpload B',
       );
       for (final handle in handles) {
         handle.dispose();

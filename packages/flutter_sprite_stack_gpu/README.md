@@ -34,7 +34,9 @@ The public `SliceQuadBatch.vertices` layout stays unchanged. The instanced
 shader requires 12 vertex attributes.
 
 Unchanged ranges reuse CPU storage and repeated streams are promoted to
-immutable GPU buffers. The shader projects snapped, unrolled single stacks.
+immutable GPU buffers. Retained geometry also keeps its outline bounds.
+Within a scene, slices at matching heights can reuse normalized depth planes.
+The shader projects snapped, unrolled single stacks.
 A changing camera still requires CPU projection and upload. The renderer
 narrows soft-grid outline margins and crops single-stack shadows to each
 frame's nonzero footprint. Four ordered outline directions are preserved.
@@ -54,7 +56,9 @@ Inspect `renderer.lastUploadBytes` after a render to measure vertex and
 uniform payload, excluding padding, textures and the static quad.
 
 Add `--dart-define=RUN_GPU_BENCH=true --dart-define=BENCH_MATRIX=true`
-to include a moving-camera trial and separate outline/shadow trials.
+to include rotation, separate outline/shadow trials and continuous zoom
+from 0.5× to 2× with 1,000 and 5,000 props. Each case reports p50/p95/p99,
+the longest frame, frames over 16.67 ms and peak upload size.
 See [scene depth benchmarks](validation/scene-depth.md) and the
 [original cache measurements](validation/persistent.md).
 

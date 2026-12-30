@@ -12,6 +12,9 @@
 - Resolve scene occlusion using per-slice depth planes. The expanded vertex
   layout now has 28 floats. Reuse unchanged scene geometry, share outline
   masks across disjoint instanced props and recycle stencil IDs in batches.
+- Cache outline bounds with retained ranges and reuse depth planes at matching
+  heights within a projection. Add continuous zoom, maximum frame time,
+  over-budget frame counts and peak upload bytes to the Stress matrix.
 - Reuse frame uniforms and size new staging blocks for the incoming payload.
   Add `lastUploadBytes` and extend Stress with camera and effect measurements.
 - Route the existing GPU renderer through Scene Core with the Flutter Scene

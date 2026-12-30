@@ -209,10 +209,10 @@ Future<void> _exerciseRenderer() async {
 
     // The front outline must still cover the rear body after the 8-bit
     // stencil reference wraps. Extra opaque props share a distant footprint.
-    Future<ByteData> overlap(int copies) async {
+    Future<ByteData> overlap(int copies, {double zoom = 4}) async {
       final layered = SpriteStackScene(
         camera: SpriteStackCamera.orbit(yaw: 0, pitch: 1.2, distance: 300),
-        zoom: 4,
+        zoom: zoom,
         objects: [
           SpriteStackSceneObject(stack: background),
           for (var i = 0; i < copies; i++)
@@ -234,6 +234,16 @@ Future<void> _exerciseRenderer() async {
     }
 
     final reference = await overlap(1);
+    // Hit retained ranges, then change zoom and return. Every pixel of the
+    // overlapping bodies and their outlines must match the original view.
+    for (final zoom in [4.0, 4.0, 2.0, 1.0, 0.5, 1.0, 2.0, 4.0]) {
+      final pixels = await overlap(1, zoom: zoom);
+      if (zoom == 4) {
+        for (var i = 0; i < reference.lengthInBytes; i += 4) {
+          _expectEqual(pixels.getUint32(i), reference.getUint32(i));
+        }
+      }
+    }
     final recycled = await overlap(257);
     var inkPixels = 0;
     for (var y = 0; y < 64; y++) {
