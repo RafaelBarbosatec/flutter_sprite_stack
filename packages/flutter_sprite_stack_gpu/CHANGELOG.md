@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Add optional retained GPU buffers and shader projection for snapped
+  slices, plus independent tighter outline and footprint bounds. Extend
+  Stress with camera motion and separate effect measurements.
+
 - Reuse frame uniforms and size new staging blocks for the incoming payload.
   Add `lastUploadBytes` and optional slice, outline and footprint instancing
   with `--dart-define=SPRITE_STACK_INSTANCING=true`.

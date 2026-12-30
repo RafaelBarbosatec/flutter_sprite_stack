@@ -18,6 +18,12 @@ The owner confirmed the migration on a physical Android device after the
 Android timings were not supplied. The new instanced path requires its own
 Android validation. See the [comparison](validation/instancing.md).
 
+## Persistent geometry and effect bounds (experimental)
+
+See the [validation report](validation/persistent.md) for the two opt-in
+paths, their invalidation rules and moving-camera limitations. Validate
+on mobile before considering a default change.
+
 ## Where we are (0.10.0)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
@@ -132,25 +138,13 @@ No optimisation lands without a before/after on a device.
       backdrop / floor batches live on the renderer and are `clear()`ed each
       call, so the growable `Float32List` grown on the first frame is reused
       instead of starting from zero every time.
-- [ ] **Cache static geometry.** A prop whose stack, frame, slice step, cut,
-      motion phase-independent pose and camera projection did not change
-      produces the same quads. With a still camera (paused orbit, decoration
-      mode, the Place mode while dragging one prop) that is most of the scene.
-      Key each prop's slice range by a hash of the inputs it depends on
-      (camera basis is part of it), rebuild only the dirty ranges, and flag
-      what changed for the upload.
-- [ ] **Projection in the shader is the enabler.** While the camera projection
-      is baked into the vertices, a moving orbit camera invalidates every prop
-      every frame, so "static" only helps a still camera. Moving the camera
-      basis into a uniform is what makes a prop's geometry depend on the prop
-      alone — do this together with (1) or right before it.
-
-      *Note (2026-12): item 1 is cut, so this stays a still-camera-only win —
-      a paused orbit, decoration mode, or one prop being dragged. Worth it only
-      if a scene spends most frames with a still camera.*
-
-Acceptance: stress scene with the camera still → Dart time drops with the
-share of unchanged props; moving camera → no regression; vertex counts identical.
+- [x] Reuse matching CPU ranges for individual stacks and footprints.
+  Retain one immutable GPU stream per unchanged body, ink or shadow pass.
+- [x] Expand and project unrolled pixel-snapped slices in the vertex shader.
+- [ ] Decouple per-asset geometry from camera parameters for moving views.
+  Measure grouping and draw-count costs. Dynamic groups currently rebuild.
+- [ ] Measure resident and peak memory, live composition and device-specific
+  shader precision. Investigate partial uploads for sparsely changing batches.
 
 ### 3. Reusable render target (proposal 4.6)
 

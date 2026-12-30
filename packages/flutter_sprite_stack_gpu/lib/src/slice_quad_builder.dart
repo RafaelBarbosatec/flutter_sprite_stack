@@ -125,9 +125,69 @@ const double kGpuShadowOffsetY = 3;
 /// the core's `renderComposite` does.
 class SliceQuadBatch {
   SliceQuadBatch(this.atlas, {this.pixelArt = GpuPixelArt.off})
-      : _stride = kSpriteStackVertexFloats;
+      : _stride = kSpriteStackVertexFloats,
+        _history = null,
+        _tightEffects = false;
 
-  SliceQuadBatch._packed(this.atlas, this.pixelArt, this._stride);
+  SliceQuadBatch._packed(
+      this.atlas, this.pixelArt, this._stride, bool retain, this._tightEffects)
+      : _history = retain ? _History() : null;
+
+  final _History? _history;
+  final bool _tightEffects;
+  late final _shadowBounds = <(SpriteStack, int), Rect>{};
+
+  // Group masks are already cropped by the footprint atlas. For single
+  // stacks cache one tight, frame-specific rectangle in source coordinates.
+  Rect _maskBounds(SpriteStack stack, int frame) {
+    final index = frame.clamp(0, stack.frameCount - 1);
+    return _shadowBounds.putIfAbsent((stack, index), () {
+      final w = stack.sliceWidth, h = stack.sliceHeight;
+      final mask = stack.footprintMaskFor(frame: index);
+      var l = w, t = h, r = 0, b = 0;
+      if (mask != null) {
+        for (var y = 0; y < h; y++) {
+          for (var x = 0; x < w; x++) {
+            if (mask[y * w + x] == 0) continue;
+            l = math.min(l, x);
+            t = math.min(t, y);
+            r = math.max(r, x + 1);
+            b = math.max(b, y + 1);
+          }
+        }
+      }
+      if (l >= r) return Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+      return Rect.fromLTRB(
+          l.toDouble(), t.toDouble(), r.toDouble(), b.toDouble());
+    });
+  }
+
+  int _revision = 0;
+
+  // Reuse only the exact interval still in the backing array. Writes are
+  // sequential, so a hit at the current cursor cannot overlap an earlier write.
+  bool _reuse(Record key, {required bool ink, bool shadow = false}) {
+    final history = _history!;
+    final cached = history.previous[_length];
+    if (cached == null || cached.key != key) return false;
+    history.current[_length] = cached;
+    final count = (cached.end - _length) ~/ _stride;
+    _length = cached.end;
+    if (shadow) {
+      _footprintQuadCount += count;
+    } else if (ink) {
+      _inkQuadCount += count;
+    } else {
+      _sliceCount += count;
+    }
+    return true;
+  }
+
+  void _remember(Record? key, int start) {
+    if (key != null && _length > start) {
+      _history!.current[start] = (key: key, end: _length);
+    }
+  }
 
   final int _stride;
   bool get _instanced => _stride == sliceInstanceFloats;
@@ -135,6 +195,7 @@ class SliceQuadBatch {
 
   void _reserveQuad() {
     assert(_corner == 0);
+    if (_history != null) _revision++;
     _ensure(_length +
         (_instanced ? _stride : kSpriteStackVerticesPerSlice * _stride));
   }
@@ -182,6 +243,7 @@ class SliceQuadBatch {
 
   /// Forgets everything written so far, keeping the backing buffer.
   void clear() {
+    _history?.advance();
     _corner = 0;
     _length = 0;
     _sliceCount = 0;
@@ -349,6 +411,28 @@ class SliceQuadBatch {
     Offset shadowOffset = const Offset(kGpuShadowOffsetX, kGpuShadowOffsetY),
   }) {
     _cutout = cutout ? 1 : 0;
+    final start = _length;
+    final key = _history == null
+        ? null
+        : (
+            stack,
+            position,
+            uvRect,
+            color,
+            depth,
+            yaw,
+            pitch,
+            scale,
+            spacing,
+            frame,
+            pixelSnap,
+            anchor,
+            roll,
+            rollPivot,
+            cutout,
+            shadowOffset
+          );
+    if (key != null && _reuse(key, ink: false, shadow: true)) return;
     final squash = SpriteStack.squashFor(pitch);
     final ca = math.cos(yaw);
     final sa = math.sin(yaw);
@@ -387,10 +471,21 @@ class SliceQuadBatch {
     );
 
     _reserveQuad();
-    final u0 = -halfWidth;
-    final u1 = halfWidth;
-    final v0 = -halfHeight;
-    final v1 = halfHeight;
+    var u0 = -halfWidth, u1 = halfWidth;
+    var v0 = -halfHeight, v1 = halfHeight;
+    if (_tightEffects) {
+      final rect = _maskBounds(stack, frame);
+      u0 += rect.left;
+      u1 = rect.right - halfWidth;
+      v0 += rect.top;
+      v1 = rect.bottom - halfHeight;
+      uvRect = Rect.fromLTRB(
+        uvRect.left + rect.left / width * uvRect.width,
+        uvRect.top + rect.top / height * uvRect.height,
+        uvRect.left + rect.right / width * uvRect.width,
+        uvRect.top + rect.bottom / height * uvRect.height,
+      );
+    }
     _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u1, v0, uvRect.right, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
@@ -406,6 +501,7 @@ class SliceQuadBatch {
     _push(u0, v1, uvRect.left, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
     _footprintQuadCount++;
+    _remember(key, start);
   }
 
   /// Appends the quads of a [SpriteStackGroup]: the parent stack and every
@@ -1012,6 +1108,34 @@ class SliceQuadBatch {
     double roll = 0,
     double rollPivot = 0,
   }) {
+    final start = _length;
+    final key = _history == null
+        ? null
+        : (
+            stack,
+            position,
+            yaw,
+            pitch,
+            scale,
+            spacing,
+            frame,
+            sliceStep,
+            pixelSnap,
+            anchor,
+            color,
+            depthLow,
+            depthHigh,
+            shift,
+            fixedDepth,
+            ink,
+            motion,
+            motion == null ? 0.0 : time,
+            cut,
+            roll,
+            rollPivot,
+            _cutout
+          );
+    if (key != null && _reuse(key, ink: ink)) return;
     // The core's software rasteriser samples a slice with
     // `1 / max(squash, 0.1)`; matching that floor is what keeps a very
     // shallow pitch (squash 0.08) compressing the art the same way in both
@@ -1095,9 +1219,62 @@ class SliceQuadBatch {
                 motionOffset.dy.roundToDouble() * scale);
         // Enlarge the projected quad enough to cover the snapped sample.
         // The fragment shader rejects samples outside this slice's UV box.
-        final padU = ca.abs() + sa.abs() / squash;
-        final padV = sa.abs() + ca.abs() / squash;
+        // Snapping can move the sample by at most one cell along either
+        // screen axis. Leave a small guard for the atlas texel bias.
+        final pad =
+            ink && _tightEffects && pixelArt == GpuPixelArt.soft ? 0.51 : 1.0;
+        final padU = (ca.abs() + sa.abs() / squash) * pad;
+        final padV = (sa.abs() + ca.abs() / squash) * pad;
         final aw = atlas.width.toDouble(), ah = atlas.height.toDouble();
+        if (_history != null && rollTransform == null) {
+          // The vertex shader selects one local corner, then applies the
+          // projected axes. Keep UV endpoints precomputed for nearest sampling.
+          _reserveQuad();
+          final at = _length;
+          final data = _vertices;
+          final l = u0 - padU, r = u1 + padU;
+          final t = v0 - padV, b = v1 + padV;
+          data[at] = l;
+          data[at + 1] = t;
+          data[at + 2] = r;
+          data[at + 3] = b;
+          data[at + 4] = (source.left + l + halfWidth + 0.001) / aw;
+          data[at + 5] = (source.top + t + halfHeight + 0.001) / ah;
+          data[at + 6] = (source.left + r + halfWidth + 0.001) / aw;
+          data[at + 7] = (source.top + b + halfHeight + 0.001) / ah;
+          data[at + 8] = ca * scale;
+          data[at + 9] = -sa * scale;
+          data[at + 10] = sa * squash * scale;
+          data[at + 11] = ca * squash * scale;
+          data[at + 12] = anchorX + slide.dx;
+          data[at + 13] = anchorY + slide.dy - lift * scale;
+          data[at + 24] = color.r;
+          data[at + 25] = color.g;
+          data[at + 26] = color.b;
+          data[at + 27] = color.a * visibility;
+          data[at + 28] = depth;
+          data[at + 29] = _cutout;
+          data[at + 30] = shift;
+          data[at + 32] = ca / (scale * aw);
+          data[at + 33] = -sa / (scale * ah);
+          data[at + 34] = sa / (scale * squash * aw);
+          data[at + 35] = ca / (scale * squash * ah);
+          data[at + 36] = (source.left + bounds.left) / aw;
+          data[at + 37] = (source.top + bounds.top) / ah;
+          data[at + 38] = (source.left + bounds.right) / aw;
+          data[at + 39] = (source.top + bounds.bottom) / ah;
+          data[at + 40] = anchorX;
+          data[at + 41] = anchorY;
+          data[at + 42] = scale * pixelArt.cellFactor;
+          data[at + 43] = 1;
+          _length += _stride;
+          if (ink) {
+            _inkQuadCount++;
+          } else {
+            _sliceCount++;
+          }
+          continue;
+        }
         _grid = _PixelGrid(
           anchorX,
           anchorY,
@@ -1210,6 +1387,7 @@ class SliceQuadBatch {
         _sliceCount++;
       }
     }
+    _remember(key, start);
   }
 
   void _push(
@@ -1281,6 +1459,7 @@ class SliceQuadBatch {
       for (var i = 0; i < 11; i++) {
         _vertices[at + 32 + i] = grid == null ? 0 : grid.values[i];
       }
+      _vertices[at + 43] = 0;
       _length += sliceInstanceFloats;
       return;
     }
@@ -1411,9 +1590,26 @@ class _PixelGrid {
   final List<double> values;
 }
 
-/// Layout of the 11 vec4s in instance.vert. Entries 31 and 43 are padding.
+/// Layout of the 11 vec4s in instance.vert. Entry 43 selects local projection.
 const int sliceInstanceFloats = 44;
 
 /// Renderer-only factory. The exported constructor always emits six vertices.
-SliceQuadBatch instanceBatch(SpriteStackAtlas atlas, GpuPixelArt mode) =>
-    SliceQuadBatch._packed(atlas, mode, sliceInstanceFloats);
+SliceQuadBatch instanceBatch(SpriteStackAtlas atlas, GpuPixelArt mode,
+        {bool retain = false, bool tightEffects = false}) =>
+    SliceQuadBatch._packed(
+        atlas, mode, sliceInstanceFloats, retain, tightEffects);
+
+int streamRevision(SliceQuadBatch batch) => batch._revision;
+
+typedef _Range = ({Record key, int end});
+
+class _History {
+  Map<int, _Range> previous = {};
+  Map<int, _Range> current = {};
+
+  void advance() {
+    final spare = previous..clear();
+    previous = current;
+    current = spare;
+  }
+}

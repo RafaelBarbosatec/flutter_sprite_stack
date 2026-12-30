@@ -6,11 +6,145 @@ import 'dart:ui' as ui;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
-    show instanceBatch, sliceInstanceFloats;
+    show streamRevision, instanceBatch, sliceInstanceFloats;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('retained ranges invalidate independently, including LOD and motion',
+      () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    const motion = StackMotion(sway: 3);
+    void frame(SliceQuadBatch target, int index, {bool removeFirst = false}) {
+      target.clear();
+      if (!removeFirst) {
+        target.addStack(stack, position: const ui.Offset(32, 42));
+      }
+      target.addStack(stack,
+          position: const ui.Offset(60, 38),
+          motion: motion,
+          time: index.toDouble(),
+          frame: index % 2,
+          sliceStep: index + 1,
+          roll: index == 2 ? 0.4 : 0,
+          cutout: index.isOdd,
+          yaw: 0.1 * index);
+    }
+
+    frame(batch, 0);
+    final initial = streamRevision(batch);
+    frame(batch, 0);
+    expect(streamRevision(batch), initial);
+    frame(batch, 1);
+    expect(streamRevision(batch) - initial, 2);
+    for (final i in [2, 1, 0, 3, 0]) {
+      final fresh = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+      frame(batch, i, removeFirst: i == 3);
+      frame(fresh, i, removeFirst: i == 3);
+      expect(batch.sliceCount, fresh.sliceCount);
+      // Local records leave unused attribute lanes untouched. Compare all
+      // values read by the selected shader branch.
+      for (var n = 0; n < batch.vertices.length; n += sliceInstanceFloats) {
+        final local = fresh.vertices[n + 43] == 1;
+        expect(batch.vertices.getRange(n, n + (local ? 14 : 24)),
+            fresh.vertices.getRange(n, n + (local ? 14 : 24)));
+        expect(batch.vertices.getRange(n + 24, n + 44),
+            fresh.vertices.getRange(n + 24, n + 44));
+      }
+    }
+  });
+
+  test('local projection selects the original corners at oblique angles',
+      () async {
+    final stack = await _stack([0xffff0000, 0xff00ff00, 0xff0000ff]);
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    for (final pitch in [0.0, 0.45, pi / 2]) {
+      final original = instanceBatch(atlas, GpuPixelArt.soft);
+      final local = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+      for (final batch in [original, local]) {
+        batch.addStack(stack,
+            position: const ui.Offset(17.5, 41.2),
+            yaw: -0.73,
+            pitch: pitch,
+            scale: 1.7,
+            spacing: 1.5,
+            motion: const StackMotion(lean: ui.Offset(2, 1)));
+      }
+      final data = local.vertices;
+      expect(data.length, original.vertices.length);
+      for (var n = 0; n < data.length; n += sliceInstanceFloats) {
+        expect(data[n + 43], 1);
+        for (var c = 0; c < 4; c++) {
+          final x = c == 1 || c == 2 ? 2 : 0;
+          final y = c >= 2 ? 3 : 1;
+          final u = data[n + x], v = data[n + y];
+          final at = n + c * 4;
+          expect(data[n + 12] + u * data[n + 8] + v * data[n + 9],
+              closeTo(original.vertices[at], 1e-5));
+          expect(data[n + 13] + u * data[n + 10] + v * data[n + 11],
+              closeTo(original.vertices[at + 1], 1e-5));
+          expect(data[n + 4 + x], original.vertices[at + 2]);
+          expect(data[n + 4 + y], original.vertices[at + 3]);
+        }
+      }
+    }
+  });
+
+  test('effect bounds crop the shadow and preserve scale and UV mapping',
+      () async {
+    final pixels = Uint8List(4 * 4 * 4);
+    pixels[(1 * 4 + 2) * 4 + 3] = 255;
+    final stack = await _decodeStack(pixels, 4, 4, sliceCount: 1);
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft,
+        retain: true, tightEffects: true);
+    void shadow(double x) {
+      batch.clear();
+      batch.addFootprint(stack,
+          position: const ui.Offset(16, 18),
+          pitch: pi / 2,
+          color: const ui.Color(0xff00ffff),
+          shadowOffset: ui.Offset(x, 0),
+          uvRect: const ui.Rect.fromLTRB(0, 0, 1, 1));
+    }
+
+    shadow(0);
+    expect(batch.vertices.take(4), [16, 15, 0.5, 0.25]);
+    expect(batch.vertices.skip(8).take(4), [17, 16, 0.75, 0.5]);
+    final revision = streamRevision(batch);
+    shadow(0);
+    expect(streamRevision(batch), revision);
+    shadow(2);
+    expect(batch.vertices.first, 18);
+    expect(streamRevision(batch), greaterThan(revision));
+    final loose = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    for (final stream in [loose, batch]) {
+      stream.clear();
+      stream.addInk(stack,
+          position: const ui.Offset(16, 18),
+          pitch: pi / 2,
+          color: const ui.Color(0xff000000),
+          depth: 0.2);
+    }
+    expect(batch.vertices[0], greaterThan(loose.vertices[0]));
+    expect(batch.vertices[2], lessThan(loose.vertices[2]));
+    expect(batch.vertices.getRange(36, 43), loose.vertices.getRange(36, 43));
+  });
 
   for (final mode in GpuPixelArt.values) {
     test('packed streams preserve expanded attributes and reuse storage: $mode',

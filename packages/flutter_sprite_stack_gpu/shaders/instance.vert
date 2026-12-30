@@ -36,6 +36,15 @@ void main() {
                       : (rightSide ? topRight : topLeft);
   vec2 art = bottom ? (rightSide ? artBottom.xy : artBottom.zw)
                     : (rightSide ? artTop.zw : artTop.xy);
+  // Local bounds, UV endpoints, projected axes and translation occupy
+  // the four corner attributes for unrolled pixel-snapped slices.
+  if (artGrid.w > 0.5) {
+    vec2 local = mix(topLeft.xy, topLeft.zw, corner);
+    vec2 screen = bottomLeft.xy + vec2(dot(local, bottomRight.xy),
+                                        dot(local, bottomRight.zw));
+    point = vec4(screen, mix(topRight.xy, topRight.zw, corner));
+    art = screen;
+  }
   v_color = color;
   v_uv = point.zw;
   v_cut = layer.y;

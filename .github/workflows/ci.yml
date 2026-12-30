@@ -143,3 +143,5 @@ jobs:
           python3 tool/check_web_smoke.py build/web_smoke
           flutter build web --release --no-web-resources-cdn --dart-define=SPRITE_STACK_INSTANCING=true --target lib/web_renderer_smoke.dart --output=build/web_instanced
           python3 tool/check_web_smoke.py build/web_instanced
+          flutter build web --release --no-web-resources-cdn --dart-define=SPRITE_STACK_PERSISTENT=true --dart-define=SPRITE_STACK_TIGHT_EFFECTS=true --target lib/web_renderer_smoke.dart --output=build/web_persistent
+          python3 tool/check_web_smoke.py build/web_persistent

@@ -16,7 +16,11 @@ import 'solid_quad_batch.dart';
 
 const String _kShaderBundleName = 'sprite_stack';
 const String _kPackageName = 'flutter_sprite_stack_gpu';
-const bool _instancing = bool.fromEnvironment('SPRITE_STACK_INSTANCING');
+const bool _persistent = bool.fromEnvironment('SPRITE_STACK_PERSISTENT');
+const bool _tightEffects = bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS');
+const bool _instancing = _persistent ||
+    _tightEffects ||
+    bool.fromEnvironment('SPRITE_STACK_INSTANCING');
 const String _kVertexShaderName =
     _instancing ? 'InstanceVertex' : 'SliceVertex';
 
@@ -310,8 +314,13 @@ class SpriteStackGpuRenderer {
   /// fills, so nothing from the previous frame can leak into the next.
   late SliceQuadBatch _bodyBatch = _makeBatch(_pixelArt);
   SliceQuadBatch _makeBatch(GpuPixelArt mode) => _instancing
-      ? instanceBatch(atlas, mode)
+      ? instanceBatch(atlas, mode,
+          retain: _persistent, tightEffects: _tightEffects)
       : SliceQuadBatch(atlas, pixelArt: mode);
+
+  final _bodyStorage = _RetainedStream();
+  final _inkStorage = _RetainedStream();
+  final _shadowStorage = _RetainedStream();
 
   void _bindSlices(gpu.RenderPass pass, gpu.BufferView view) {
     if (_instancing) {
@@ -841,13 +850,7 @@ class SpriteStackGpuRenderer {
       // the bottom of each prop's band, under its outline and its body.
       if (hasShadows) {
         pass.clearBindings();
-        final shadowStream = shadows.vertices;
-        final shadowView = host.emplace(
-          shadowStream.buffer.asByteData(
-            shadowStream.offsetInBytes,
-            shadowStream.lengthInBytes,
-          ),
-        );
+        final shadowView = _shadowStorage.upload(host, shadows);
         pass.bindPipeline(_inkPipeline!);
         _bindSlices(pass, shadowView);
         pass.bindUniform(
@@ -876,13 +879,7 @@ class SpriteStackGpuRenderer {
       // belong to.
       if (hasInk) {
         pass.clearBindings();
-        final inkStream = ink.vertices;
-        final inkView = host.emplace(
-          inkStream.buffer.asByteData(
-            inkStream.offsetInBytes,
-            inkStream.lengthInBytes,
-          ),
-        );
+        final inkView = _inkStorage.upload(host, ink);
         pass.bindPipeline(_inkPipeline!);
         _bindSlices(pass, inkView);
         pass.bindUniform(
@@ -915,10 +912,7 @@ class SpriteStackGpuRenderer {
 
       if (!batch.isEmpty) {
         pass.clearBindings();
-        final stream = batch.vertices;
-        final vertexView = host.emplace(
-          stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
-        );
+        final vertexView = _bodyStorage.upload(host, batch);
         pass.bindPipeline(_pipeline!);
         _bindSlices(pass, vertexView);
         pass.bindUniform(
@@ -1223,6 +1217,9 @@ class SpriteStackGpuRenderer {
     final quad = _quad;
     if (quad != null) gpu.gpuHost.releaseBuffer(quad.buffer);
     _quad = null;
+    _bodyStorage.dispose();
+    _inkStorage.dispose();
+    _shadowStorage.dispose();
     _uploads?.dispose();
     _uploads = null;
     _releaseTargets();
@@ -1259,4 +1256,49 @@ class _GpuTarget {
 
   final gpu.Texture color;
   final gpu.Texture depth;
+}
+
+// Promote only a repeated stream. A changing camera stays on the staging
+// ring. Published buffers are immutable, including while draws are in flight.
+class _RetainedStream {
+  SliceQuadBatch? _owner;
+  int _revision = -1;
+  int _length = 0;
+  gpu.BufferView? _resident;
+
+  gpu.BufferView upload(GpuFrameUploads host, SliceQuadBatch batch) {
+    final stream = batch.vertices;
+    final length = stream.lengthInBytes;
+    final bytes = stream.buffer.asByteData(stream.offsetInBytes, length);
+    if (!_persistent) return host.emplace(bytes);
+    final revision = streamRevision(batch);
+    if (!identical(batch, _owner) ||
+        revision != _revision ||
+        length != _length) {
+      dispose();
+      _owner = batch;
+      _revision = revision;
+      _length = length;
+      return host.emplace(bytes);
+    }
+    final existing = _resident;
+    if (existing != null) return existing;
+    final buffer =
+        gpu.gpuContext.createDeviceBuffer(gpu.StorageMode.hostVisible, length);
+    if (!buffer.overwrite(bytes, destinationOffsetInBytes: 0)) {
+      gpu.gpuHost.releaseBuffer(buffer);
+      return host.emplace(bytes);
+    }
+    buffer.flush(offsetInBytes: 0, lengthInBytes: length);
+    host.bytesWritten += length;
+    return _resident =
+        gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: length);
+  }
+
+  void dispose() {
+    final view = _resident;
+    if (view != null) gpu.gpuHost.releaseBuffer(view.buffer);
+    _resident = null;
+    _owner = null;
+  }
 }

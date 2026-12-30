@@ -1401,17 +1401,29 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       'bench · ${_kTargetSide}x$_kTargetSide · outline $_outlines · '
           'shadow $_shadows · slice LOD $_sliceLod · culling $_culling',
     ];
-    for (final count in _kStressCounts) {
+    const matrix = bool.fromEnvironment('BENCH_MATRIX');
+    final cases = [
+      for (final count in _kStressCounts) (count, false, _outlines, _shadows),
+      if (matrix) ...[
+        (1000, true, true, true),
+        (1000, false, true, false),
+        (1000, false, false, true),
+        (1000, false, false, false),
+      ],
+    ];
+    for (final (count, moving, outlines, shadows) in cases) {
       final scene = _buildStressScene(count);
       scene.camera
         ..yaw = _stressYaw
         ..pitch = _stressPitch;
       scene.zoom = _stressZoom;
-      scene.drawOutlines = _outlines;
-      scene.drawShadows = _shadows;
+      scene.drawOutlines = outlines;
+      scene.drawShadows = shadows;
       scene.sliceLod = _sliceLod;
       scene.minimumProjectedPixels = _culling ? 0.5 : 0;
+      final yaw = scene.camera.yaw;
       for (var i = 0; i < warmup; i++) {
+        if (moving) scene.camera.yaw = yaw + (i - warmup) * 0.005;
         handles.add(
           renderer.renderScene(
             scene: scene,
@@ -1425,6 +1437,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       final stopwatch = Stopwatch()..start();
       var previous = 0;
       for (var i = 0; i < frames; i++) {
+        if (moving) scene.camera.yaw = yaw + i * 0.005;
         handles.add(
           renderer.renderScene(
             scene: scene,
@@ -1448,15 +1461,18 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         'p50/p95/p99 ${percentile(50)}/${percentile(95)}/${percentile(99)} ms · '
         'drawn ${stats.drawn} · culled ${stats.culled} · '
         'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
-        'ink ${stats.inkQuads} quads · upload ${renderer.lastUploadBytes} B',
+        'ink ${stats.inkQuads} quads · upload ${renderer.lastUploadBytes} B '
+        '· moving $moving · outline $outlines · shadow $shadows',
       );
+      for (final handle in handles) {
+        handle.dispose();
+      }
+      handles.clear();
       // Let the UI breathe between presets so a long run does not freeze the
       // screen; the timed loop itself stays synchronous.
       await Future<void>.delayed(Duration.zero);
     }
-    for (final handle in handles) {
-      handle.dispose();
-    }
+    if (matrix) lines.add('bench complete');
     debugPrint(lines.join('\n'));
     if (mounted) setState(() => _benching = false);
   }

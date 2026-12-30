@@ -122,8 +122,12 @@ Future<void> _exerciseRenderer() async {
 
     // Cycle every staging slot twice. Each pass has exactly one instance,
     // and the same quad must pick up the current position, mask and shift.
-    for (var i = 0; i < 8; i++) {
-      final x = 16 + i;
+    for (var i = 0; i < 11; i++) {
+      final x = i < 8
+          ? 16 + i
+          : i < 10
+              ? 23
+              : 16;
       final frame = renderer.render(width: 64, height: 64, draws: [
         GpuSpriteStackDraw(
           stack: background,
@@ -144,14 +148,42 @@ Future<void> _exerciseRenderer() async {
             _pixel(pixels, 64, x + 24, 32), const ui.Color(0xFF00FFFF));
         _expectEqual(
             _pixel(pixels, 64, x - 13, 32), const ui.Color(0x00000000));
-        const instanced = bool.fromEnvironment('SPRITE_STACK_INSTANCING');
+        const instanced = bool.fromEnvironment('SPRITE_STACK_INSTANCING') ||
+            bool.fromEnvironment('SPRITE_STACK_PERSISTENT') ||
+            bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS');
         // Three quads, viewport, cutout, zero shift and four ink shifts.
         _expectEqual(
-            renderer.lastUploadBytes, 3 * (instanced ? 176 : 576) + 80);
+            renderer.lastUploadBytes,
+            i == 9 && const bool.fromEnvironment('SPRITE_STACK_PERSISTENT')
+                ? 80
+                : 3 * (instanced ? 176 : 576) + 80);
       } finally {
         frame.dispose();
       }
     }
+
+    // The first column of foreground is transparent. Cropping its footprint
+    // must not stretch the remaining three columns over that empty space.
+    renderer.pixelArt = GpuPixelArt.soft;
+    final sparse = renderer.render(width: 64, height: 64, draws: [
+      GpuSpriteStackDraw(
+        stack: foreground,
+        position: const ui.Offset(16, 40),
+        pitch: math.pi / 2,
+        scale: 4,
+        outlineColor: const ui.Color(0xFFFF00FF),
+        shadowOffset: const ui.Offset(6, 0),
+        shadowColor: const ui.Color(0xFF00FFFF),
+      ),
+    ]);
+    images.add(sparse);
+    final sparsePixels = await _pixels(sparse);
+    _expectEqual(_pixel(sparsePixels, 64, 10, 32), const ui.Color(0xFFFF00FF));
+    _expectEqual(_pixel(sparsePixels, 64, 14, 28), const ui.Color(0xFFFF0000));
+    _expectEqual(_pixel(sparsePixels, 64, 34, 32), const ui.Color(0x00000000));
+    _expectEqual(_pixel(sparsePixels, 64, 36, 32), const ui.Color(0xFF00FFFF));
+    _expectEqual(_pixel(sparsePixels, 64, 47, 32), const ui.Color(0xFF00FFFF));
+    _expectEqual(_pixel(sparsePixels, 64, 48, 32), const ui.Color(0x00000000));
 
     final scene = SpriteStackScene(
       camera: SpriteStackCamera.orbit(yaw: 0, pitch: 0.7, distance: 300),

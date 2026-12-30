@@ -38,6 +38,33 @@ uniform payload, excluding padding, textures and the static quad.
 The experimental shader needs 12 vertex attributes. Verify it on target
 devices before shipping. A build without the flag is the fallback.
 
+## Persistent geometry and effect bounds
+
+Two independent build flags enable the instanced renderer automatically.
+Both are experimental and disabled by default.
+
+- `--dart-define=SPRITE_STACK_PERSISTENT=true` keeps unchanged projected
+  ranges in the CPU batch and promotes repeated streams to immutable GPU
+  buffers. The shader projects ordinary snapped, unrolled slices from local
+  bounds. Groups, rolled sprites and continuous sampling keep their explicit
+  corners. A changing camera still requires CPU projection and re-upload.
+- `--dart-define=SPRITE_STACK_TIGHT_EFFECTS=true` narrows the coverage
+  margin on soft-grid outlines of single stacks and crops their shadows to
+  each frame's nonzero footprint. Outlines still use four ordered directions.
+  No quality level is selected automatically.
+
+For the combined path on a physical Android device, run from the example:
+
+```sh
+flutter run --profile --enable-flutter-gpu \
+  --dart-define=SPRITE_STACK_PERSISTENT=true \
+  --dart-define=SPRITE_STACK_TIGHT_EFFECTS=true
+```
+
+Add `--dart-define=RUN_GPU_BENCH=true --dart-define=BENCH_MATRIX=true`
+to include a moving-camera trial and separate outline/shadow trials.
+See [measurements and cache limits](validation/persistent.md).
+
 ## What it does
 
 - **One atlas texture, one vertex buffer for the props** per frame: every drawn
