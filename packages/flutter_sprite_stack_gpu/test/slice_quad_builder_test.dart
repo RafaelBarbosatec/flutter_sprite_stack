@@ -62,6 +62,59 @@ void main() {
     expect(streamRevision(batch), greaterThan(revision));
   });
 
+  test('scene footprints carry the plane of their own height', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final camera = SpriteStackCamera.orbit(pitch: 0.6, distance: 100);
+    final projection = SceneDepthProjection(
+      basis: camera.basis,
+      viewport: const ui.Size(100, 100),
+      focalLength: 100,
+      near: camera.near,
+    );
+    const inverseNear = 0.02, inverseFar = 0.005;
+    final batch = instanceBatch(atlas, GpuPixelArt.off, retain: true);
+    void frame({double base = 0}) {
+      batch
+        ..clear()
+        ..setSceneDepth(projection,
+            baseZ: base,
+            zScale: 0,
+            inverseNear: inverseNear,
+            inverseFar: inverseFar)
+        ..addFootprint(
+          stack,
+          position: const ui.Offset(50, 50),
+          uvRect: const ui.Rect.fromLTWH(0, 0, 0.5, 0.5),
+          color: const ui.Color(0x55000000),
+          anchor: SpriteStackAnchor.footprintCentre,
+        )
+        ..setSceneDepth(null);
+    }
+
+    frame();
+    final inv = projection.inverseDepthPlane(0)!;
+    final factor = 0.96 / (inverseNear - inverseFar);
+    expect(batch.vertexCount, greaterThan(0));
+    for (var i = 0; i < batch.vertexCount; i++) {
+      final at = i * sliceInstanceFloats;
+      expect(batch.vertices[at + 44], closeTo(inv.x * factor, 1e-6));
+      expect(batch.vertices[at + 45], closeTo(inv.y * factor, 1e-6));
+      expect(batch.vertices[at + 46],
+          closeTo(0.02 + (inv.constant - inverseFar) * factor, 1e-6));
+      expect(batch.vertices[at + 47], 1);
+    }
+    final revision = streamRevision(batch);
+    frame();
+    expect(streamRevision(batch), revision);
+    frame(base: 40);
+    expect(streamRevision(batch), greaterThan(revision));
+  });
+
   test('retained ranges invalidate independently, including LOD and motion',
       () async {
     final stack = await _frameStack();

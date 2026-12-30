@@ -29,7 +29,10 @@
 - **Scene depth is geometric.** `GpuSceneBatch` now maps each slice's plane to
   camera depth (shader-interpolated) instead of painter bands, so intersecting
   props resolve per pixel in the depth buffer; particles use the same mapping.
-  Ground shadows stay at depth `0.01`.
+  Ground shadows carry the plane of the height they lie on (`z = 0` for a
+  ground-anchored shadow, the prop's height when it travels with the prop), so
+  they cover and are covered like the core's shadow entry; retained scene
+  footprints are cached with that plane in their key.
 
 ## 0.19.0
 

@@ -26,7 +26,9 @@ The last frame's upload fell from 2,766,748 to 4,700 bytes. With a moving
 camera, geometry must be updated and the upload stayed near 2.9 MB.
 
 Changing the camera, depth normalization, object elevation, slice height
-or ink bias invalidates retained depth planes. The renderer can share a
+or ink bias invalidates retained depth planes. Ground shadows carry a plane
+too: the z = 0 plane when the shadow is anchored to the ground, the prop's
+height when the shadow travels with it. The renderer can share a
 stencil mask only across consecutive disjoint instance ranges. Overlapping
 props still require separate masks. A dense stack of overlapping props
 therefore benefits less than this grid. The earlier painter bands do not

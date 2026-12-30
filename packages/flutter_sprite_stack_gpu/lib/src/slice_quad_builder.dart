@@ -461,9 +461,20 @@ class SliceQuadBatch {
   }) {
     _cutout = cutout ? 1 : 0;
     final start = _length;
-    final key = _history == null || _sceneDepth != null
+    final projection = _sceneDepth;
+    final key = _history == null
         ? null
         : (
+            projection == null
+                ? null
+                : (
+                    projection.planeKey,
+                    _baseZ,
+                    _zScale,
+                    _inverseNear,
+                    _inverseFar,
+                    _depthBias
+                  ),
             stack,
             position,
             uvRect,
@@ -519,6 +530,10 @@ class SliceQuadBatch {
       scale: scale,
     );
 
+    // The footprint is one quad on a single horizontal plane, so the plane is
+    // evaluated once at the batch's base height (`zScale` is zero for shadows:
+    // the whole quad shares the height it was placed at).
+    if (_sceneDepth != null) _slicePlane(0);
     _reserveQuad();
     var u0 = -halfWidth, u1 = halfWidth;
     var v0 = -halfHeight, v1 = halfHeight;
@@ -766,6 +781,7 @@ class SliceQuadBatch {
     final tr = corner(bounds.right, bounds.top);
     final br = corner(bounds.right, bounds.bottom);
     final bl = corner(bounds.left, bounds.bottom);
+    if (_sceneDepth != null) _slicePlane(0);
     _reserveQuad();
     _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
         rollTransform, 0);

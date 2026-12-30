@@ -576,6 +576,9 @@ void main() {
         );
       expect(shadows.vertices.length, reference.vertices.length);
       for (var i = 0; i < shadows.vertices.length; i++) {
+        // The four depth-plane floats differ: the scene shadow carries the
+        // footprint's plane, the reference batch is flat.
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(shadows.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -1224,6 +1227,9 @@ void main() {
         );
       expect(shadows.vertices.length, reference.vertices.length);
       for (var i = 0; i < shadows.vertices.length; i++) {
+        // The four depth-plane floats differ: the scene shadow carries the
+        // footprint's plane, the reference batch is flat.
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(shadows.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -1232,6 +1238,63 @@ void main() {
       final br = 2 * kSpriteStackVertexFloats;
       final centreY = (shadows.vertices[5] + shadows.vertices[br + 5]) / 2;
       expect(centreY, greaterThan(body.position.dy + 20));
+    });
+
+    test('a ground-anchored shadow takes the ground depth plane', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final lifted = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(0, 0, 60),
+        scale: 3,
+        outline: false,
+        shadowAnchor: SpriteStackShadowAnchor.ground,
+      );
+      final grounded = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(40, 0, 0),
+        scale: 3,
+        outline: false,
+      );
+      final scene = liftedScene([lifted, grounded]);
+
+      SliceQuadBatch shadowBatch() {
+        final shadows = SliceQuadBatch(atlas);
+        GpuSceneBatch(atlas, footprints: footprints)
+            .addScene(scene, size, SliceQuadBatch(atlas), shadows: shadows);
+        return shadows;
+      }
+
+      // The depth plane of every vertex, rounded to compare whole quads.
+      Set<String> planesOf(SliceQuadBatch b) {
+        final planes = <String>{};
+        for (var vertex = 0; vertex < b.vertexCount; vertex++) {
+          final at = vertex * kSpriteStackVertexFloats + 24;
+          planes.add([
+            for (var i = 0; i < 4; i++) b.vertices[at + i].toStringAsFixed(6)
+          ].join(','));
+        }
+        return planes;
+      }
+
+      // Both footprints lie on z = 0: the lifted prop's shadow and the
+      // grounded prop's share the same plane, so each one is below the body
+      // that is nearer than the ground point and above the bodies behind it.
+      final ground = shadowBatch();
+      expect(ground.footprintQuadCount, 2);
+      expect(planesOf(ground), hasLength(1));
+
+      // Anchored to the prop, the lifted shadow travels up to z = 60 and its
+      // plane no longer matches the grounded prop's.
+      lifted.shadowAnchor = SpriteStackShadowAnchor.prop;
+      final prop = shadowBatch();
+      expect(prop.footprintQuadCount, 2);
+      expect(planesOf(prop), hasLength(2));
     });
 
     test('shadowHeightSpread widens the shadow and fades its alpha', () async {

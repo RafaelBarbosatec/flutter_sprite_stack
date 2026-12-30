@@ -66,7 +66,9 @@ See [scene depth benchmarks](validation/scene-depth.md) and the
   outlines use four shifted draws per stencil mask. Consecutive instanced
   props with disjoint screen bounds can share a mask.
 - **Depth testing** uses an inverse camera-depth plane per slice in
-  `renderScene`. Flat draws retain their painter-order depth bands.
+  `renderScene`; ground shadows use the plane of the height they lie on
+  (`z = 0` when anchored to the ground, the prop's height otherwise). Flat
+  draws retain their painter-order depth bands.
 - **Nearest sampling**: the fragment shader discards transparent texels, so the
   stepped silhouette survives.
 - **Core scenes on the GPU**: `renderScene` takes a core `SpriteStackScene` and

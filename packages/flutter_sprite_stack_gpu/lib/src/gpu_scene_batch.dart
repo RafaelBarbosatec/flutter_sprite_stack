@@ -380,16 +380,26 @@ class GpuSceneBatch {
       final bodyHigh = bandLow + stride;
       // The ground shadow of a lifted prop: one footprint quad, at the ground
       // point, in its own band. The core scene never cuts it and draws it with
-      // the ground's pitch, so the quad carries no cutout flag.
+      // the ground's pitch, so the quad carries no cutout flag. Its footprint
+      // lies on z = 0, so the depth plane is the ground one.
       if (draw.groundShadow) {
+        final shadowBatch = shadows!;
+        shadowBatch.setSceneDepth(
+          depthProjection,
+          baseZ: 0,
+          zScale: 0,
+          inverseNear: inverseNear,
+          inverseFar: inverseFar,
+        );
         _emitGroundShadow(
-          shadows!,
+          shadowBatch,
           object,
           projection,
           0.01,
           scene,
           footprintAtlas!,
         );
+        shadowBatch.setSceneDepth(null);
         shadowed++;
         continue;
       }
@@ -415,6 +425,15 @@ class GpuSceneBatch {
         // own offset wins over the scene's, exactly like the core scene.
         final shadowOffset = object.shadowOffset ?? scene.shadowOffset;
         final group = object.group;
+        // A prop-anchored footprint travels with the prop, so its plane is the
+        // one at the prop's own height (`zScale` zero: a footprint is flat).
+        shadows.setSceneDepth(
+          depthProjection,
+          baseZ: object.position.z,
+          zScale: 0,
+          inverseNear: inverseNear,
+          inverseFar: inverseFar,
+        );
         if (group == null) {
           shadows.addFootprint(
             object.stack,
@@ -454,6 +473,7 @@ class GpuSceneBatch {
             shadowOffset: shadowOffset,
           );
         }
+        shadows.setSceneDepth(null);
         shadowed++;
       }
 
