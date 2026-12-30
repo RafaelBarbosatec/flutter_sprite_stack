@@ -5,10 +5,511 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+import 'package:flutter_sprite_stack_gpu/src/scene_depth_projection.dart';
+import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
+    show
+        streamPatches,
+        streamRevision,
+        instanceBatch,
+        instanceBounds,
+        sliceInstanceFloats;
 import 'package:flutter_test/flutter_test.dart';
+
+class _CountingProjection extends SceneDepthProjection {
+  _CountingProjection(SpriteStackCamera camera, double zoom)
+      : super(
+          basis: camera.basis,
+          viewport: const ui.Size(100, 100),
+          focalLength: camera.distance * zoom,
+          near: camera.near,
+        );
+
+  int calls = 0;
+
+  @override
+  ({double x, double y, double constant})? inverseDepthPlane(double worldZ) {
+    calls++;
+    return super.inverseDepthPlane(worldZ);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('partial uploads merge writes and catch up older GPU copies', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    const stride = 2 * sliceInstanceFloats * 4;
+    void draw(Set<int> shifted) {
+      batch.clear();
+      for (var i = 0; i < 10; i++) {
+        batch.addStack(stack,
+            position: ui.Offset(i * 20.0, shifted.contains(i) ? 20 : 0));
+      }
+    }
+
+    draw({});
+    final initial = streamRevision(batch);
+    final copy = Uint8List.fromList(Uint8List.sublistView(batch.vertices));
+    draw({1, 2});
+    expect(streamPatches(batch, initial), [(start: stride, end: 3 * stride)]);
+    final next = streamRevision(batch);
+    draw({1, 2, 9});
+    expect(streamPatches(batch, next), [(start: 9 * stride, end: 10 * stride)]);
+    final patches = streamPatches(batch, initial)!;
+    expect(patches, [
+      (start: stride, end: 3 * stride),
+      (start: 9 * stride, end: 10 * stride)
+    ]);
+    final current = Uint8List.sublistView(batch.vertices);
+    for (final patch in patches) {
+      copy.setRange(patch.start, patch.end, current, patch.start);
+    }
+    expect(copy, orderedEquals(current));
+    final last = streamRevision(batch);
+    draw({1, 2, 9});
+    expect(streamPatches(batch, last), isEmpty);
+    draw({0, 1, 2, 9});
+    expect(streamPatches(batch, last), [(start: 0, end: stride)]);
+    draw({3, 4, 5, 6, 7});
+    expect(streamPatches(batch, last), isNull);
+    expect(streamPatches(batch, -1), isNull);
+  });
+
+  test('fragmented uploads fall back to one full write', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.off, retain: true);
+    void draw(double offset, {int count = 100}) {
+      batch.clear();
+      for (var i = 0; i < count; i++) {
+        batch.addStack(stack,
+            position: ui.Offset(i * 20.0, i < 100 && i % 3 == 0 ? offset : 0));
+      }
+    }
+
+    draw(0);
+    final initial = streamRevision(batch);
+    draw(20);
+    expect(streamPatches(batch, initial), isNull);
+
+    // The same 34 disjoint writes save considerably more in a large stream.
+    draw(0, count: 300);
+    final larger = streamRevision(batch);
+    draw(20, count: 300);
+    expect(streamPatches(batch, larger), hasLength(34));
+  });
+
+  test('outline bounds follow only the exact retained range', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    ui.Rect draw(double x, {double shift = 1}) {
+      final start = batch.vertexCount;
+      batch.addInk(stack,
+          position: ui.Offset(x, 50),
+          color: const ui.Color(0xFF101010),
+          depth: 0.5,
+          shift: shift);
+      return instanceBounds(batch, start)!;
+    }
+
+    final first = draw(20);
+    final second = draw(80);
+    expect(instanceBounds(batch, 0), first.expandToInclude(second));
+    batch.clear();
+    expect(draw(20), same(first));
+    expect(draw(80), same(second));
+    batch.clear();
+    expect(draw(20, shift: 4), first.inflate(3));
+    expect(draw(60), second.shift(const ui.Offset(-20, 0)));
+  });
+
+  test('repeated heights share planes until depth inputs or zoom change',
+      () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final camera = SpriteStackCamera.orbit(pitch: 0.6, distance: 100);
+    final batch = instanceBatch(atlas, GpuPixelArt.soft);
+    for (final zoom in [0.5, 1.0, 2.0, 0.5]) {
+      final projection = _CountingProjection(camera, zoom);
+      void draw(
+          {double base = 0,
+          double scale = 1,
+          double bias = 0,
+          double near = 1,
+          double far = 0}) {
+        batch
+          ..clear()
+          ..setSceneDepth(projection,
+              baseZ: base,
+              zScale: scale,
+              bias: bias,
+              inverseNear: near,
+              inverseFar: far)
+          ..addStack(stack, position: const ui.Offset(50, 50))
+          ..setSceneDepth(null);
+        final fresh = instanceBatch(atlas, GpuPixelArt.soft)
+          ..setSceneDepth(_CountingProjection(camera, zoom),
+              baseZ: base,
+              zScale: scale,
+              bias: bias,
+              inverseNear: near,
+              inverseFar: far)
+          ..addStack(stack, position: const ui.Offset(50, 50));
+        expect(batch.vertices, orderedEquals(fresh.vertices));
+      }
+
+      draw();
+      draw();
+      expect(projection.calls, stack.sliceCount);
+      draw(base: 5);
+      draw(base: 5, scale: 2);
+      draw(base: 5, scale: 2, bias: -0.00001);
+      draw(near: 0.5);
+      draw(near: 0.75, far: 0.25);
+      draw();
+    }
+  });
+
+  test('scene ranges reuse equivalent planes and invalidate depth changes',
+      () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    final camera = SpriteStackCamera.orbit(pitch: 0.6, distance: 100);
+    void frame({double base = 0, double far = 0, double bias = 0}) {
+      final projection = SceneDepthProjection(
+        basis: camera.basis,
+        viewport: const ui.Size(100, 100),
+        focalLength: 100,
+        near: camera.near,
+      );
+      void build(SliceQuadBatch target) {
+        target
+          ..clear()
+          ..setSceneDepth(projection, baseZ: base, inverseFar: far, bias: bias)
+          ..addStack(stack, position: const ui.Offset(50, 50))
+          ..setSceneDepth(null);
+      }
+
+      build(batch);
+      final fresh = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+      build(fresh);
+      expect(batch.vertices, orderedEquals(fresh.vertices));
+    }
+
+    frame();
+    var revision = streamRevision(batch);
+    frame();
+    expect(streamRevision(batch), revision);
+    camera.pitch = 0.7;
+    frame();
+    expect(streamRevision(batch), greaterThan(revision));
+    revision = streamRevision(batch);
+    frame(base: 1);
+    expect(streamRevision(batch), greaterThan(revision));
+    revision = streamRevision(batch);
+    frame(base: 1, far: 0.001);
+    expect(streamRevision(batch), greaterThan(revision));
+    revision = streamRevision(batch);
+    frame(base: 1, far: 0.001, bias: -0.00001);
+    expect(streamRevision(batch), greaterThan(revision));
+  });
+
+  test('scene footprints carry the plane of their own height', () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final camera = SpriteStackCamera.orbit(pitch: 0.6, distance: 100);
+    final projection = SceneDepthProjection(
+      basis: camera.basis,
+      viewport: const ui.Size(100, 100),
+      focalLength: 100,
+      near: camera.near,
+    );
+    const inverseNear = 0.02, inverseFar = 0.005;
+    final batch = instanceBatch(atlas, GpuPixelArt.off, retain: true);
+    void frame({double base = 0}) {
+      batch
+        ..clear()
+        ..setSceneDepth(projection,
+            baseZ: base,
+            zScale: 0,
+            inverseNear: inverseNear,
+            inverseFar: inverseFar)
+        ..addFootprint(
+          stack,
+          position: const ui.Offset(50, 50),
+          uvRect: const ui.Rect.fromLTWH(0, 0, 0.5, 0.5),
+          color: const ui.Color(0x55000000),
+          anchor: SpriteStackAnchor.footprintCentre,
+        )
+        ..setSceneDepth(null);
+    }
+
+    frame();
+    final inv = projection.inverseDepthPlane(0)!;
+    final factor = 0.96 / (inverseNear - inverseFar);
+    expect(batch.vertexCount, greaterThan(0));
+    for (var i = 0; i < batch.vertexCount; i++) {
+      final at = i * sliceInstanceFloats;
+      expect(batch.vertices[at + 44], closeTo(inv.x * factor, 1e-6));
+      expect(batch.vertices[at + 45], closeTo(inv.y * factor, 1e-6));
+      expect(batch.vertices[at + 46],
+          closeTo(0.02 + (inv.constant - inverseFar) * factor, 1e-6));
+      expect(batch.vertices[at + 47], 1);
+    }
+    final revision = streamRevision(batch);
+    frame();
+    expect(streamRevision(batch), revision);
+    frame(base: 40);
+    expect(streamRevision(batch), greaterThan(revision));
+  });
+
+  test('retained ranges invalidate independently, including LOD and motion',
+      () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    const motion = StackMotion(sway: 3);
+    void frame(SliceQuadBatch target, int index, {bool removeFirst = false}) {
+      target.clear();
+      if (!removeFirst) {
+        target.addStack(stack, position: const ui.Offset(32, 42));
+      }
+      target.addStack(stack,
+          position: const ui.Offset(60, 38),
+          motion: motion,
+          time: index.toDouble(),
+          frame: index % 2,
+          sliceStep: index + 1,
+          roll: index == 2 ? 0.4 : 0,
+          cutout: index.isOdd,
+          yaw: 0.1 * index);
+    }
+
+    frame(batch, 0);
+    final initial = streamRevision(batch);
+    frame(batch, 0);
+    expect(streamRevision(batch), initial);
+    frame(batch, 1);
+    expect(streamRevision(batch) - initial, 2);
+    for (final i in [2, 1, 0, 3, 0]) {
+      final fresh = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+      frame(batch, i, removeFirst: i == 3);
+      frame(fresh, i, removeFirst: i == 3);
+      expect(batch.sliceCount, fresh.sliceCount);
+      // Local records leave unused attribute lanes untouched. Compare all
+      // values read by the selected shader branch.
+      for (var n = 0; n < batch.vertices.length; n += sliceInstanceFloats) {
+        final local = fresh.vertices[n + 43] == 1;
+        expect(batch.vertices.getRange(n, n + (local ? 14 : 24)),
+            fresh.vertices.getRange(n, n + (local ? 14 : 24)));
+        expect(batch.vertices.getRange(n + 24, n + 44),
+            fresh.vertices.getRange(n + 24, n + 44));
+      }
+    }
+  });
+
+  test('local projection selects the original corners at oblique angles',
+      () async {
+    final stack = await _stack([0xffff0000, 0xff00ff00, 0xff0000ff]);
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    for (final pitch in [0.0, 0.45, pi / 2]) {
+      final original = instanceBatch(atlas, GpuPixelArt.soft);
+      final local = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+      for (final batch in [original, local]) {
+        batch.addStack(stack,
+            position: const ui.Offset(17.5, 41.2),
+            yaw: -0.73,
+            pitch: pitch,
+            scale: 1.7,
+            spacing: 1.5,
+            motion: const StackMotion(lean: ui.Offset(2, 1)));
+      }
+      final data = local.vertices;
+      expect(data.length, original.vertices.length);
+      for (var n = 0; n < data.length; n += sliceInstanceFloats) {
+        expect(data[n + 43], 1);
+        for (var c = 0; c < 4; c++) {
+          final x = c == 1 || c == 2 ? 2 : 0;
+          final y = c >= 2 ? 3 : 1;
+          final u = data[n + x], v = data[n + y];
+          final at = n + c * 4;
+          expect(data[n + 12] + u * data[n + 8] + v * data[n + 9],
+              closeTo(original.vertices[at], 1e-5));
+          expect(data[n + 13] + u * data[n + 10] + v * data[n + 11],
+              closeTo(original.vertices[at + 1], 1e-5));
+          expect(data[n + 4 + x], original.vertices[at + 2]);
+          expect(data[n + 4 + y], original.vertices[at + 3]);
+        }
+      }
+    }
+  });
+
+  test('effect bounds crop the shadow and preserve scale and UV mapping',
+      () async {
+    final pixels = Uint8List(4 * 4 * 4);
+    pixels[(1 * 4 + 2) * 4 + 3] = 255;
+    final stack = await _decodeStack(pixels, 4, 4, sliceCount: 1);
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final batch = instanceBatch(atlas, GpuPixelArt.soft,
+        retain: true, tightEffects: true);
+    void shadow(double x) {
+      batch.clear();
+      batch.addFootprint(stack,
+          position: const ui.Offset(16, 18),
+          pitch: pi / 2,
+          color: const ui.Color(0xff00ffff),
+          shadowOffset: ui.Offset(x, 0),
+          uvRect: const ui.Rect.fromLTRB(0, 0, 1, 1));
+    }
+
+    shadow(0);
+    expect(batch.vertices.take(4), [16, 15, 0.5, 0.25]);
+    expect(batch.vertices.skip(8).take(4), [17, 16, 0.75, 0.5]);
+    final revision = streamRevision(batch);
+    shadow(0);
+    expect(streamRevision(batch), revision);
+    shadow(2);
+    expect(batch.vertices.first, 18);
+    expect(streamRevision(batch), greaterThan(revision));
+    final loose = instanceBatch(atlas, GpuPixelArt.soft, retain: true);
+    for (final stream in [loose, batch]) {
+      stream.clear();
+      stream.addInk(stack,
+          position: const ui.Offset(16, 18),
+          pitch: pi / 2,
+          color: const ui.Color(0xff000000),
+          depth: 0.2);
+    }
+    expect(batch.vertices[0], greaterThan(loose.vertices[0]));
+    expect(batch.vertices[2], lessThan(loose.vertices[2]));
+    expect(batch.vertices.getRange(36, 43), loose.vertices.getRange(36, 43));
+  });
+
+  for (final mode in GpuPixelArt.values) {
+    test('packed streams preserve expanded attributes and reuse storage: $mode',
+        () async {
+      final stack = await _stack([0xffff0000, 0xff00ff00, 0xff0000ff]);
+      final atlas = await SpriteStackAtlas.pack([stack]);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final group = SpriteStackGroup(stack, children: [
+        SpriteStackChild(stack: stack, offset: const ui.Offset(2, -3)),
+      ]);
+      final reference = SliceQuadBatch(atlas, pixelArt: mode);
+      final instances = instanceBatch(atlas, mode);
+      final footprints =
+          SpriteStackFootprintAtlas.pack([stack], groups: [group]);
+      const pos = ui.Offset(50.5, 42.1);
+      for (final batch in [reference, instances]) {
+        batch.addStack(stack,
+            position: pos,
+            yaw: 0.73,
+            pitch: 0.4,
+            roll: 0.3,
+            scale: 1.8,
+            cutout: true,
+            motion: const StackMotion(lean: ui.Offset(1, -1)),
+            cut: const SliceCut(top: 2.5),
+            sliceStep: 2);
+        batch.addGroup(group, position: pos, yaw: 1.2, roll: -0.13);
+        batch.addStack(stack, position: pos, pixelSnap: false);
+        batch.addInk(stack,
+            position: pos,
+            color: const ui.Color(0xff012345),
+            depth: 0.3,
+            shift: 2,
+            roll: 0.2,
+            cutout: true);
+        batch.addGroupInk(group,
+            position: pos,
+            color: const ui.Color(0xff654321),
+            depth: 0.2,
+            shift: 1.5,
+            roll: -0.2);
+        batch.addFootprint(stack,
+            uvRect: footprints.uvRectFor(stack),
+            position: pos,
+            color: const ui.Color(0x88000000),
+            yaw: 0.7);
+        batch.addGroupFootprint(group,
+            footprints: footprints,
+            position: pos,
+            color: const ui.Color(0x44000000),
+            roll: 0.5);
+      }
+      final packed = instances.vertices;
+      final expanded = reference.vertices;
+      expect(instances.sliceCount, reference.sliceCount);
+      expect(instances.inkQuadCount, reference.inkQuadCount);
+      expect(instances.footprintQuadCount, 2);
+      expect(packed.length, reference.vertexCount ~/ 6 * sliceInstanceFloats);
+      for (var i = 0; i < reference.vertexCount; i++) {
+        final start = i ~/ 6 * sliceInstanceFloats;
+        final corner = const [0, 1, 2, 0, 2, 3][i % 6];
+        final xyuv = start + 4 * corner;
+        final art = start + 16 + 2 * corner;
+        final grid = packed[start + 42] > 0;
+        expect(
+            [
+              ...packed.getRange(start + 24, start + 28),
+              ...packed.getRange(xyuv, xyuv + 4),
+              ...packed.getRange(start + 28, start + 31),
+              grid ? packed[art] : 0.0,
+              ...packed.getRange(start + 32, start + 43),
+              grid ? packed[art + 1] : 0.0,
+            ],
+            expanded.sublist(i * kSpriteStackVertexFloats,
+                i * kSpriteStackVertexFloats + 24));
+      }
+      instances
+        ..clear()
+        ..addStack(stack, position: pos);
+      expect(instances.vertices.buffer, packed.buffer);
+      expect(instances.vertices.length, 3 * sliceInstanceFloats);
+    });
+  }
 
   group('SliceQuadBatch', () {
     test('lays the slices on the software rasterizer grid', () async {

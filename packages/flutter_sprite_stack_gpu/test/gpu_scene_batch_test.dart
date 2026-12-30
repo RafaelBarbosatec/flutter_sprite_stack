@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
+    show instanceBatch;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -56,6 +58,7 @@ void main() {
         );
       expect(batch.vertexCount, reference.vertexCount);
       for (var i = 0; i < batch.vertices.length; i++) {
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -252,6 +255,42 @@ void main() {
       );
     });
 
+    test('only disjoint contiguous outlines can share a stencil mask',
+        () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack]);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final builder = GpuSceneBatch(atlas);
+      for (final mode in [GpuPixelArt.off, GpuPixelArt.soft]) {
+        final body = instanceBatch(atlas, mode, retain: true);
+        final ink = instanceBatch(atlas, mode, retain: true);
+        final camera =
+            SpriteStackCamera.orbit(yaw: 0, pitch: 0.6, distance: 200);
+        void draw(double x, {bool gap = false}) {
+          final scene = SpriteStackScene(camera: camera, objects: [
+            SpriteStackSceneObject(
+                stack: stack, position: const SpriteStackPoint(-40, 0, 0)),
+            if (gap) SpriteStackSceneObject(stack: stack, outline: false),
+            SpriteStackSceneObject(
+                stack: stack, position: SpriteStackPoint(x, 0, 0)),
+          ]);
+          builder.addScene(scene, const ui.Size(200, 200), body..clear(),
+              ink: ink..clear());
+        }
+
+        draw(40);
+        expect(builder.outlineRanges.single.bodyEnd, body.vertexCount);
+        expect(builder.outlineRanges.single.inkEnd, ink.vertexCount);
+        draw(-39);
+        expect(builder.outlineRanges, hasLength(2));
+        draw(40, gap: true);
+        expect(builder.outlineRanges, hasLength(2));
+      }
+    });
+
     test('the outline is inked in the prop colour under its body', () async {
       final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
@@ -265,7 +304,8 @@ void main() {
 
       final batch = SliceQuadBatch(atlas);
       final ink = SliceQuadBatch(atlas);
-      final stats = GpuSceneBatch(atlas).addScene(
+      final builder = GpuSceneBatch(atlas);
+      final stats = builder.addScene(
         scene,
         size,
         batch,
@@ -273,6 +313,14 @@ void main() {
       );
 
       expect(stats.outlined, 1);
+      expect(builder.outlineRanges, [
+        (
+          bodyStart: 0,
+          bodyEnd: batch.vertexCount,
+          inkStart: 0,
+          inkEnd: ink.vertexCount
+        ),
+      ]);
       // Two slices, one quad each: the four shifted copies are the pass's
       // four draws, and the shift rides in the vertex.
       expect(stats.inkQuads, 2);
@@ -453,8 +501,7 @@ void main() {
       expect(shadows.vertexCount, 6);
 
       const stride = 0.96;
-      final shadowDepth =
-          kGpuPropDepthLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
+      const shadowDepth = 0.01;
       final inkDepth =
           kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction * 0.5;
       for (var vertex = 0; vertex < shadows.vertexCount; vertex++) {
@@ -521,8 +568,7 @@ void main() {
           position: projection.position,
           uvRect: footprints.uvRectFor(stack),
           color: object.shadowColor,
-          depth:
-              kGpuPropDepthLow + 0.96 * GpuSceneBatch.shadowBandFraction * 0.5,
+          depth: 0.01,
           yaw: projection.yaw,
           pitch: projection.pitch,
           scale: projection.scale,
@@ -530,6 +576,9 @@ void main() {
         );
       expect(shadows.vertices.length, reference.vertices.length);
       for (var i = 0; i < shadows.vertices.length; i++) {
+        // The four depth-plane floats differ: the scene shadow carries the
+        // footprint's plane, the reference batch is flat.
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(shadows.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -843,6 +892,7 @@ void main() {
         );
       expect(batch.vertices.length, reference.vertices.length);
       for (var i = 0; i < batch.vertices.length; i++) {
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -929,6 +979,7 @@ void main() {
         );
       expect(batch.vertices.length, reference.vertices.length);
       for (var i = 0; i < batch.vertices.length; i++) {
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(batch.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -991,8 +1042,7 @@ void main() {
       expect(v[3], closeTo(1, 1e-6));
     });
 
-    test('a particle gets a depth band between the props it sits between',
-        () async {
+    test('particles use the same camera depth as scene props', () async {
       final stack = await _stack([0xFFFF0000]);
       final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
       addTearDown(() {
@@ -1031,18 +1081,15 @@ void main() {
       final pixels = SolidQuadBatch();
       GpuSceneBatch(atlas).addScene(scene, size, batch, particles: pixels);
 
-      // Sorted far to near: the far particle's band sits under the prop's body
-      // (so the depth test hides it there) and the near one's over the prop's
-      // whole band (so it paints in front).
-      const stride = 0.96;
-      final bodyLow = kGpuPropDepthLow + stride * GpuSceneBatch.inkBandFraction;
+      // All streams share the same inverse-camera-depth mapping.
       final farDepth = pixels.vertices[6];
       final nearDepth =
           pixels.vertices[kSolidVerticesPerQuad * kSolidVertexFloats + 6];
-      expect(farDepth, closeTo(kGpuPropDepthLow + 0.004 * stride, 1e-6));
-      expect(nearDepth, closeTo(kGpuPropDepthLow + 1.004 * stride, 1e-6));
-      expect(farDepth, lessThan(bodyLow));
-      expect(nearDepth, greaterThan(kGpuPropDepthLow + stride));
+      final bodyDepth = batch.vertices[24] * (size.width / 2) +
+          batch.vertices[25] * (size.height / 2) +
+          batch.vertices[26];
+      expect(farDepth, lessThan(bodyDepth));
+      expect(nearDepth, greaterThan(bodyDepth));
       final propDepth = scene.projectObject(object, size)!.depth;
       expect(scene.camera.basis.depthOf(forward * 10), greaterThan(propDepth));
       expect(scene.camera.basis.depthOf(forward * -10), lessThan(propDepth));
@@ -1151,8 +1198,7 @@ void main() {
       expect(shadows.footprintQuadCount, 1);
 
       const stride = 0.96 / 2;
-      final shadowDepth =
-          kGpuPropDepthLow + stride * GpuSceneBatch.shadowBandFraction * 0.5;
+      const shadowDepth = 0.01;
       final bodyLow =
           kGpuPropDepthLow + stride + stride * GpuSceneBatch.inkBandFraction;
       for (var vertex = 0; vertex < shadows.vertexCount; vertex++) {
@@ -1181,6 +1227,9 @@ void main() {
         );
       expect(shadows.vertices.length, reference.vertices.length);
       for (var i = 0; i < shadows.vertices.length; i++) {
+        // The four depth-plane floats differ: the scene shadow carries the
+        // footprint's plane, the reference batch is flat.
+        if (i % kSpriteStackVertexFloats >= 24) continue;
         expect(shadows.vertices[i], closeTo(reference.vertices[i], 1e-4),
             reason: 'vertex float $i');
       }
@@ -1189,6 +1238,63 @@ void main() {
       final br = 2 * kSpriteStackVertexFloats;
       final centreY = (shadows.vertices[5] + shadows.vertices[br + 5]) / 2;
       expect(centreY, greaterThan(body.position.dy + 20));
+    });
+
+    test('a ground-anchored shadow takes the ground depth plane', () async {
+      final stack = await _stack([0xFFFF0000, 0xFF00FF00]);
+      final atlas = await SpriteStackAtlas.pack([stack], padding: 0);
+      final footprints = SpriteStackFootprintAtlas.pack([stack], padding: 0);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final lifted = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(0, 0, 60),
+        scale: 3,
+        outline: false,
+        shadowAnchor: SpriteStackShadowAnchor.ground,
+      );
+      final grounded = SpriteStackSceneObject(
+        stack: stack,
+        position: const SpriteStackPoint(40, 0, 0),
+        scale: 3,
+        outline: false,
+      );
+      final scene = liftedScene([lifted, grounded]);
+
+      SliceQuadBatch shadowBatch() {
+        final shadows = SliceQuadBatch(atlas);
+        GpuSceneBatch(atlas, footprints: footprints)
+            .addScene(scene, size, SliceQuadBatch(atlas), shadows: shadows);
+        return shadows;
+      }
+
+      // The depth plane of every vertex, rounded to compare whole quads.
+      Set<String> planesOf(SliceQuadBatch b) {
+        final planes = <String>{};
+        for (var vertex = 0; vertex < b.vertexCount; vertex++) {
+          final at = vertex * kSpriteStackVertexFloats + 24;
+          planes.add([
+            for (var i = 0; i < 4; i++) b.vertices[at + i].toStringAsFixed(6)
+          ].join(','));
+        }
+        return planes;
+      }
+
+      // Both footprints lie on z = 0: the lifted prop's shadow and the
+      // grounded prop's share the same plane, so each one is below the body
+      // that is nearer than the ground point and above the bodies behind it.
+      final ground = shadowBatch();
+      expect(ground.footprintQuadCount, 2);
+      expect(planesOf(ground), hasLength(1));
+
+      // Anchored to the prop, the lifted shadow travels up to z = 60 and its
+      // plane no longer matches the grounded prop's.
+      lifted.shadowAnchor = SpriteStackShadowAnchor.prop;
+      final prop = shadowBatch();
+      expect(prop.footprintQuadCount, 2);
+      expect(planesOf(prop), hasLength(2));
     });
 
     test('shadowHeightSpread widens the shadow and fades its alpha', () async {

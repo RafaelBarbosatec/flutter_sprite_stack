@@ -1,23 +1,64 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'cutout_uniform.dart';
 import 'footprint_atlas.dart';
 import 'frame_uploads.dart';
+import 'gpu/gpu.dart' as gpu;
 import 'gpu_backdrop_batch.dart';
 import 'gpu_scene_batch.dart';
 import 'ground_quad_batch.dart';
 import 'slice_quad_builder.dart';
 import 'solid_quad_batch.dart';
 
-const String _kShaderBundleAsset =
-    'build/shaderbundles/sprite_stack.shaderbundle';
+const String _kShaderBundleName = 'sprite_stack';
 const String _kPackageName = 'flutter_sprite_stack_gpu';
-const String _kVertexShaderName = 'SliceVertex';
+// Both optimizations depend on the compact instance record. Disabling
+// instancing alone must restore the expanded renderer.
+const bool _instancing =
+    bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
+const bool _persistent = _instancing &&
+    bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
+const bool _partial =
+    _persistent && bool.fromEnvironment('SPRITE_STACK_PARTIAL');
+const bool _tightEffects = _instancing &&
+    bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS', defaultValue: true);
+const String _kVertexShaderName =
+    _instancing ? 'InstanceVertex' : 'SliceVertex';
+
+const _instanceNames = [
+  'topLeft',
+  'topRight',
+  'bottomRight',
+  'bottomLeft',
+  'artTop',
+  'artBottom',
+  'color',
+  'layer',
+  'uvGradient',
+  'uvBounds',
+  'artGrid',
+  'depthPlane',
+];
+
+final _instanceLayout = gpu.VertexLayout(buffers: [
+  const gpu.VertexBuffer(strideInBytes: 8, attributes: [
+    gpu.VertexAttribute(name: 'corner', format: gpu.VertexFormat.float32x2),
+  ]),
+  gpu.VertexBuffer(
+      strideInBytes: sliceInstanceFloats * 4,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        for (var i = 0; i < _instanceNames.length; i++)
+          gpu.VertexAttribute(
+              name: _instanceNames[i],
+              format: gpu.VertexFormat.float32x4,
+              offsetInBytes: 16 * i),
+      ]),
+]);
 const String _kFragmentShaderName = 'SliceFragment';
 const String _kInkFragmentShaderName = 'InkFragment';
 const String _kSolidVertexShaderName = 'SolidVertex';
@@ -43,8 +84,8 @@ const List<ui.Offset> _kInkShiftDirections = <ui.Offset>[
 
 /// How many render targets the renderer cycles through (per viewport size).
 ///
-/// The image a frame hands out **wraps the target's texture** — it is not a
-/// copy — so a target must not be drawn into while the framework may still
+/// On native, the image a frame hands out **wraps the target's texture** — it is
+/// not a copy — so a target must not be drawn into while the framework may still
 /// be reading it. That read happens on the raster thread, which can be more
 /// than one frame behind the widget that called `render`/`renderScene`: a
 /// ring of two was not enough on a phone. Dragging the Village overview (the
@@ -88,10 +129,7 @@ class GpuSpriteStackDraw {
     this.outlineColor = const ui.Color(0xFF181C24),
     this.shadow = SpriteStackShadowMode.cast,
     this.shadowColor = const ui.Color(0x55000000),
-    this.shadowOffset = const ui.Offset(
-      kGpuShadowOffsetX,
-      kGpuShadowOffsetY,
-    ),
+    this.shadowOffset = const ui.Offset(kGpuShadowOffsetX, kGpuShadowOffsetY),
     this.motion,
     this.time = 0,
     this.cut,
@@ -194,8 +232,8 @@ class GpuSpriteStackDraw {
 /// per-pixel loop in Dart.
 ///
 /// The shader bundle is loaded from the asset the build hook produces
-/// (`build/shaderbundles/sprite_stack.shaderbundle`), so the package needs
-/// Flutter GPU enabled (Impeller) and a device/desktop target — not web.
+/// (a target-specific bundle under `flutter_scene_generated/`), so the package needs
+/// Flutter with Impeller on native or WebGL2 in a supported browser.
 ///
 /// `await initialize()` once before the first [render] (loading the bundle is
 /// asynchronous); after that [render] is synchronous so it can be called from
@@ -204,7 +242,7 @@ class GpuSpriteStackDraw {
 /// The render targets (colour + depth) are reused: a ring of four per viewport
 /// size is allocated once and cycled, so a steady frame rate creates no
 /// textures — only the command buffer and the `ui.Image` handle per frame.
-/// Four and not one, because the image a frame returns wraps the target's
+/// Four and not one, because the native image a frame returns wraps the target's
 /// texture and the raster thread may still be reading it a few frames later
 /// (see [_kTargetRing]).
 ///
@@ -216,14 +254,32 @@ class GpuSpriteStackDraw {
 /// reused (`CommandBuffer.submit` throws on a second call and the API has no
 /// reset), so that one is still created per frame.
 class SpriteStackGpuRenderer {
-  SpriteStackGpuRenderer(
-      {required this.atlas,
-      this.footprints,
-      GpuPixelArt pixelArt = GpuPixelArt.soft})
-      : _pixelArt = pixelArt,
+  SpriteStackGpuRenderer({
+    required this.atlas,
+    this.footprints,
+    GpuPixelArt pixelArt = GpuPixelArt.soft,
+  })  : _pixelArt = pixelArt,
         sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
 
   GpuPixelArt _pixelArt;
+
+  /// Dynamic buffer payload of the most recent frame, excluding padding.
+  int lastUploadBytes = 0;
+
+  final _viewport = Float32List(2);
+  late final _viewportBytes = _viewport.buffer.asByteData();
+  late final _zeroShift = _inkShiftBytes(0, 0);
+  late final _shifts = [
+    for (final d in _kInkShiftDirections) _inkShiftBytes(d.dx, d.dy),
+  ];
+  final _neutralCutout = cutoutUniform().buffer.asByteData();
+
+  // The WebGL backend's texture default is linear if no sampler is supplied.
+  // Sprite (and footprint) pixels must stay nearest-filtered on every backend.
+  final gpu.SamplerOptions _spriteSampler = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+  );
 
   /// How body and ink sampling snaps to the core's art-pixel grid.
   ///
@@ -235,8 +291,8 @@ class SpriteStackGpuRenderer {
   set pixelArt(GpuPixelArt value) {
     if (value == _pixelArt) return;
     _pixelArt = value;
-    _bodyBatch = SliceQuadBatch(atlas, pixelArt: value);
-    _inkBatch = SliceQuadBatch(atlas, pixelArt: value);
+    _bodyBatch = _makeBatch(_pixelArt);
+    _inkBatch = _makeBatch(value);
   }
 
   /// The atlas every stack is sampled from.
@@ -262,9 +318,51 @@ class SpriteStackGpuRenderer {
   /// keeps the growable float buffer, so a steady scene stops re-allocating it
   /// every frame. Only the renderer touches them and each call clears what it
   /// fills, so nothing from the previous frame can leak into the next.
-  late SliceQuadBatch _bodyBatch = SliceQuadBatch(atlas, pixelArt: _pixelArt);
-  late SliceQuadBatch _inkBatch = SliceQuadBatch(atlas, pixelArt: _pixelArt);
-  late final SliceQuadBatch _shadowBatch = SliceQuadBatch(atlas);
+  late SliceQuadBatch _bodyBatch = _makeBatch(_pixelArt);
+  SliceQuadBatch _makeBatch(GpuPixelArt mode) => _instancing
+      ? instanceBatch(atlas, mode,
+          retain: _persistent, tightEffects: _tightEffects)
+      : SliceQuadBatch(atlas, pixelArt: mode);
+
+  final _bodyStorage = _RetainedStream();
+  final _inkStorage = _RetainedStream();
+  final _shadowStorage = _RetainedStream();
+
+  void _bindSlices(gpu.RenderPass pass, gpu.BufferView view) {
+    if (_instancing) {
+      pass.bindVertexBuffer(_quad ??= _createQuad());
+      pass.bindVertexBuffer(view, slot: 1);
+    } else {
+      pass.bindVertexBuffer(view);
+    }
+  }
+
+  void _drawSlices(gpu.RenderPass pass, SliceQuadBatch batch) {
+    if (_instancing) {
+      pass.draw(6, instanceCount: batch.vertexCount);
+    } else {
+      pass.draw(batch.vertexCount);
+    }
+  }
+
+  gpu.BufferView? _quad;
+  gpu.BufferView _createQuad() {
+    final bytes = Float32List.fromList([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1])
+        .buffer
+        .asByteData();
+    final size = bytes.lengthInBytes;
+    final buffer =
+        gpu.gpuContext.createDeviceBuffer(gpu.StorageMode.hostVisible, size);
+    if (!buffer.overwrite(bytes, destinationOffsetInBytes: 0)) {
+      gpu.gpuHost.releaseBuffer(buffer);
+      throw StateError('Could not upload the shared slice quad');
+    }
+    buffer.flush(offsetInBytes: 0, lengthInBytes: size);
+    return gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: size);
+  }
+
+  late SliceQuadBatch _inkBatch = _makeBatch(_pixelArt);
+  late final SliceQuadBatch _shadowBatch = _makeBatch(GpuPixelArt.off);
   final SolidQuadBatch _backdropBatch = SolidQuadBatch();
   final GroundQuadBatch _floorBatch = GroundQuadBatch();
 
@@ -317,13 +415,14 @@ class SpriteStackGpuRenderer {
 
   /// Loads the shader bundle and uploads the atlas texture.
   ///
-  /// `ShaderLibrary.fromAsset` is asynchronous in current `flutter_gpu`, so
+  /// Shader library loading and GPU backend initialization are asynchronous, so
   /// this must be awaited once before the first [render] call (after which
   /// [render] stays synchronous, so it can run inside a frame callback).
   /// Calling it again returns the same future.
   Future<void> initialize() => _initializing ??= _initialize();
 
   Future<void> _initialize() async {
+    await gpu.initializeGpu();
     final library = await _loadShaderLibrary();
     final vertex = library[_kVertexShaderName];
     final fragment = library[_kFragmentShaderName];
@@ -340,7 +439,7 @@ class SpriteStackGpuRenderer {
         groundVertex == null ||
         groundFragment == null) {
       throw StateError(
-        'Shader bundle $_kShaderBundleAsset is missing '
+        'Shader bundle $_kShaderBundleName is missing '
         '$_kVertexShaderName, $_kFragmentShaderName, '
         '$_kInkFragmentShaderName, '
         '$_kSolidVertexShaderName, $_kSolidFragmentShaderName, '
@@ -354,12 +453,18 @@ class SpriteStackGpuRenderer {
     _solidVertexShader = solidVertex;
     _groundVertexShader = groundVertex;
     _groundFragmentShader = groundFragment;
-    _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
-    _inkPipeline = gpu.gpuContext.createRenderPipeline(vertex, inkFragment);
-    _solidPipeline =
-        gpu.gpuContext.createRenderPipeline(solidVertex, solidFragment);
-    _groundPipeline =
-        gpu.gpuContext.createRenderPipeline(groundVertex, groundFragment);
+    _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment,
+        vertexLayout: _instancing ? _instanceLayout : null);
+    _inkPipeline = gpu.gpuContext.createRenderPipeline(vertex, inkFragment,
+        vertexLayout: _instancing ? _instanceLayout : null);
+    _solidPipeline = gpu.gpuContext.createRenderPipeline(
+      solidVertex,
+      solidFragment,
+    );
+    _groundPipeline = gpu.gpuContext.createRenderPipeline(
+      groundVertex,
+      groundFragment,
+    );
 
     final texture = gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
@@ -387,30 +492,20 @@ class SpriteStackGpuRenderer {
     }
   }
 
-  /// Loads the shader bundle asset.
-  ///
-  /// A package asset is addressed with its `packages/<name>/` prefix when the
-  /// app bundles it, while `flutter test` inside the package resolves the
-  /// plain key, so both are tried.
+  /// Resolves the target-specific bundle emitted by the Scene build hook.
   Future<gpu.ShaderLibrary> _loadShaderLibrary() async {
-    Object? lastError;
-    for (final key in <String>[
-      'packages/$_kPackageName/$_kShaderBundleAsset',
-      _kShaderBundleAsset,
-    ]) {
-      try {
-        final library = await gpu.ShaderLibrary.fromAsset(key);
-        if (library != null) return library;
-        lastError = null;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    throw StateError(
-      'SpriteStackGpuRenderer could not load $_kShaderBundleAsset'
-      '${lastError == null ? '' : ': $lastError'}. '
-      'Did the build hook produce the shader bundle?',
+    final key = await gpu.resolveShaderBundleKey(
+      _kShaderBundleName,
+      package: _kPackageName,
     );
+    final library = await gpu.loadShaderLibraryAsync(key);
+    if (library == null) {
+      throw StateError(
+        'SpriteStackGpuRenderer could not load shader bundle $key. '
+        'Did the build hook produce the shader bundle?',
+      );
+    }
+    return library;
   }
 
   /// Uploads the decoded image of a perspective ground texture to the GPU, so
@@ -427,6 +522,7 @@ class SpriteStackGpuRenderer {
   /// ready. The textures stay alive until [dispose].
   Future<void> prepareGroundTexture(ui.Image image) async {
     if (_groundTextures.containsKey(image)) return;
+    await gpu.initializeGpu();
     final pixels = await _readImagePixels(image);
     // A second call may have raced this upload while the pixels were being
     // read; keep the first texture either way.
@@ -470,7 +566,7 @@ class SpriteStackGpuRenderer {
   /// stack higher slices are in front of lower ones.
   ///
   /// The returned image is owned by the caller: dispose it when done. The
-  /// colour and depth targets are reused (a ring of two per viewport size), so
+  /// colour and depth targets are reused (a ring of four per viewport size), so
   /// the image is a fresh handle over a recycled texture — finish with it
   /// before the same target comes round again, which is what
   /// `SpriteStackGpuFrame`'s one-frame disposal deferral buys.
@@ -518,15 +614,12 @@ class SpriteStackGpuRenderer {
   /// `saveLayer` + `dstOut`.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
-  /// owned by the caller, dispose it when done — it wraps a target from the
-  /// renderer's reusable ring (see the class docs), not a texture allocated
-  /// for this frame.
+  /// owned by the caller, dispose it when done. Native frames wrap a target
+  /// from the renderer's reusable ring; web frames are snapshots.
   ///
-  /// Call it at most once per frame. With a ring of two targets, a second call
-  /// in the same frame clears and redraws the target behind the image that is
-  /// still on screen — which is what makes props flicker while dragging if a
-  /// gesture callback renders on top of the ticker. Change state in the
-  /// callback and let the ticker paint.
+  /// Call it at most once per display frame. Repeated submissions during a
+  /// drag can recycle a target that the compositor is still reading. Accumulate
+  /// camera changes in gesture callbacks and render once from the ticker.
   ///
   /// [ground] paints extra floor rectangles on top of the scene's own ground
   /// cells (streets, sidewalks, lawns — see [GpuGroundPatch]). They need a
@@ -583,6 +676,7 @@ class SpriteStackGpuRenderer {
     return _submit(
       batch: batch,
       ink: ink,
+      outlineRanges: sceneBatch.outlineRanges,
       shadows: shadows,
       backdrop: backdrop,
       floor: floor,
@@ -611,6 +705,8 @@ class SpriteStackGpuRenderer {
   ui.Image _submit({
     required SliceQuadBatch batch,
     SliceQuadBatch? ink,
+    List<({int bodyStart, int bodyEnd, int inkStart, int inkEnd})>?
+        outlineRanges,
     SliceQuadBatch? shadows,
     SolidQuadBatch? backdrop,
     GroundQuadBatch? floor,
@@ -624,7 +720,8 @@ class SpriteStackGpuRenderer {
     SpriteStackSceneCutout? cutout,
   }) {
     final context = gpu.gpuContext;
-    final cutoutBytes = _cutoutBytes(cutoutWindow, cutout);
+    lastUploadBytes = 0;
+    final readers = <_ResidentBuffer>[];
     final hasBackdrop = backdrop != null && !backdrop.isEmpty;
     final hasFloor = floor != null &&
         !floor.isEmpty &&
@@ -666,16 +763,15 @@ class SpriteStackGpuRenderer {
     pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
     pass.setDepthWriteEnable(true);
     pass.setColorBlendEnable(true);
-    pass.setColorBlendEquation(
-      gpu.ColorBlendEquation(
-        colorBlendOperation: gpu.BlendOperation.add,
-        sourceColorBlendFactor: gpu.BlendFactor.sourceAlpha,
-        destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
-        alphaBlendOperation: gpu.BlendOperation.add,
-        sourceAlphaBlendFactor: gpu.BlendFactor.one,
-        destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
-      ),
+    final normalBlend = gpu.ColorBlendEquation(
+      colorBlendOperation: gpu.BlendOperation.add,
+      sourceColorBlendFactor: gpu.BlendFactor.sourceAlpha,
+      destinationColorBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
+      alphaBlendOperation: gpu.BlendOperation.add,
+      sourceAlphaBlendFactor: gpu.BlendFactor.one,
+      destinationAlphaBlendFactor: gpu.BlendFactor.oneMinusSourceAlpha,
     );
+    pass.setColorBlendEquation(normalBlend);
 
     if (!batch.isEmpty ||
         hasBackdrop ||
@@ -684,10 +780,11 @@ class SpriteStackGpuRenderer {
         hasShadows ||
         hasParticles) {
       final host = (_uploads ??= GpuFrameUploads(context))..reset();
-      final viewportBytes = Float32List.fromList(<double>[
-        width.toDouble(),
-        height.toDouble(),
-      ]).buffer.asByteData();
+      _viewport[0] = width.toDouble();
+      _viewport[1] = height.toDouble();
+      final frameInfo = host.emplace(_viewportBytes);
+      late final cutoutView = host.emplace(_cutoutBytes(cutoutWindow, cutout));
+      late final zeroShift = host.emplace(_zeroShift);
 
       // The backdrop first: sky at depth 0 and the ground at 0.004..0.006, so
       // every prop (0.02 and up) paints over it.
@@ -704,10 +801,11 @@ class SpriteStackGpuRenderer {
         pass.clearBindings();
         final solidStream = backdrop.vertices;
         final solidView = host.emplace(
-          solidStream.buffer
-              .asByteData(solidStream.offsetInBytes, solidStream.lengthInBytes),
+          solidStream.buffer.asByteData(
+            solidStream.offsetInBytes,
+            solidStream.lengthInBytes,
+          ),
         );
-        final frameInfo = host.emplace(viewportBytes);
         pass.bindPipeline(_solidPipeline!);
         pass.bindVertexBuffer(solidView);
         pass.bindUniform(
@@ -729,10 +827,11 @@ class SpriteStackGpuRenderer {
         final textureSettings = groundTexture;
         final floorStream = floorMesh.vertices;
         final floorView = host.emplace(
-          floorStream.buffer
-              .asByteData(floorStream.offsetInBytes, floorStream.lengthInBytes),
+          floorStream.buffer.asByteData(
+            floorStream.offsetInBytes,
+            floorStream.lengthInBytes,
+          ),
         );
-        final frameInfo = host.emplace(viewportBytes);
         final groundInfo = host.emplace(_groundInfoBytes(textureSettings));
         pass.bindPipeline(_groundPipeline!);
         pass.bindVertexBuffer(floorView);
@@ -758,17 +857,9 @@ class SpriteStackGpuRenderer {
       // the bottom of each prop's band, under its outline and its body.
       if (hasShadows) {
         pass.clearBindings();
-        final shadowStream = shadows.vertices;
-        final shadowView = host.emplace(
-          shadowStream.buffer.asByteData(
-            shadowStream.offsetInBytes,
-            shadowStream.lengthInBytes,
-          ),
-        );
-        final frameInfo = host.emplace(viewportBytes);
-        final cutoutView = host.emplace(cutoutBytes);
+        final shadowView = _shadowStorage.upload(host, shadows, readers);
         pass.bindPipeline(_inkPipeline!);
-        pass.bindVertexBuffer(shadowView);
+        _bindSlices(pass, shadowView);
         pass.bindUniform(
           _vertexShader!.getUniformSlot(_kFrameInfoUniform),
           frameInfo,
@@ -779,67 +870,22 @@ class SpriteStackGpuRenderer {
         );
         pass.bindUniform(
           _vertexShader!.getUniformSlot(_kInkShiftUniform),
-          host.emplace(_inkShiftBytes(0, 0)),
+          zeroShift,
         );
         pass.bindTexture(
           _inkFragmentShader!.getUniformSlot(_kTextureUniform),
           _footprintTexture!,
+          sampler: _spriteSampler,
         );
-        pass.draw(shadows.vertexCount);
+        _drawSlices(pass, shadows);
       }
 
-      // The outline quads go next, in their own pipeline: the ink colour comes
-      // from the vertex and only the texel's alpha is sampled, and their depth
-      // sits between the body slices of the props behind and the ones they
-      // belong to.
-      if (hasInk) {
-        pass.clearBindings();
-        final inkStream = ink.vertices;
-        final inkView = host.emplace(
-          inkStream.buffer
-              .asByteData(inkStream.offsetInBytes, inkStream.lengthInBytes),
-        );
-        final frameInfo = host.emplace(viewportBytes);
-        final cutoutView = host.emplace(cutoutBytes);
-        pass.bindPipeline(_inkPipeline!);
-        pass.bindVertexBuffer(inkView);
-        pass.bindUniform(
-          _vertexShader!.getUniformSlot(_kFrameInfoUniform),
-          frameInfo,
-        );
-        pass.bindUniform(
-          _inkFragmentShader!.getUniformSlot(_kCutoutUniform),
-          cutoutView,
-        );
-        pass.bindTexture(
-          _inkFragmentShader!.getUniformSlot(_kTextureUniform),
-          _atlasTexture!,
-        );
-        // The ring is the union of four copies of every slice, shifted one art
-        // pixel along +-x and +-y. The stream carries one quad per slice with
-        // the shift in its vertex attribute; the four draws only change the
-        // direction uniform, so the vertex work is a quarter of the four
-        // copies and the GPU does the same fragments.
-        final shiftSlot = _vertexShader!.getUniformSlot(_kInkShiftUniform);
-        for (final direction in _kInkShiftDirections) {
-          pass.bindUniform(
-            shiftSlot,
-            host.emplace(_inkShiftBytes(direction.dx, direction.dy)),
-          );
-          pass.draw(ink.vertexCount);
-        }
-      }
-
+      late final bodyView = _bodyStorage.upload(host, batch, readers);
       if (!batch.isEmpty) {
         pass.clearBindings();
-        final stream = batch.vertices;
-        final vertexView = host.emplace(
-          stream.buffer.asByteData(stream.offsetInBytes, stream.lengthInBytes),
-        );
-        final frameInfo = host.emplace(viewportBytes);
-        final cutoutView = host.emplace(cutoutBytes);
+        final vertexView = bodyView;
         pass.bindPipeline(_pipeline!);
-        pass.bindVertexBuffer(vertexView);
+        _bindSlices(pass, vertexView);
         pass.bindUniform(
           _vertexShader!.getUniformSlot(_kFrameInfoUniform),
           frameInfo,
@@ -850,13 +896,143 @@ class SpriteStackGpuRenderer {
         );
         pass.bindUniform(
           _vertexShader!.getUniformSlot(_kInkShiftUniform),
-          host.emplace(_inkShiftBytes(0, 0)),
+          zeroShift,
         );
         pass.bindTexture(
           _fragmentShader!.getUniformSlot(_kTextureUniform),
           _atlasTexture!,
+          sampler: _spriteSampler,
         );
-        pass.draw(batch.vertexCount);
+        _drawSlices(pass, batch);
+      }
+
+      // Each range gets a stencil silhouette independent of scene depth.
+      // Only disjoint silhouettes can share the same stencil reference.
+      // The ink is depth tested against the completed scene as usual.
+      if (hasInk) {
+        final inkView = _inkStorage.upload(host, ink, readers);
+        void bindBodyMask() {
+          pass.clearBindings();
+          pass.bindPipeline(_pipeline!);
+          pass.bindUniform(
+              _vertexShader!.getUniformSlot(_kFrameInfoUniform), frameInfo);
+          pass.bindUniform(
+              _vertexShader!.getUniformSlot(_kInkShiftUniform), zeroShift);
+          pass.bindUniform(
+              _fragmentShader!.getUniformSlot(_kCutoutUniform), cutoutView);
+          pass.bindTexture(
+              _fragmentShader!.getUniformSlot(_kTextureUniform), _atlasTexture!,
+              sampler: _spriteSampler);
+        }
+
+        void bindInk() {
+          pass.clearBindings();
+          pass.bindPipeline(_inkPipeline!);
+          pass.bindUniform(
+              _vertexShader!.getUniformSlot(_kFrameInfoUniform), frameInfo);
+          pass.bindUniform(
+              _inkFragmentShader!.getUniformSlot(_kCutoutUniform), cutoutView);
+          pass.bindTexture(_inkFragmentShader!.getUniformSlot(_kTextureUniform),
+              _atlasTexture!,
+              sampler: _spriteSampler);
+        }
+
+        // All outlines use the same four translations for this frame.
+        final shiftViews = [for (final shift in _shifts) host.emplace(shift)];
+        final shiftSlot = _vertexShader!.getUniformSlot(_kInkShiftUniform);
+        void drawInk(gpu.BufferView view, int count) {
+          _bindSlices(pass, view);
+          for (final shift in shiftViews) {
+            pass.bindUniform(shiftSlot, shift);
+            if (_instancing) {
+              pass.draw(6, instanceCount: count);
+            } else {
+              pass.draw(count);
+            }
+          }
+        }
+
+        if (outlineRanges == null) {
+          // Flat draws have painter depth bands, with ink behind their body.
+          bindInk();
+          drawInk(inkView, ink.vertexCount);
+        } else {
+          final preserveColor = gpu.ColorBlendEquation(
+            colorBlendOperation: gpu.BlendOperation.add,
+            sourceColorBlendFactor: gpu.BlendFactor.zero,
+            destinationColorBlendFactor: gpu.BlendFactor.one,
+            alphaBlendOperation: gpu.BlendOperation.add,
+            sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+            destinationAlphaBlendFactor: gpu.BlendFactor.one,
+          );
+          gpu.BufferView rangeView(
+              gpu.BufferView view, int total, int start, int end) {
+            final stride = view.lengthInBytes ~/ total;
+            return gpu.BufferView(view.buffer,
+                offsetInBytes: view.offsetInBytes + start * stride,
+                lengthInBytes: (end - start) * stride);
+          }
+
+          void drawRange(int count) {
+            if (_instancing) {
+              pass.draw(6, instanceCount: count);
+            } else {
+              pass.draw(count);
+            }
+          }
+
+          final mark = gpu.StencilConfig(
+            depthStencilPassOperation: gpu.StencilOperation.setToReferenceValue,
+          );
+          final outside = gpu.StencilConfig(
+            compareFunction: gpu.CompareFunction.notEqual,
+            writeMask: 0,
+          );
+          final erase = gpu.StencilConfig(
+            depthStencilPassOperation: gpu.StencilOperation.zero,
+          );
+          // Stencil starts at zero. A fresh reference makes all previous
+          // silhouettes irrelevant, even where two objects overlap. Before
+          // recycling the 8-bit IDs, replay the preceding masks as one span.
+          var reference = 0, spanStart = 0, spanEnd = 0;
+          for (final range in outlineRanges) {
+            bindBodyMask();
+            pass.setDepthWriteEnable(false);
+            pass.setDepthCompareOperation(gpu.CompareFunction.always);
+            pass.setColorBlendEquation(preserveColor);
+            if (reference == 255) {
+              pass.setStencilConfig(erase);
+              _bindSlices(pass,
+                  rangeView(bodyView, batch.vertexCount, spanStart, spanEnd));
+              drawRange(spanEnd - spanStart);
+              reference = 0;
+            }
+            if (reference == 0) spanStart = range.bodyStart;
+            spanEnd = range.bodyEnd;
+            pass.setStencilReference(++reference);
+            pass.setStencilConfig(mark);
+            _bindSlices(
+                pass,
+                rangeView(bodyView, batch.vertexCount, range.bodyStart,
+                    range.bodyEnd));
+            drawRange(range.bodyEnd - range.bodyStart);
+
+            bindInk();
+            pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
+            pass.setDepthWriteEnable(true);
+            pass.setColorBlendEquation(normalBlend);
+            pass.setStencilConfig(outside);
+            drawInk(
+                rangeView(
+                    inkView, ink.vertexCount, range.inkStart, range.inkEnd),
+                range.inkEnd - range.inkStart);
+          }
+          pass.setStencilReference(0);
+          pass.setStencilConfig(gpu.StencilConfig());
+          pass.setDepthCompareOperation(gpu.CompareFunction.greaterEqual);
+          pass.setDepthWriteEnable(true);
+          pass.setColorBlendEquation(normalBlend);
+        }
       }
 
       // Pixel particles last, as solid quads. They are translucent, so they
@@ -872,7 +1048,6 @@ class SpriteStackGpuRenderer {
             particleStream.lengthInBytes,
           ),
         );
-        final frameInfo = host.emplace(viewportBytes);
         pass.bindPipeline(_solidPipeline!);
         pass.bindVertexBuffer(particleView);
         pass.bindUniform(
@@ -881,9 +1056,14 @@ class SpriteStackGpuRenderer {
         );
         pass.draw(particles.vertexCount);
       }
+      lastUploadBytes = host.bytesWritten;
     }
 
-    commands.submit();
+    if (readers.isEmpty) {
+      commands.submit();
+    } else {
+      _submitWithReaders(commands, readers);
+    }
     return target.color.asImage();
   }
 
@@ -896,7 +1076,7 @@ class SpriteStackGpuRenderer {
   _GpuTarget _acquireTarget(int width, int height) {
     final context = gpu.gpuContext;
     if (width != _targetWidth || height != _targetHeight) {
-      _targets.clear();
+      _releaseTargets();
       _targetWidth = width;
       _targetHeight = height;
       _nextTarget = 0;
@@ -908,6 +1088,7 @@ class SpriteStackGpuRenderer {
             gpu.StorageMode.devicePrivate,
             width,
             height,
+            format: context.defaultColorFormat,
             enableRenderTargetUsage: true,
             enableShaderReadUsage: true,
           ),
@@ -934,7 +1115,9 @@ class SpriteStackGpuRenderer {
     SpriteStackCutoutWindow? window,
     SpriteStackSceneCutout? cutout,
   ) =>
-      cutoutUniform(window: window, cutout: cutout).buffer.asByteData();
+      window == null && cutout == null
+          ? _neutralCutout
+          : cutoutUniform(window: window, cutout: cutout).buffer.asByteData();
 
   /// The `InkShift` uniform block: the screen direction (one of
   /// [_kInkShiftDirections], or `(0, 0)` for the body and the shadows) the
@@ -1120,14 +1303,30 @@ class SpriteStackGpuRenderer {
     }
   }
 
-  /// Drops the GPU resources. `flutter_gpu` has no explicit dispose: the
-  /// dropped textures and pipeline are released when collected.
+  /// Drops the GPU resources. Scene Core can release web textures and buffers
+  /// explicitly; on native the host defers to Flutter GPU's own lifetime.
   void dispose() {
+    final atlasTexture = _atlasTexture;
+    if (atlasTexture != null) gpu.gpuHost.releaseTexture(atlasTexture);
+    final footprintTexture = _footprintTexture;
+    if (footprintTexture != null) {
+      gpu.gpuHost.releaseTexture(footprintTexture);
+    }
     _atlasTexture = null;
     _footprintTexture = null;
+    for (final texture in _groundTextures.values) {
+      gpu.gpuHost.releaseTexture(texture);
+    }
     _groundTextures.clear();
+    final quad = _quad;
+    if (quad != null) gpu.gpuHost.releaseBuffer(quad.buffer);
+    _quad = null;
+    _bodyStorage.dispose();
+    _inkStorage.dispose();
+    _shadowStorage.dispose();
+    _uploads?.dispose();
     _uploads = null;
-    _targets.clear();
+    _releaseTargets();
     _targetWidth = 0;
     _targetHeight = 0;
     _nextTarget = 0;
@@ -1144,6 +1343,14 @@ class SpriteStackGpuRenderer {
     _groundFragmentShader = null;
     _library = null;
   }
+
+  void _releaseTargets() {
+    for (final target in _targets) {
+      gpu.gpuHost.releaseTexture(target.color);
+      gpu.gpuHost.releaseTexture(target.depth);
+    }
+    _targets.clear();
+  }
 }
 
 /// One reusable render target: the colour texture a frame is drawn into and
@@ -1153,4 +1360,112 @@ class _GpuTarget {
 
   final gpu.Texture color;
   final gpu.Texture depth;
+}
+
+// Multiple submissions may read an unchanged buffer concurrently. Writes
+// must wait for every reader, even when a render target has been recycled.
+void _submitWithReaders(
+    gpu.CommandBuffer commands, List<_ResidentBuffer> readers) {
+  for (final slot in readers) {
+    slot.readers++;
+  }
+  void complete(gpu.CompletionStatus status) {
+    for (final slot in readers) {
+      slot.readers--;
+      if (status != gpu.CompletionStatus.successful) slot.revision = -1;
+    }
+  }
+
+  try {
+    commands.submit(completionCallback: complete);
+  } catch (_) {
+    complete(gpu.CompletionStatus.error);
+    rethrow;
+  }
+}
+
+class _ResidentBuffer {
+  _ResidentBuffer(this.view);
+  final gpu.BufferView view;
+  int revision = -1;
+  int readers = 0;
+}
+
+// Promote repeated or sparsely changing streams. A busy copy is read-only.
+// Each idle copy is patched from its own revision, never from the last draw.
+class _RetainedStream {
+  SliceQuadBatch? _owner;
+  int _revision = -1;
+  int _length = 0;
+  final _slots = <_ResidentBuffer>[];
+
+  gpu.BufferView upload(GpuFrameUploads host, SliceQuadBatch batch,
+      List<_ResidentBuffer> readers) {
+    final bytes = ByteData.sublistView(batch.vertices);
+    if (!_persistent) return host.emplace(bytes);
+    final length = bytes.lengthInBytes;
+    final revision = streamRevision(batch);
+    final writes = revision - _revision;
+    if (!identical(batch, _owner) ||
+        length != _length ||
+        (writes != 0 && (!_partial || writes * 2 >= batch.vertexCount))) {
+      dispose();
+      _owner = batch;
+      _revision = revision;
+      _length = length;
+      return host.emplace(bytes);
+    }
+    _revision = revision;
+
+    _ResidentBuffer? idle;
+    for (final slot in _slots) {
+      if (slot.revision == revision) {
+        if (_partial) readers.add(slot);
+        return slot.view;
+      }
+      if (slot.readers == 0 &&
+          (idle == null || slot.revision > idle.revision)) {
+        idle = slot;
+      }
+    }
+
+    if (idle == null) {
+      if (_slots.length >= 3) return host.emplace(bytes);
+      final buffer = gpu.gpuContext
+          .createDeviceBuffer(gpu.StorageMode.hostVisible, length);
+      idle = _ResidentBuffer(
+          gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: length));
+      _slots.add(idle);
+    }
+
+    final slot = idle;
+    final patches = streamPatches(batch, slot.revision);
+    // A failed or interrupted write must never become a valid cache hit.
+    slot.revision = -1;
+    final buffer = slot.view.buffer;
+    for (final patch in patches ?? [(start: 0, end: length)]) {
+      final data = ByteData.sublistView(bytes, patch.start, patch.end);
+      if (!buffer.overwrite(data, destinationOffsetInBytes: patch.start)) {
+        _slots.remove(slot);
+        gpu.gpuHost.releaseBuffer(buffer);
+        return host.emplace(bytes);
+      }
+      buffer.flush(
+          offsetInBytes: patch.start, lengthInBytes: data.lengthInBytes);
+      host.bytesWritten += data.lengthInBytes;
+    }
+    slot.revision = revision;
+    if (_partial) readers.add(slot);
+    return slot.view;
+  }
+
+  void dispose() {
+    for (final slot in _slots) {
+      gpu.gpuHost.releaseBuffer(slot.view.buffer);
+    }
+    _slots.clear();
+    _owner = null;
+    _revision = -1;
+    _length = 0;
+  }
 }

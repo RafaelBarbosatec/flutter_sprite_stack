@@ -111,6 +111,8 @@ const double _kStressSpacing = 12;
 /// hundreds of them at once.
 const double _kStressScale = 0.25;
 
+enum _BenchCamera { still, rotate, zoom }
+
 enum _DemoMode { sprites, scene, stress, drive, place, field }
 
 // The Place mode: a 5 x 3 snap grid of 40-unit cells, centred so its cell
@@ -556,8 +558,14 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
+      if (const bool.fromEnvironment('RUN_GPU_BENCH')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _runBench();
+        });
+      }
     } catch (error, stackTrace) {
       if (!mounted) return;
+      debugPrint('GPU demo initialization failed: $error');
       setState(() => _error = '$error\n\n$stackTrace');
     }
   }
@@ -1190,6 +1198,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
   }
 
   void _onTick(Duration elapsed) {
+    if (_benching && const bool.fromEnvironment('BENCH_PARTIAL')) return;
     final delta = (elapsed - _lastTick).inMicroseconds / 1000000;
     _lastTick = elapsed;
     if (delta > 0) {
@@ -1376,6 +1385,49 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     return image;
   }
 
+  // Leave time outside the measurement for native GPU completion callbacks.
+  // A synchronous loop would artificially keep every submitted buffer busy.
+  Future<void> _runPartialBench(SpriteStackGpuRenderer renderer) async {
+    const frames = 120;
+    for (final moving in [1, 10, 100, 1000]) {
+      final scene = _buildStressScene(1000);
+      final objects = [...scene.objects]..sort((a, b) {
+          final p = a.position, q = b.position;
+          return (p.x * p.x + p.y * p.y).compareTo(q.x * q.x + q.y * q.y);
+        });
+      final times = <int>[], uploads = <int>[];
+      final timer = Stopwatch();
+      for (var frame = -10; frame < frames; frame++) {
+        if (!mounted) return;
+        for (var i = 0; i < moving; i++) {
+          objects[i].yaw = frame * 0.025;
+        }
+        timer
+          ..reset()
+          ..start();
+        final image = renderer.renderScene(
+            scene: scene,
+            width: _kTargetSide,
+            height: _kTargetSide,
+            clearColor: _kClearColor);
+        timer.stop();
+        image.dispose();
+        if (frame >= 0) {
+          times.add(timer.elapsedMicroseconds);
+          uploads.add(renderer.lastUploadBytes);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 8));
+      }
+      times.sort();
+      uploads.sort();
+      debugPrint(
+          'bench partial $moving/1000 · drawn ${renderer.lastSceneStats.drawn} '
+          '· p50/p95 ${times[59] / 1000}/${times[113] / 1000} ms '
+          '· upload p50/p95/max ${uploads[59]}/${uploads[113]}/${uploads.last} B');
+    }
+    debugPrint('bench complete');
+  }
+
   /// The roadmap's benchmark harness: runs every Stress preset for a fixed
   /// number of frames with a still camera and prints one line per preset, so
   /// two builds can be compared without reading a live fps counter.
@@ -1388,6 +1440,14 @@ class _GpuDemoPageState extends State<GpuDemoPage>
     final renderer = _renderer;
     if (renderer == null || _benching) return;
     setState(() => _benching = true);
+    if (const bool.fromEnvironment('BENCH_PARTIAL')) {
+      try {
+        await _runPartialBench(renderer);
+      } finally {
+        if (mounted) setState(() => _benching = false);
+      }
+      return;
+    }
     const frames = 120;
     const warmup = 10;
     final handles = <ui.Image>[];
@@ -1395,17 +1455,41 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       'bench · ${_kTargetSide}x$_kTargetSide · outline $_outlines · '
           'shadow $_shadows · slice LOD $_sliceLod · culling $_culling',
     ];
-    for (final count in _kStressCounts) {
+    const matrix = bool.fromEnvironment('BENCH_MATRIX');
+    final cases = [
+      for (final count in _kStressCounts)
+        (count, _BenchCamera.still, _outlines, _shadows),
+      if (matrix) ...[
+        (1000, _BenchCamera.rotate, true, true),
+        (1000, _BenchCamera.still, true, false),
+        (1000, _BenchCamera.still, false, true),
+        (1000, _BenchCamera.still, false, false),
+        (1000, _BenchCamera.zoom, true, true),
+        (5000, _BenchCamera.zoom, true, true),
+      ],
+    ];
+    for (final (count, camera, outlines, shadows) in cases) {
       final scene = _buildStressScene(count);
       scene.camera
         ..yaw = _stressYaw
         ..pitch = _stressPitch;
       scene.zoom = _stressZoom;
-      scene.drawOutlines = _outlines;
-      scene.drawShadows = _shadows;
+      scene.drawOutlines = outlines;
+      scene.drawShadows = shadows;
       scene.sliceLod = _sliceLod;
       scene.minimumProjectedPixels = _culling ? 0.5 : 0;
+      final yaw = scene.camera.yaw;
+      void positionCamera(int frame) {
+        if (camera == _BenchCamera.rotate) {
+          scene.camera.yaw = yaw + frame * 0.005;
+        } else if (camera == _BenchCamera.zoom) {
+          // Two smooth round trips, independent of the device frame rate.
+          scene.zoom = 1.25 - 0.75 * math.cos(4 * math.pi * frame / frames);
+        }
+      }
+
       for (var i = 0; i < warmup; i++) {
+        positionCamera(i - warmup);
         handles.add(
           renderer.renderScene(
             scene: scene,
@@ -1415,8 +1499,12 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           ),
         );
       }
+      final samples = List<int>.filled(frames, 0);
+      var peakUpload = 0;
       final stopwatch = Stopwatch()..start();
+      var previous = 0;
       for (var i = 0; i < frames; i++) {
+        positionCamera(i);
         handles.add(
           renderer.renderScene(
             scene: scene,
@@ -1425,24 +1513,37 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             clearColor: _kClearColor,
           ),
         );
+        peakUpload = math.max(peakUpload, renderer.lastUploadBytes);
+        final elapsed = stopwatch.elapsedMicroseconds;
+        samples[i] = elapsed - previous;
+        previous = elapsed;
       }
       stopwatch.stop();
+      samples.sort();
+      String percentile(int p) =>
+          (samples[(frames * p / 100).ceil() - 1] / 1000).toStringAsFixed(2);
       final ms = stopwatch.elapsedMicroseconds / frames / 1000;
       final stats = renderer.lastSceneStats;
       lines.add(
         'bench stress $count: ${ms.toStringAsFixed(2)} ms/frame '
-        '(${ms > 0 ? (1000 / ms).round() : 0} fps) · '
+        'p50/p95/p99 ${percentile(50)}/${percentile(95)}/${percentile(99)} ms · '
         'drawn ${stats.drawn} · culled ${stats.culled} · '
         'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
-        'ink ${stats.inkQuads} quads',
+        'ink ${stats.inkQuads} quads · upload ${renderer.lastUploadBytes} B '
+        '· moving ${camera != _BenchCamera.still} · outline $outlines · shadow $shadows '
+        '· camera ${camera.name} · max ${percentile(100)} ms '
+        '· over 16.67 ms ${samples.where((us) => us > 16667).length}/$frames '
+        '· peak upload $peakUpload B',
       );
+      for (final handle in handles) {
+        handle.dispose();
+      }
+      handles.clear();
       // Let the UI breathe between presets so a long run does not freeze the
       // screen; the timed loop itself stays synchronous.
       await Future<void>.delayed(Duration.zero);
     }
-    for (final handle in handles) {
-      handle.dispose();
-    }
+    if (matrix) lines.add('bench complete');
     debugPrint(lines.join('\n'));
     if (mounted) setState(() => _benching = false);
   }

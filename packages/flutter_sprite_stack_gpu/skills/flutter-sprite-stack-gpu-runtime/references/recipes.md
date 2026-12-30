@@ -1,15 +1,23 @@
 # Recipes — flutter_sprite_stack_gpu
 
-Every recipe assumes the requirements in `SKILL.md` (Flutter 3.47+, Impeller
-on, not web) and the golden path: one renderer, one atlas, `initialize()`
+Every recipe assumes the requirements in `SKILL.md` (Flutter 3.47.6+, Impeller and Flutter GPU
+on native or WebGL2 on web) and the golden path: one renderer, one atlas, `initialize()`
 awaited, render from a ticker into a small target, show with
 `SpriteStackGpuFrame`.
 
 ## 1. A ticker-driven widget that owns everything
 
 ```dart
+import 'dart:ui' as ui;
+
+import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
+import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+
 class GpuStage extends StatefulWidget {
-  const GpuStage({super.key});
+  const GpuStage({super.key, this.paused = false});
+  final bool paused;
   @override
   State<GpuStage> createState() => _GpuStageState();
 }
@@ -19,16 +27,18 @@ class _GpuStageState extends State<GpuStage>
   late final Ticker _ticker;
   SpriteStack? _house, _tree, _car;
   SpriteStackAtlas? _atlas;
-  SpriteStackFootprintAtlas? _footprints;
   SpriteStackGpuRenderer? _renderer;
   SpriteStackScene? _scene;
   ui.Image? _frame;
-  Duration _last = Duration.zero;
-  double _cpuMs = 0;
+  Duration? _last;
+  bool _dirty = true;
+  int _pointers = 0;
+  double _previousScale = 1;
 
   @override
   void initState() {
     super.initState();
+    _ticker = createTicker(_onTick);
     _boot();
   }
 
@@ -53,11 +63,10 @@ class _GpuStageState extends State<GpuStage>
       _tree = tree;
       _car = car;
       _atlas = atlas;
-      _footprints = footprints;
       _renderer = renderer;
       _scene = _buildScene();
     });
-    _ticker = createTicker(_onTick)..start();
+    _ticker.start();
   }
 
   SpriteStackScene _buildScene() => SpriteStackScene(
@@ -80,20 +89,40 @@ class _GpuStageState extends State<GpuStage>
         ],
       );
 
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    final scene = _scene;
+    final previous = _previousScale;
+    _previousScale = details.scale;
+    if (_pointers != details.pointerCount) {
+      _pointers = details.pointerCount;
+      return; // Rebase when a finger joins or leaves.
+    }
+    if (scene == null) return;
+    if (_pointers == 1) {
+      scene.camera.yaw -= details.focalPointDelta.dx * 0.008;
+    } else if (_pointers >= 2 && previous > 0) {
+      // Flutter reports cumulative scale. Apply only this event's ratio.
+      scene.zoom = (scene.zoom * details.scale / previous)
+          .clamp(0.5, 3.0).toDouble();
+    }
+    _dirty = true;
+  }
+
   void _onTick(Duration elapsed) {
-    final dt = (elapsed - _last).inMicroseconds / 1e6;
+    final previous = _last ?? elapsed;
     _last = elapsed;
     final scene = _scene, renderer = _renderer;
     if (scene == null || renderer == null) return;
-    scene.camera.yaw += dt * 0.3;
-    scene.update(dt);                                // sway + animation
-    final clock = Stopwatch()..start();
+    if (!widget.paused) {
+      final dt = (elapsed - previous).inMicroseconds / 1e6;
+      scene.update(dt.clamp(0.0, 0.1).toDouble());
+      _dirty = true; // This example has a continuously swaying tree.
+    }
+    if (!_dirty) return; // Paused games can still redraw camera edits.
+    _dirty = false;
     final image = renderer.renderScene(
       scene: scene, width: 256, height: 256, clearColor: const ui.Color(0xFF0E1822));
-    clock.stop();
-    _cpuMs = _cpuMs == 0 ? clock.elapsedMicroseconds / 1000
-                         : _cpuMs * 0.8 + clock.elapsedMicroseconds / 1000 * 0.2;
-    setState(() => _frame = image);                  // SpriteStackGpuFrame owns it
+    setState(() => _frame = image);
   }
 
   @override
@@ -111,16 +140,39 @@ class _GpuStageState extends State<GpuStage>
   Widget build(BuildContext context) => Center(
         child: AspectRatio(
           aspectRatio: 1,
-          child: _frame == null
-              ? const CircularProgressIndicator()
-              : SpriteStackGpuFrame(image: _frame),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onScaleStart: (details) {
+              _pointers = details.pointerCount;
+              _previousScale = 1;
+            },
+            onScaleUpdate: _onScaleUpdate,
+            child: SpriteStackGpuFrame(image: _frame),
+          ),
         ),
       );
 }
 ```
 
-Do not `setState(() => _frame = null)` on pause: the last frame stays on
-screen because the widget still owns it.
+Keep the ticker running when simulation pauses but camera or editor input
+is still allowed. For a static scene mark it dirty only on visible changes.
+The frame widget owns each image it receives. With a custom `RawImage`,
+dispose the replaced image after the frame and the last image on unmount.
+
+### Async adapters and validation
+
+If a backend wraps the synchronous GPU call in a Future, guard the ticker
+with `if (!_dirty || _rendering) return;`. Set `_rendering = true` and clear
+`_dirty` before awaiting. Dispose a late image if the view has closed.
+Reset `_rendering` in `finally`. Leave any new dirty request for the next
+tick. An immediate `do/while` retry can redraw several times in one frame.
+
+To check the integration, count renderer calls by Flutter frame timestamp.
+Send several drag updates between ticks and verify one submission with the
+sum of the deltas. Repeat with pinch, a paused simulation and a resize.
+Verify a clean paused tick submits nothing. On the target device, rotate
+and zoom out and back. Watch for flicker and compare matching poses with
+animation frozen. Readback alone can miss a transient compositor glitch.
 
 ## 2. Flat path with depth slots (no camera)
 

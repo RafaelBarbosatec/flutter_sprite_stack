@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 
 import 'footprint_atlas.dart';
+import 'scene_depth_projection.dart';
 
 /// Floats per vertex of the sprite-stack vertex stream:
 ///
@@ -23,9 +24,9 @@ import 'footprint_atlas.dart';
 /// ```
 ///
 /// The remaining aligned attributes carry the UV gradient, UV bounds and
-/// art-pixel grid used by the pixel-art shader. The stream is 96 bytes per
-/// vertex and follows the attribute order in `shaders/slice.vert`.
-const int kSpriteStackVertexFloats = 24;
+/// art-pixel grid, followed by the scene depth plane. Each 112-byte vertex
+/// follows the attribute order in `shaders/slice.vert`.
+const int kSpriteStackVertexFloats = 28;
 
 /// How the GPU snaps sampling to the core's art-pixel grid.
 ///
@@ -124,7 +125,159 @@ const double kGpuShadowOffsetY = 3;
 /// every child's slices into the parent's height order and depth band the way
 /// the core's `renderComposite` does.
 class SliceQuadBatch {
-  SliceQuadBatch(this.atlas, {this.pixelArt = GpuPixelArt.off});
+  SliceQuadBatch(this.atlas, {this.pixelArt = GpuPixelArt.off})
+      : _stride = kSpriteStackVertexFloats,
+        _history = null,
+        _tightEffects = false;
+
+  SliceQuadBatch._packed(
+      this.atlas, this.pixelArt, this._stride, bool retain, this._tightEffects)
+      : _history = retain ? _History() : null;
+
+  // Physical scene depth is scoped to a prop. Flat draws retain painter depth.
+  SceneDepthProjection? _sceneDepth;
+  double _baseZ = 0, _zScale = 1, _inverseNear = 1, _inverseFar = 0;
+  double _depthBias = 0, _depthFactor = 1;
+  _Plane? _plane;
+
+  // A batch usually emits the same slice heights across many props. Keep
+  // bounded slots per stream (body, ink, shadow), populated only on writes.
+  // The slice number is just a hint. Heights can differ even at the same
+  // index, e.g. group children with their own elevation or scale.
+  late final _planes = List<_PlaneEntry?>.filled(128, null);
+  SceneDepthProjection? _planeCamera;
+
+  void setSceneDepth(
+    SceneDepthProjection? projection, {
+    double baseZ = 0,
+    double zScale = 1,
+    double inverseNear = 1,
+    double inverseFar = 0,
+    double bias = 0,
+  }) {
+    _sceneDepth = projection;
+    _baseZ = baseZ;
+    _zScale = zScale;
+    _inverseNear = inverseNear;
+    _inverseFar = inverseFar;
+    _depthBias = bias;
+    if (projection != null) _depthFactor = 0.96 / (inverseNear - inverseFar);
+    _plane = null;
+  }
+
+  void _slicePlane(double z, [int slice = 0]) {
+    final projection = _sceneDepth;
+    if (projection == null) return;
+    // Each scene submission owns an immutable camera projection.
+    if (!identical(projection, _planeCamera)) {
+      _planes.fillRange(0, _planes.length, null);
+      _planeCamera = projection;
+    }
+    final worldZ = _baseZ + z * _zScale;
+    final slot = slice % _planes.length;
+    final cached = _planes[slot];
+    if (cached != null &&
+        cached.worldZ == worldZ &&
+        cached.factor == _depthFactor &&
+        cached.far == _inverseFar &&
+        cached.bias == _depthBias) {
+      _plane = cached.plane;
+      return;
+    }
+    final inverse = projection.inverseDepthPlane(worldZ);
+    final plane = inverse == null
+        ? (x: 0.0, y: 0.0, constant: -1.0)
+        : (
+            x: inverse.x * _depthFactor,
+            y: inverse.y * _depthFactor,
+            constant: 0.02 +
+                (inverse.constant - _inverseFar) * _depthFactor +
+                _depthBias,
+          );
+    _planes[slot] = (
+      worldZ: worldZ,
+      factor: _depthFactor,
+      far: _inverseFar,
+      bias: _depthBias,
+      plane: plane
+    );
+    _plane = plane;
+  }
+
+  void _writePlane(Float32List data, int offset) {
+    final plane = _plane;
+    data[offset] = plane?.x ?? 0;
+    data[offset + 1] = plane?.y ?? 0;
+    data[offset + 2] = plane?.constant ?? 0;
+    data[offset + 3] = plane == null ? 0 : 1;
+  }
+
+  final _History? _history;
+  final bool _tightEffects;
+  late final _shadowBounds = <(SpriteStack, int), Rect>{};
+
+  // Group masks are already cropped by the footprint atlas. For single
+  // stacks cache one tight, frame-specific rectangle in source coordinates.
+  Rect _maskBounds(SpriteStack stack, int frame) {
+    final index = frame.clamp(0, stack.frameCount - 1);
+    return _shadowBounds.putIfAbsent((stack, index), () {
+      final w = stack.sliceWidth, h = stack.sliceHeight;
+      final mask = stack.footprintMaskFor(frame: index);
+      var l = w, t = h, r = 0, b = 0;
+      if (mask != null) {
+        for (var y = 0; y < h; y++) {
+          for (var x = 0; x < w; x++) {
+            if (mask[y * w + x] == 0) continue;
+            l = math.min(l, x);
+            t = math.min(t, y);
+            r = math.max(r, x + 1);
+            b = math.max(b, y + 1);
+          }
+        }
+      }
+      if (l >= r) return Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+      return Rect.fromLTRB(
+          l.toDouble(), t.toDouble(), r.toDouble(), b.toDouble());
+    });
+  }
+
+  int _revision = 0;
+
+  // Reuse only the exact interval still in the backing array. Writes are
+  // sequential, so a hit at the current cursor cannot overlap an earlier write.
+  bool _reuse(Record key, {required bool ink, bool shadow = false}) {
+    final history = _history!;
+    final cached = history.previous[_length];
+    if (cached == null || cached.key != key) return false;
+    history.current[_length] = cached;
+    final count = (cached.end - _length) ~/ _stride;
+    _length = cached.end;
+    if (shadow) {
+      _footprintQuadCount += count;
+    } else if (ink) {
+      _inkQuadCount += count;
+    } else {
+      _sliceCount += count;
+    }
+    return true;
+  }
+
+  void _remember(Record? key, int start) {
+    if (key != null && _length > start) {
+      _history!.current[start] = _Range(key, _length, _revision);
+    }
+  }
+
+  final int _stride;
+  bool get _instanced => _stride == sliceInstanceFloats;
+  int _corner = 0;
+
+  void _reserveQuad() {
+    assert(_corner == 0);
+    if (_history != null) _revision++;
+    _ensure(_length +
+        (_instanced ? _stride : kSpriteStackVerticesPerSlice * _stride));
+  }
 
   /// How body and ink sampling snaps to the core's art-pixel grid.
   ///
@@ -146,8 +299,8 @@ class SliceQuadBatch {
   /// emitting a prop the scene's cutout window cuts, 0 otherwise.
   double _cutout = 0;
 
-  /// Number of vertices written so far.
-  int get vertexCount => _length ~/ kSpriteStackVertexFloats;
+  /// Number of vertex records (instance records for the internal packed batch).
+  int get vertexCount => _length ~/ _stride;
 
   /// Number of cross-sections written by [addStack] so far.
   int get sliceCount => _sliceCount;
@@ -169,6 +322,8 @@ class SliceQuadBatch {
 
   /// Forgets everything written so far, keeping the backing buffer.
   void clear() {
+    _history?.advance();
+    _corner = 0;
     _length = 0;
     _sliceCount = 0;
     _inkQuadCount = 0;
@@ -335,6 +490,39 @@ class SliceQuadBatch {
     Offset shadowOffset = const Offset(kGpuShadowOffsetX, kGpuShadowOffsetY),
   }) {
     _cutout = cutout ? 1 : 0;
+    final start = _length;
+    final projection = _sceneDepth;
+    final key = _history == null
+        ? null
+        : (
+            projection == null
+                ? null
+                : (
+                    projection.planeKey,
+                    _baseZ,
+                    _zScale,
+                    _inverseNear,
+                    _inverseFar,
+                    _depthBias
+                  ),
+            stack,
+            position,
+            uvRect,
+            color,
+            depth,
+            yaw,
+            pitch,
+            scale,
+            spacing,
+            frame,
+            pixelSnap,
+            anchor,
+            roll,
+            rollPivot,
+            cutout,
+            shadowOffset
+          );
+    if (key != null && _reuse(key, ink: false, shadow: true)) return;
     final squash = SpriteStack.squashFor(pitch);
     final ca = math.cos(yaw);
     final sa = math.sin(yaw);
@@ -372,24 +560,42 @@ class SliceQuadBatch {
       scale: scale,
     );
 
-    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
-    final u0 = -halfWidth;
-    final u1 = halfWidth;
-    final v0 = -halfHeight;
-    final v1 = halfHeight;
+    // The footprint is one quad on a single horizontal plane, so the plane is
+    // evaluated once at the batch's base height (`zScale` is zero for shadows:
+    // the whole quad shares the height it was placed at).
+    if (_sceneDepth != null) _slicePlane(0);
+    _reserveQuad();
+    var u0 = -halfWidth, u1 = halfWidth;
+    var v0 = -halfHeight, v1 = halfHeight;
+    if (_tightEffects) {
+      final rect = _maskBounds(stack, frame);
+      u0 += rect.left;
+      u1 = rect.right - halfWidth;
+      v0 += rect.top;
+      v1 = rect.bottom - halfHeight;
+      uvRect = Rect.fromLTRB(
+        uvRect.left + rect.left / width * uvRect.width,
+        uvRect.top + rect.top / height * uvRect.height,
+        uvRect.left + rect.right / width * uvRect.width,
+        uvRect.top + rect.bottom / height * uvRect.height,
+      );
+    }
     _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u1, v0, uvRect.right, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
-    _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform, 0);
-    _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform, 0);
+    if (!_instanced) {
+      _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
+          depth, color, Offset.zero, 1, rollTransform, 0);
+      _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale,
+          0, depth, color, Offset.zero, 1, rollTransform, 0);
+    }
     _push(u0, v1, uvRect.left, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
     _footprintQuadCount++;
+    _remember(key, start);
   }
 
   /// Appends the quads of a [SpriteStackGroup]: the parent stack and every
@@ -605,17 +811,20 @@ class SliceQuadBatch {
     final tr = corner(bounds.right, bounds.top);
     final br = corner(bounds.right, bounds.bottom);
     final bl = corner(bounds.left, bounds.bottom);
-    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    if (_sceneDepth != null) _slicePlane(0);
+    _reserveQuad();
     _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
         rollTransform, 0);
     _writeVertex(tr.dx, tr.dy, uvRect.right, uvRect.top, depth, color, 1,
         rollTransform, 0);
     _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
         rollTransform, 0);
-    _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
-        rollTransform, 0);
-    _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
-        rollTransform, 0);
+    if (!_instanced) {
+      _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
+          rollTransform, 0);
+      _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
+          rollTransform, 0);
+    }
     _writeVertex(bl.dx, bl.dy, uvRect.left, uvRect.bottom, depth, color, 1,
         rollTransform, 0);
     _footprintQuadCount++;
@@ -782,6 +991,7 @@ class SliceQuadBatch {
     required bool ink,
     required _Roll? roll,
   }) {
+    _slicePlane(piece.z + piece.partScale * 0.5, piece.slice);
     final stack = piece.stack;
     final bounds = stack.sliceBoundsFor(piece.slice, frame: piece.frame);
     if (bounds == null) return;
@@ -853,13 +1063,14 @@ class SliceQuadBatch {
 
       final l = u0 - padU, r = u1 + padU;
       final t = v0 - padV, b = v1 + padV;
-      _ensure(
-          _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+      _reserveQuad();
       push(l, t);
       push(r, t);
       push(r, b);
-      push(l, t);
-      push(r, b);
+      if (!_instanced) {
+        push(l, t);
+        push(r, b);
+      }
       push(l, b);
       _grid = null;
       if (ink) {
@@ -895,7 +1106,7 @@ class SliceQuadBatch {
     final cosPart = math.cos(piece.partYaw);
     final sinPart = math.sin(piece.partYaw);
     final visibility = piece.visibility;
-    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    _reserveQuad();
     void push(double u, double v, double su, double sv) {
       _pushGroupVertex(
         piece,
@@ -925,8 +1136,10 @@ class SliceQuadBatch {
     push(u0, vy0, su0, svTop);
     push(u1, vy0, su1, svTop);
     push(u1, vy1, su1, svBottom);
-    push(u0, vy0, su0, svTop);
-    push(u1, vy1, su1, svBottom);
+    if (!_instanced) {
+      push(u0, vy0, su0, svTop);
+      push(u1, vy1, su1, svBottom);
+    }
     push(u0, vy1, su0, svBottom);
     if (ink) {
       _inkQuadCount++;
@@ -991,6 +1204,45 @@ class SliceQuadBatch {
     double roll = 0,
     double rollPivot = 0,
   }) {
+    final start = _length;
+    final projection = _sceneDepth;
+    final key = _history == null
+        ? null
+        : (
+            projection == null
+                ? null
+                : (
+                    projection.planeKey,
+                    _baseZ,
+                    _zScale,
+                    _inverseNear,
+                    _inverseFar,
+                    _depthBias
+                  ),
+            stack,
+            position,
+            yaw,
+            pitch,
+            scale,
+            spacing,
+            frame,
+            sliceStep,
+            pixelSnap,
+            anchor,
+            color,
+            depthLow,
+            depthHigh,
+            shift,
+            fixedDepth,
+            ink,
+            motion,
+            motion == null ? 0.0 : time,
+            cut,
+            roll,
+            rollPivot,
+            _cutout
+          );
+    if (key != null && _reuse(key, ink: ink)) return;
     // The core's software rasteriser samples a slice with
     // `1 / max(squash, 0.1)`; matching that floor is what keeps a very
     // shallow pitch (squash 0.08) compressing the art the same way in both
@@ -1050,6 +1302,7 @@ class SliceQuadBatch {
       // The outline ring is computed from whole slices: a slice dissolved by
       // the cut's dither has no ring of its own to ink.
       if (ink && visibility < 1) continue;
+      _slicePlane(z + 0.5, z);
       final bounds = stack.sliceBoundsFor(z, frame: frameIndex);
       if (bounds == null) continue;
       final source = atlas.sliceRect(stack, slice: z, frame: frameIndex);
@@ -1074,9 +1327,63 @@ class SliceQuadBatch {
                 motionOffset.dy.roundToDouble() * scale);
         // Enlarge the projected quad enough to cover the snapped sample.
         // The fragment shader rejects samples outside this slice's UV box.
-        final padU = ca.abs() + sa.abs() / squash;
-        final padV = sa.abs() + ca.abs() / squash;
+        // Snapping can move the sample by at most one cell along either
+        // screen axis. Leave a small guard for the atlas texel bias.
+        final pad =
+            ink && _tightEffects && pixelArt == GpuPixelArt.soft ? 0.51 : 1.0;
+        final padU = (ca.abs() + sa.abs() / squash) * pad;
+        final padV = (sa.abs() + ca.abs() / squash) * pad;
         final aw = atlas.width.toDouble(), ah = atlas.height.toDouble();
+        if (_history != null && rollTransform == null) {
+          // The vertex shader selects one local corner, then applies the
+          // projected axes. Keep UV endpoints precomputed for nearest sampling.
+          _reserveQuad();
+          final at = _length;
+          final data = _vertices;
+          final l = u0 - padU, r = u1 + padU;
+          final t = v0 - padV, b = v1 + padV;
+          data[at] = l;
+          data[at + 1] = t;
+          data[at + 2] = r;
+          data[at + 3] = b;
+          data[at + 4] = (source.left + l + halfWidth + 0.001) / aw;
+          data[at + 5] = (source.top + t + halfHeight + 0.001) / ah;
+          data[at + 6] = (source.left + r + halfWidth + 0.001) / aw;
+          data[at + 7] = (source.top + b + halfHeight + 0.001) / ah;
+          data[at + 8] = ca * scale;
+          data[at + 9] = -sa * scale;
+          data[at + 10] = sa * squash * scale;
+          data[at + 11] = ca * squash * scale;
+          data[at + 12] = anchorX + slide.dx;
+          data[at + 13] = anchorY + slide.dy - lift * scale;
+          data[at + 24] = color.r;
+          data[at + 25] = color.g;
+          data[at + 26] = color.b;
+          data[at + 27] = color.a * visibility;
+          data[at + 28] = depth;
+          data[at + 29] = _cutout;
+          data[at + 30] = shift;
+          data[at + 32] = ca / (scale * aw);
+          data[at + 33] = -sa / (scale * ah);
+          data[at + 34] = sa / (scale * squash * aw);
+          data[at + 35] = ca / (scale * squash * ah);
+          data[at + 36] = (source.left + bounds.left) / aw;
+          data[at + 37] = (source.top + bounds.top) / ah;
+          data[at + 38] = (source.left + bounds.right) / aw;
+          data[at + 39] = (source.top + bounds.bottom) / ah;
+          data[at + 40] = anchorX;
+          data[at + 41] = anchorY;
+          data[at + 42] = scale * pixelArt.cellFactor;
+          data[at + 43] = 1;
+          _writePlane(data, at + 44);
+          _length += _stride;
+          if (ink) {
+            _inkQuadCount++;
+          } else {
+            _sliceCount++;
+          }
+          continue;
+        }
         _grid = _PixelGrid(
           anchorX,
           anchorY,
@@ -1099,13 +1406,14 @@ class SliceQuadBatch {
 
         final l = u0 - padU, r = u1 + padU;
         final t = v0 - padV, b = v1 + padV;
-        _ensure(
-            _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+        _reserveQuad();
         push(l, t);
         push(r, t);
         push(r, b);
-        push(l, t);
-        push(r, b);
+        if (!_instanced) {
+          push(l, t);
+          push(r, b);
+        }
         push(l, b);
         _grid = null;
         if (ink) {
@@ -1162,8 +1470,7 @@ class SliceQuadBatch {
               motionOffset.dy.roundToDouble() * scale,
             );
 
-      _ensure(
-          _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+      _reserveQuad();
 
       // Two triangles: TL, TR, BR and TL, BR, BL. The outline's four shifted
       // copies are the pass's four draws (direction uniform × the `shift`
@@ -1175,10 +1482,12 @@ class SliceQuadBatch {
           depth, color, slide, visibility, rollTransform, shift);
       _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
           lift, depth, color, slide, visibility, rollTransform, shift);
-      _push(u0, vy0, su0, svTop, anchorX, anchorY, ca, sa, squash, scale, lift,
-          depth, color, slide, visibility, rollTransform, shift);
-      _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
-          lift, depth, color, slide, visibility, rollTransform, shift);
+      if (!_instanced) {
+        _push(u0, vy0, su0, svTop, anchorX, anchorY, ca, sa, squash, scale,
+            lift, depth, color, slide, visibility, rollTransform, shift);
+        _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
+            lift, depth, color, slide, visibility, rollTransform, shift);
+      }
       _push(u0, vy1, su0, svBottom, anchorX, anchorY, ca, sa, squash, scale,
           lift, depth, color, slide, visibility, rollTransform, shift);
       if (ink) {
@@ -1187,6 +1496,7 @@ class SliceQuadBatch {
         _sliceCount++;
       }
     }
+    _remember(key, start);
   }
 
   void _push(
@@ -1234,6 +1544,35 @@ class SliceQuadBatch {
       x = roll.pivotX + dx * roll.cos - dy * roll.sin;
       y = roll.pivotY + dx * roll.sin + dy * roll.cos;
     }
+    if (_instanced) {
+      // Preserve each projected corner exactly (including roll and UV bias).
+      // TL/TR/BR/BL use four vec4s, then two vec4s for pre-roll positions.
+      final pos = at + _corner * 4;
+      _vertices[pos] = x;
+      _vertices[pos + 1] = y;
+      _vertices[pos + 2] = su;
+      _vertices[pos + 3] = sv;
+      final art = at + 16 + _corner * 2;
+      _vertices[art] = artX;
+      _vertices[art + 1] = artY;
+      if (++_corner < 4) return;
+      _corner = 0;
+      _vertices[at + 24] = color.r;
+      _vertices[at + 25] = color.g;
+      _vertices[at + 26] = color.b;
+      _vertices[at + 27] = color.a * visibility;
+      _vertices[at + 28] = depth;
+      _vertices[at + 29] = _cutout;
+      _vertices[at + 30] = shift;
+      final grid = _grid;
+      for (var i = 0; i < 11; i++) {
+        _vertices[at + 32 + i] = grid == null ? 0 : grid.values[i];
+      }
+      _vertices[at + 43] = 0;
+      _writePlane(_vertices, at + 44);
+      _length += sliceInstanceFloats;
+      return;
+    }
     _vertices[at + _kColorOffset] = color.r;
     _vertices[at + _kColorOffset + 1] = color.g;
     _vertices[at + _kColorOffset + 2] = color.b;
@@ -1247,13 +1586,14 @@ class SliceQuadBatch {
     _vertices[at + _kDepthOffset] = depth;
     _vertices[at + _kCutOffset] = _cutout;
     _vertices[at + _kShiftOffset] = shift;
+    _length = at + _stride;
     _vertices[at + 11] = _grid == null ? 0 : artX;
     final grid = _grid;
-    for (var i = 12; i < kSpriteStackVertexFloats; i++) {
+    for (var i = 12; i < 24; i++) {
       _vertices[at + i] = grid == null ? 0 : grid.values[i - 12];
     }
     if (grid != null) _vertices[at + 23] = artY;
-    _length = at + kSpriteStackVertexFloats;
+    _writePlane(_vertices, at + 24);
   }
 
   /// The screen-space tilt of `roll` about the pivot `rollPivot` of the way up
@@ -1359,4 +1699,124 @@ class _PixelGrid {
       double duDy, double dvDy, double u0, double v0, double u1, double v1)
       : values = [duDx, dvDx, duDy, dvDy, u0, v0, u1, v1, x, y, scale, 0];
   final List<double> values;
+}
+
+/// Layout of the 12 vec4s in instance.vert. Entry 43 selects local projection.
+const int sliceInstanceFloats = 48;
+
+/// Renderer-only factory. The exported constructor always emits six vertices.
+SliceQuadBatch instanceBatch(SpriteStackAtlas atlas, GpuPixelArt mode,
+        {bool retain = false, bool tightEffects = false}) =>
+    SliceQuadBatch._packed(
+        atlas, mode, sliceInstanceFloats, retain, tightEffects);
+
+/// Conservative screen bounds for batching disjoint stencil silhouettes.
+/// Read the actual packed corners so roll, motion, groups and ink shifts are
+/// covered. Expanded streams keep the per-object fallback.
+Rect? instanceBounds(SliceQuadBatch batch, int start) {
+  if (!batch._instanced) return null;
+  // History uses float offsets. Only cache an exact single range, never
+  // a prefix of a group or a span containing later draws.
+  final offset = start * sliceInstanceFloats;
+  final range = batch._history?.current[offset];
+  final exact = range != null && range.end == batch._length;
+  if (exact && range.bounds != null) return range.bounds;
+  final data = batch._vertices;
+  var left = double.infinity, top = double.infinity;
+  var right = double.negativeInfinity, bottom = double.negativeInfinity;
+  var shift = 0.0;
+  for (var i = offset; i < batch._length; i += sliceInstanceFloats) {
+    shift = math.max(shift, data[i + 30].abs());
+    if (data[i + 43] > 0.5) {
+      // Same local rectangle and two screen axes as instance.vert.
+      final x0 = data[i], y0 = data[i + 1], x1 = data[i + 2], y1 = data[i + 3];
+      final a = data[i + 8],
+          b = data[i + 9],
+          c = data[i + 10],
+          d = data[i + 11];
+      final x = data[i + 12], y = data[i + 13];
+      left = math.min(
+          left, x + math.min(a * x0, a * x1) + math.min(b * y0, b * y1));
+      right = math.max(
+          right, x + math.max(a * x0, a * x1) + math.max(b * y0, b * y1));
+      top = math.min(
+          top, y + math.min(c * x0, c * x1) + math.min(d * y0, d * y1));
+      bottom = math.max(
+          bottom, y + math.max(c * x0, c * x1) + math.max(d * y0, d * y1));
+    } else {
+      for (var j = i; j < i + 16; j += 4) {
+        left = math.min(left, data[j]);
+        right = math.max(right, data[j]);
+        top = math.min(top, data[j + 1]);
+        bottom = math.max(bottom, data[j + 1]);
+      }
+    }
+  }
+  // Leave one pixel of slack for float32 projection and rasterization.
+  final rect = Rect.fromLTRB(left, top, right, bottom).inflate(shift + 1);
+  if (!rect.isFinite) return null;
+  if (exact) range.bounds = rect;
+  return rect;
+}
+
+int streamRevision(SliceQuadBatch batch) => batch._revision;
+
+/// Byte ranges needed to bring a same-sized copy of this batch up to date.
+/// Only an exact range hit keeps its original write revision. The ordered
+/// history therefore identifies clean spans even for an older buffer slot.
+/// Gaps (e.g. groups) are always rewritten. Null requests a full upload.
+List<({int start, int end})>? streamPatches(
+    SliceQuadBatch batch, int revision) {
+  final history = batch._history;
+  if (history == null || revision < 0 || revision > batch._revision) {
+    return null;
+  }
+  final patches = <({int start, int end})>[];
+  var cursor = 0, changed = 0;
+  // Large streams justify more calls. Allow one range per 2 KiB of
+  // geometry, with a hard ceiling even for very large crowds.
+  final limit = (batch._length ~/ 512).clamp(32, 128);
+  bool append(int end) {
+    if (end == cursor) return true;
+    changed += end - cursor;
+    if (changed * 2 >= batch._length || patches.length >= limit) return false;
+    patches.add((start: cursor * 4, end: end * 4));
+    return true;
+  }
+
+  for (final start in history.current.keys) {
+    final range = history.current[start]!;
+    if (range.writtenAt > revision) continue;
+    if (!append(start)) return null;
+    cursor = range.end;
+  }
+  return append(batch._length) ? patches : null;
+}
+
+typedef _Plane = ({double x, double y, double constant});
+typedef _PlaneEntry = ({
+  double worldZ,
+  double factor,
+  double far,
+  double bias,
+  _Plane plane,
+});
+
+class _Range {
+  _Range(this.key, this.end, this.writtenAt);
+  final int writtenAt;
+  final Record key;
+  final int end;
+  Rect? bounds;
+}
+
+class _History {
+  Map<int, _Range> previous = {};
+  Map<int, _Range> current = {};
+
+  void advance() {
+    final spare = previous..clear();
+    previous = current;
+    current = spare;
+  }
 }

@@ -1,3 +1,44 @@
+## 0.20.0
+
+- **Web support:** render in WebGL2 browsers with the same scene and flat
+  drawing APIs used on native platforms. Web frames are snapshots.
+- **Migration:** requires Flutter 3.47.6+ and flutter_sprite_stack ^0.22.0.
+  Native apps must enable Flutter GPU and Impeller. The diagnostic
+  `shaderLibrary` getter now returns Scene Core's `ShaderLibrary`.
+  Remove explicit Flutter SDK shader-library annotations or update the type.
+- Enable GPU instancing, persistent geometry, shader projection for snapped
+  slices and tighter outline and footprint bounds by default. Rebuild with
+  `--dart-define=SPRITE_STACK_INSTANCING=false` for the expanded path.
+- Resolve scene occlusion using per-slice depth planes. The expanded vertex
+  layout now has 28 floats. Reuse unchanged scene geometry, share outline
+  masks across disjoint instanced props and recycle stencil IDs in batches.
+- Cache outline bounds with retained ranges and reuse depth planes at matching
+  heights within a projection. Add continuous zoom, maximum frame time,
+  over-budget frame counts and peak upload bytes to the Stress matrix.
+- Keep full uploads for changed streams by default. Opt in to experimental
+  partial writes with `--dart-define=SPRITE_STACK_PARTIAL=true`.
+- Reuse frame uniforms and size new staging blocks for the incoming payload.
+  Add `lastUploadBytes` and extend Stress with camera and effect measurements.
+- Route the existing GPU renderer through Scene Core with the Flutter Scene
+  host. Both backends return `ui.Image` synchronously after initialization.
+- Compile target-specific shader bundles with the Scene build hook. The
+  build selects assets for the consuming platform.
+- Add a web example shell and browser GPU smoke coverage; release GPU textures
+  and staging buffers through the backend when retired. Explicit nearest
+  sampling preserves pixel-art edges on WebGL2 as on Impeller.
+- **Vertex stream is 28 floats (112 bytes).** Every vertex carries a fourth
+  vec4 — the affine inverse-camera-depth plane scene draws use for per-fragment
+  depth (zero for flat draws, which keep their painter depth). The instanced
+  record is 48 floats; stride by `kSpriteStackVertexFloats` / the internal
+  `sliceInstanceFloats` instead of hard-coded counts.
+- **Scene depth is geometric.** `GpuSceneBatch` now maps each slice's plane to
+  camera depth (shader-interpolated) instead of painter bands, so intersecting
+  props resolve per pixel in the depth buffer; particles use the same mapping.
+  Ground shadows carry the plane of the height they lie on (`z = 0` for a
+  ground-anchored shadow, the prop's height when it travels with the prop), so
+  they cover and are covered like the core's shadow entry; retained scene
+  footprints are cached with that plane in their key.
+
 ## 0.19.0
 
 - **Needs `flutter_sprite_stack` 0.22.0.** The dependency moves from `^0.21.0`

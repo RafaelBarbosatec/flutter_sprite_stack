@@ -26,15 +26,26 @@ can still be exercised headless to assert vertex counts).
 ## Tick order
 
 ```dart
+Duration? _last;
+bool _pending = true;
+
+void _requestRender() => _pending = true;
+
 void _onTick(Duration elapsed) {
-  final dt = ((elapsed - _last).inMicroseconds / 1e6).clamp(0.0, 0.1);
+  final previous = _last ?? elapsed;
   _last = elapsed;
+  final dt = ((elapsed - previous).inMicroseconds / 1e6)
+      .clamp(0.0, 0.1).toDouble();
 
-  _simulation.step(dt, input: _input);          // 1. rules, plain Dart
-  _syncView();                                   // 2. entity -> scene object
-  _scene.update(dt);                             // 3. sway + animation clips
-  _updateCamera(dt);                             // 4. reads the synced subject
-
+  if (!_paused && !_editing) {
+    _simulation.step(dt, input: _input);
+    _syncView();
+    _scene.update(dt);
+    _updateCamera(dt);
+    _requestRender(); // For continuous motion. Skip if nothing changed.
+  }
+  if (!_pending) return;
+  _pending = false;
   final watch = Stopwatch()..start();
   final image = _renderer.renderScene(
     scene: _scene,
@@ -49,7 +60,18 @@ void _onTick(Duration elapsed) {
 }
 ```
 
-Why this order:
+Gesture, editor and resize handlers apply changes and call `_requestRender()`.
+Keep these handlers free of renderer calls. Accumulate drag deltas and derive
+pinch zoom from the gesture's starting zoom times its cumulative scale.
+Simulation may need several fixed steps or none. Consume pending redraws
+once after those steps, including while paused or editing.
+
+For an async adapter, leave the request pending while a render is in flight.
+Clear it before starting work, release the busy flag in `finally`, and let the
+next tick consume any newer request. Never immediately loop on completion.
+A boot image can be rendered once before starting the ticker.
+
+### Update dependencies
 
 - `_syncView` before `_scene.update` so a freshly switched `animation` or
   `StackMotion` sees the new position immediately.

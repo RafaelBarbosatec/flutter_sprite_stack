@@ -1,10 +1,10 @@
 ---
 name: flutter-sprite-stack-gpu-world
-description: Build complex games and scenarios with flutter_sprite_stack_gpu — data-driven worlds, ground patches, chase/orbit cameras, collision, cutout, entity/view separation, frame budgets, scene planning with the scene_budget.py script and the on-device validation checklist. Use when asked for a game, level, city, diorama or a large scene on the GPU sprite-stack renderer.
+description: Build complex games and scenarios with flutter_sprite_stack_gpu — data-driven worlds, ground patches, chase/orbit cameras, gesture scheduling, collision, cutout, entity/view separation, frame budgets, scene planning with the scene_budget.py script and the on-device validation checklist. Use when asked for a game, level, city, diorama or a large scene on the GPU sprite-stack renderer.
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.10.0"
+  version: "0.20.0"
 ---
 
 # Building worlds and games on the GPU renderer
@@ -206,19 +206,15 @@ If the scene is over budget: raise `minimumProjectedPixels` (drop specks), keep
    slicesDrawn / slicesTotal / inkQuads` tell you which knob to turn.
 6. **Every stack in the atlas** incl. animation frames and group children;
    footprint atlas for shadows (groups passed via `groups:`).
-7. **No web.** For a web build use the core `SpriteStackScene` (Canvas). If the
-   game must run on both, put the renderer behind an interface and select at
-   runtime with `kIsWeb`.
-8. **One `renderScene` per vsync — only the ticker paints.** The image a
-   frame returns wraps its render target's texture, so a second render in the
-   same frame lands on the target still on screen: props flicker. Gesture
-   callbacks, chips and buttons must only change state (`yaw`, `zoom`, a
-   pending resize); the ticker paints the next frame. A `_renderOnce()` that
-   paints only when the ticker is still `null` (boot) is a good shape for it —
-   don't call `renderScene` from `onScaleUpdate`, `onTap` or `setState`.
-   The renderer keeps a ring of four targets so the raster thread can be
-   behind; if a slow device still tears while the camera moves, raise
-   `_kTargetRing`.
+7. **Backend requirements.** Use Impeller natively and WebGL2 in the browser.
+   The core Canvas renderer remains an option for browsers without WebGL2.
+8. **Submit at most once per display frame per view.** Accumulate gestures,
+   button actions and viewport changes, then mark the view dirty. Only the
+   ticker calls the renderer after initialization. Pause simulation without
+   blocking camera and editor redraws. See [tick order](references/architecture.md#tick-order)
+   for the pending flag and async backend rules. Repeated draws can recycle
+   native textures still on screen. Check scheduling and image lifetime
+   before considering changes to the renderer's target ring.
 
 ## Validate before calling it done
 
@@ -238,6 +234,9 @@ If the scene is over budget: raise `minimumProjectedPixels` (drop specks), keep
   mode), `drawn` ≈ what you placed, `slicesDrawn < slicesTotal` when LOD is on,
   no startup error, rotation/orbit smooth, cutout follows the player, shadows
   present (footprint atlas passed), outline on.
+- Count submissions during rapid drag and pinch on the target device.
+  Multiple events and simulation steps in one frame must produce at most
+  one draw of the latest view. Test paused input and idle frames too.
 - Rotate the camera through a full turn: no prop wobbles (that is a bad stack),
   no shimmer in the silhouette (render target is art-sized and the widget uses
   nearest filtering).

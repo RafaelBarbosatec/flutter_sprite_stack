@@ -1,9 +1,9 @@
-import 'package:flutter_gpu_shaders/build.dart';
+import 'package:flutter_scene/build_hooks.dart';
 import 'package:hooks/hooks.dart';
 
 void main(List<String> args) async {
   await build(args, (input, output) async {
-    await buildShaderBundleJson(
+    await buildTargetShaderBundleJson(
       buildInput: input,
       buildOutput: output,
       manifestFileName: 'shaders/sprite_stack.shaderbundle.json',

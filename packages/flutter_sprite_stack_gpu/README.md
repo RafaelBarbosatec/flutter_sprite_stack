@@ -1,36 +1,81 @@
 # flutter_sprite_stack_gpu
 
-A [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md) (`flutter_gpu`)
-renderer for [`flutter_sprite_stack`](https://pub.dev/packages/flutter_sprite_stack).
+A cross-platform GPU renderer backed by [Scene Core](https://pub.dev/packages/scene_core)
+for [`flutter_sprite_stack`](https://pub.dev/packages/flutter_sprite_stack).
 
 The core package rasterises every slice on the CPU, pixel by pixel — perfect for
-a handful of props and for the web, but O(props × pixels × slices) in Dart per
+a handful of props or a software fallback, but O(props × pixels × slices) in Dart per
 frame. This package is the other half of the split described in the
 [strategy doc](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/docs/strategy/core-and-gpu.md):
 the 3D scene and the many-props path.
 
 📖 **Documentation:** https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu
 
-> **Status: 0.10.0 — public preview.**
-> `flutter_gpu` is an early preview (Impeller only, no web, unstable API), so
-> this package is 0.x too. The geometry half is unit tested headless on CI; the
-> GPU half only runs on a device with Impeller — no CI runner can execute it, so
-> the frame-time numbers come from real hardware: the Stress bench (250–5 000
-> props) on a Galaxy M34 and a MacBook Pro is recorded in
-> [ROADMAP.md](ROADMAP.md#measure-first). Run the example and tell us what it
-> looks like on yours.
+> **Status: public preview.** This migration uses Scene Core's GPU interface,
+> with Flutter Scene providing the native Impeller host and the browser image
+> bridge. The Web backend uses WebGL2. See the [migration baseline](validation/scene-core.md)
+> and [slice instancing measurements](validation/instancing.md).
+
+## Rendering defaults
+
+GPU instancing, persistent geometry and tighter effect bounds are enabled
+automatically. Existing apps can rebuild without any sprite-stack defines.
+Native apps still need Flutter GPU enabled.
+
+```sh
+cd example
+flutter run --profile --enable-flutter-gpu
+flutter run -d chrome --release
+```
+
+The instanced path uses a shared six-vertex quad and 192 bytes per body
+slice, outline or footprint. The expanded path uses 672 bytes per quad.
+The public `SliceQuadBatch.vertices` layout stays unchanged. The instanced
+shader requires 12 vertex attributes.
+
+Unchanged ranges reuse CPU storage and keep their outline bounds.
+By default the renderer retains unchanged GPU buffers and uploads changed
+streams in full. Partial writes are experimental and opt-in.
+See [partial upload measurements and limits](validation/partial-uploads.md).
+Within a scene, slices at matching heights can reuse normalized depth planes.
+The shader projects snapped, unrolled single stacks.
+A changing camera still requires CPU projection and upload. The renderer
+narrows soft-grid outline margins and crops single-stack shadows to each
+frame's nonzero footprint. Four ordered outline directions are preserved.
+
+### Build overrides
+
+Rebuild after changing a flag. Remove the override to restore the default.
+
+| Override | Effect |
+| --- | --- |
+| `--dart-define=SPRITE_STACK_INSTANCING=false` | Use expanded geometry and disable both dependent optimizations. |
+| `--dart-define=SPRITE_STACK_PERSISTENT=false` | Disable geometry retention, partial uploads and local shader projection. |
+| `--dart-define=SPRITE_STACK_PARTIAL=true` | Enable experimental partial writes to resident buffers. |
+| `--dart-define=SPRITE_STACK_TIGHT_EFFECTS=false` | Restore full outline margins and uncropped footprints. |
+
+Disable persistence and tight effects together to benchmark instancing alone.
+Inspect `renderer.lastUploadBytes` after a render to measure vertex and
+uniform payload, excluding padding, textures and the static quad.
+
+Add `--dart-define=RUN_GPU_BENCH=true --dart-define=BENCH_MATRIX=true`
+to include rotation, separate outline/shadow trials and continuous zoom
+from 0.5× to 2× with 1,000 and 5,000 props. Each case reports p50/p95/p99,
+the longest frame, frames over 16.67 ms and peak upload size.
+See [scene depth benchmarks](validation/scene-depth.md) and the
+[original cache measurements](validation/persistent.md).
 
 ## What it does
 
-- **One atlas texture, one vertex buffer for the props** per frame: every drawn
+- **One sprite atlas and instanced quads** per frame: every drawn
   cross-section of every stack becomes a screen-space quad
-  (`x, y, u, v, depth, cut, shift`). The bodies go in one draw, the outline in
-  four draws over the same stream (one per shift direction); the scene backdrop
-  (sky + ground) is one more buffer and one more draw in the same pass, and a
-  perspective ground texture one more.
-- **Depth instead of sorting**: each slice's depth comes from its lift, and each
-  stack gets a depth band from the painter order — slices, groups and neighbours
-  occlude each other at slice granularity, with no per-pixel loop in Dart.
+  with texture coordinates and depth data. Bodies share one draw. Scene
+  outlines use four shifted draws per stencil mask. Consecutive instanced
+  props with disjoint screen bounds can share a mask.
+- **Depth testing** uses an inverse camera-depth plane per slice in
+  `renderScene`; ground shadows use the plane of the height they lie on
+  (`z = 0` when anchored to the ground, the prop's height otherwise). Flat
+  draws retain their painter-order depth bands.
 - **Nearest sampling**: the fragment shader discards transparent texels, so the
   stepped silhouette survives.
 - **Core scenes on the GPU**: `renderScene` takes a core `SpriteStackScene` and
@@ -51,24 +96,35 @@ the 3D scene and the many-props path.
   owns the `ui.Image` (swap, dispose after the old frame is painted, dispose the
   last on unmount).
 
-## Requirements & enabling Flutter GPU
+## Requirements & enabling the GPU backend
 
-Flutter GPU is not a package you install from pub.dev — it **ships inside the
-Flutter SDK** and draws through **Impeller**, so both have to be on.
+The renderer uses Scene Core 0.25.0 and Flutter Scene 0.25.1, pinned together
+because the low-level command and buffer API is internal. It does not create
+a Flutter Scene 3D scene graph. The public rendering methods and synchronous
+`ui.Image` return values stay the same. The diagnostic `shaderLibrary` getter
+now returns Scene Core's `ShaderLibrary`, not the Flutter SDK type.
 
 | requirement | what it means for you |
 | --- | --- |
-| **Flutter 3.47+** (stable) | `flutter_gpu` is an SDK package (`flutter_gpu: {sdk: flutter}`), declared by this package — nothing to add on your side. 3.47 is also the release where Impeller became the default on macOS, Windows and Linux. |
-| **Impeller enabled** | the default on iOS (the only renderer), on Android API 29+ (Vulkan), and on macOS, Windows and Linux since Flutter 3.47. On Android below API 29, or a device without Vulkan, Impeller falls back to OpenGL ES — the renderer still works there: the shaders are kept GLSL ES 1.00-friendly for exactly that. |
-| **not web** | `flutter_gpu` is a `dart:ffi` API and Impeller does not target the web. A project that imports this package does not compile for web. |
-| **shader build** | no manual step: `hook/build.dart` (`flutter_gpu_shaders` + Dart native assets, on by default on stable since Flutter 3.47) compiles `shaders/` into `build/shaderbundles/sprite_stack.shaderbundle` at build time. |
+| **Flutter 3.47.6+** (stable) | The minimum required by the Flutter Scene host. |
+| **Native** | Enable both Impeller and Flutter GPU. |
+| **Web** (WebGL2) | A WebGL2-capable browser; no Impeller flag. |
+| **Shader build** | The Scene build hook generates bundles for the consuming target in `flutter_scene_generated/`. No manual compilation. |
 
-`flutter run --enable-impeller` forces it while debugging. Make sure nothing
-turns it off: no `--no-enable-impeller`, no
-`io.flutter.embedding.android.EnableImpeller` = `false` meta-data in
-`AndroidManifest.xml`, no `FLTEnableImpeller` = `false` key in `Info.plist`.
-With Impeller off the renderer cannot create a GPU context and throws on
-startup.
+On Flutter 3.50.3, Impeller alone can still leave Flutter GPU disabled.
+Use `flutter run --enable-impeller --enable-flutter-gpu` for development.
+For packaged apps enable `io.flutter.embedding.android.EnableFlutterGPU`
+in the Android application metadata or `FLTEnableFlutterGPU` in the Apple
+Info.plist. To run the browser demo:
+
+```sh
+cd example
+flutter run -d chrome
+```
+
+Web images are synchronous snapshots, unlike the native texture-backed
+images; this is not a claim of zero-copy web presentation. Keep using
+`SpriteStackGpuFrame` or dispose your own images when no longer needed.
 
 ## Install
 
@@ -80,7 +136,8 @@ Or in `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_sprite_stack_gpu: ^0.10.0
+  flutter_sprite_stack: ^0.22.0
+  flutter_sprite_stack_gpu: ^0.20.0
 ```
 
 The core (`flutter_sprite_stack`) comes in transitively — import it as well for
@@ -159,7 +216,7 @@ owns the ones it is given (paint, swap, dispose after the old frame is drawn,
 dispose the last on unmount), so nothing else needs to track them.
 
 What is **not** allocated per frame is the render target: the colour and depth
-textures come from a reusable ring of **four** per viewport size. The image a
+textures come from a reusable ring of **four** per viewport size. On native platforms the image a
 frame returns wraps the target's texture (it is not a copy) and the raster
 thread may still be reading it a few frames after the widget got it, so the
 ring needs slack: with two targets a dragged overview (the whole town turning
@@ -169,23 +226,21 @@ three frames of slack and costs a few MB at art-sized targets. A steady frame
 rate allocates the ring once; a resize retires it and builds a new one lazily
 (one target per frame).
 
-The frame's vertex streams are reused too: the quad batches live on the
-renderer and are `clear()`ed each call (the growable float buffer stays), and
-the upload goes through `GpuFrameUploads`, a small ring of host-visible device
-buffers the renderer keeps for itself (it does its own bounds check and block
-reuse, because `gpu.HostBuffer` in Flutter 3.41 lets an emplacement straddle
-the end of its block). The command buffer is the one thing still created per
-frame — `CommandBuffer.submit` throws on a second call and the API has no
-reset.
+The renderer reuses batch storage across frames. For dynamic geometry and
+uniforms, `GpuFrameUploads` cycles through four sets of host-visible device
+buffers. It checks that each aligned upload fits and grows the available
+storage when needed. Each frame gets a fresh command buffer.
 
 The geometry half can be reused without the GPU:
 
 ```dart
 final batch = SliceQuadBatch(atlas)
   ..addStack(car, position: const ui.Offset(120, 200), yaw: 0.4);
-// batch.vertices: vertexCount * kSpriteStackVertexFloats floats (24)
+// batch.vertices: vertexCount * kSpriteStackVertexFloats floats (28)
 // (r, g, b, a, x, y, u, v, depth, cut, shift, artX,
-//  uvGradient[4], uvBounds[4], artGrid[4])
+//  uvGradient[4], uvBounds[4], artGrid[4], depthPlane[4])
+// depthPlane is the affine inverse-camera-depth plane for scene draws,
+// or zero for flat draws (which keep their painter depth in `depth`).
 ```
 
 ## Scene
@@ -214,8 +269,7 @@ print(renderer.lastSceneStats); // drawn, culled, behind, slices, LOD saving
 `GpuSceneBatch` is the headless half: it projects `scene.objects` with
 `scene.projectObject` (the core scene's own math), applies the scene's
 thresholds (`minimumProjectedPixels`, `sliceLod`, `sliceLodPixels`,
-`object.sliceStep`), sorts back to front by camera depth and hands each prop a
-depth band. It returns the frame's stats and can be unit tested without a GPU.
+`object.sliceStep`), sorts back to front and computes the depth planes. It returns the frame's stats and can be unit tested without a GPU.
 
 Properties are anchored on their footprint centre
 (`SpriteStackAnchor.footprintCentre`), like the CPU scene, and
@@ -256,12 +310,11 @@ viewport exactly like the core scene, using
 `SpriteStackScene.projectPoint`). The counters land in
 `renderer.lastSceneStats.groundCells` / `groundLines` / `sky`.
 
-The outline is a second batch and a second pipeline in that same pass: every
-drawn slice of a prop that wants one is written four more times (shifted by
-`projection.scale` pixels in ±x and ±y) with the prop's `outlineColor`, in a
-depth slot reserved under the body slices — so ink covers the props behind,
-is covered by its own art, and the counters show up as
-`renderer.lastSceneStats.outlined` / `inkQuads`.
+After the bodies, the renderer marks each silhouette in the stencil buffer
+and draws its outline in four directions outside that mask. The scene depth
+test keeps nearer surfaces in front. The renderer clears used masks in one
+draw before reusing the 255 nonzero stencil IDs. See
+`renderer.lastSceneStats.outlined` and `inkQuads` for object and slice counts.
 
 The perspective ground texture (`SpriteStackGroundTextureMode.perspective`) is
 drawn the way the core scene draws it: instead of cells, `GpuBackdropBatch`
@@ -352,7 +405,7 @@ sparks.emit(
 scene.update(dt);
 ```
 
-The projection, the culling and the depth placement are the core painter's:
+Particle projection and culling use the scene camera.
 
 - **Pixel particles** become one solid quad each in a stream the renderer draws
   after the bodies. They are translucent, so they cannot ride the body stream
@@ -364,8 +417,8 @@ The projection, the culling and the depth placement are the core painter's:
   between, with the camera's yaw plus the particle's spin and its fade-out as
   the core's slice dissolve (`SliceCut`) — no alpha fade, the pixel grid
   survives.
-- Both kinds get a depth band just under the prop they are behind, so smoke
-  behind a house is occluded by it, and `lastSceneStats.particles` counts them.
+- Both kinds use the same inverse-depth range as props. The particle count
+  is available in `lastSceneStats.particles`.
 
 Caveat: the two kinds live in different pipelines, so they do not interleave
 *with each other* — a pixel particle always blends over a stack particle at the
@@ -413,14 +466,13 @@ house, the tree and the car from the core example (`assets/*_stack.png`), plus
 the chassis and the two front tyres of the `group car`, and packs them into one
 atlas with `SpriteStackAtlas.pack` (plus the footprint masks for the shadows).
 
-The platform runners are **not checked in** — generate the ones you need once,
-then run on a device (an emulator works too, as long as Impeller is on):
+Android, Linux and Web runners are included. From the package directory:
 
 ```sh
 cd example
-flutter create --platforms=macos,ios,android .
 flutter pub get
-flutter run -d macos      # or an iOS / Android / desktop device
+flutter run -d chrome
+flutter run -d linux --profile --enable-impeller --enable-flutter-gpu
 ```
 
 On the picture: **drag to turn or orbit, pinch to scale or zoom**; the app bar
@@ -525,23 +577,55 @@ described below):
   off with a few thousand props is deliberately slow — it shows where the CPU
   half of the renderer hits its limit. The **bench** chip runs every preset for
   130 frames (10 warm-up + 120 timed) with a still camera straight through
-  `renderScene` and prints one line per preset — `ms/frame`, the fps
-  equivalent and the counters — so two builds can be compared without reading
+  `renderScene` and prints one line per preset — mean `ms/frame`,
+  p50/p95/p99 and the counters — so two builds can be compared without reading
   a live fps counter. No ticker, no `setState`, no compositing: the number is
   the renderer, not this example's UI.
 
 `flutter test` inside the package only runs the geometry half (the
 `SliceQuadBatch` / `GpuSceneBatch` / `GpuBackdropBatch` vertex streams and the
-shader-source guard): headless tests have no Impeller context, so a renderer
-can only be exercised on a device.
+shader-source guard): native headless tests have no Impeller context. The browser
+smoke app in the example exercises the actual WebGL2 renderer:
+
+```sh
+cd example
+flutter run -d chrome -t lib/web_renderer_smoke.dart
+```
+
+It checks exact RGBA pixels, transparent cutouts, depth, target resizing,
+retention of a previous snapshot, and scene rendering. A successful run prints
+`GPU_SMOKE_OK`. A real browser app ensures the asset hook runs for the web target.
+For headless validation (as in CI), with Python 3 and Chrome installed:
+
+```sh
+flutter build web --release --no-web-resources-cdn --target lib/web_renderer_smoke.dart --output=build/web_smoke
+python3 tool/check_web_smoke.py build/web_smoke
+```
+
+Set `CHROME_EXECUTABLE` if Chrome or Chromium is not on your PATH.
+The default check forces SwiftShader. For a desktop GPU check, substitute
+a substring of your expected adapter name for Radeon:
+
+```sh
+python3 tool/check_web_smoke.py build/web_smoke --hardware Radeon
+```
+
+This opens Chrome with a temporary profile, checks the WebGL2 renderer
+before loading Flutter and requires the same pixel assertions in all three
+pixel art modes. A masked or unexpected renderer fails the check.
+
+Pass `--dart-define=RUN_GPU_BENCH=true` to the example build or run command
+to run Stress once on startup. Each preset logs the mean and nearest-rank
+p50/p95/p99 wall times for 120 synchronous render calls after 10 warm-ups.
+These timings exclude Flutter composition and may include GPU back-pressure.
 
 ## Troubleshooting
 
 | what you see | what it means |
 | --- | --- |
 | `The GPU renderer failed to start:` + `Failed to append draw` / `Could not link pipeline program: Failed to compile fragment shader` | the shader bundle did not compile into the device's shader dialect — on a GLES device that is almost always GLSL ES 1.00 (no array constructors, no bitwise operators) in a shader. `test/shader_source_test.dart` guards the sources on CI. Also check the Impeller switch above. |
-| the app fails to load the shader bundle (`...shaderbundle`) | the build hook did not run: use Flutter 3.47+ with native assets enabled (default on stable), `flutter clean && flutter pub get`, then rebuild. |
-| `flutter test` fails to initialize the renderer | expected: there is no Impeller context in a headless test. Test the geometry batches there and render on a device. |
+| the app fails to load the shader bundle (`...shaderbundle`) | the build hook did not run: use Flutter 3.47.6+ with asset hooks enabled, `flutter clean && flutter pub get`, then rebuild. |
+| `flutter test` fails to initialize the renderer | expected for native VM tests: they have no Impeller context. Test geometry there, and use the browser smoke app or a native device for GPU rendering. |
 
 ## Not aligned with the core yet
 
@@ -552,8 +636,4 @@ do the outline, the ground shadow (it needs a `SpriteStackFootprintAtlas`),
 `StackMotion`, `SliceCut`, `roll` and the cutout window. In scene mode the
 perspective ground texture landed too (see above, `Field` mode in the example).
 Particles (`scene.particles`, both pixel and stack kinds) are drawn in scene
-mode too — see [Particles](#particles). What is left is a device benchmark of
-the stress scene. The queue for what
-comes after (per-frame allocation reuse, static/dynamic batching, instancing,
-the animation state machine, entities, then 1.0) is the
-[ROADMAP](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/packages/flutter_sprite_stack_gpu/ROADMAP.md).
+mode too — see [Particles](#particles). See the [roadmap](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/packages/flutter_sprite_stack_gpu/ROADMAP.md) for pending device checks and later work.

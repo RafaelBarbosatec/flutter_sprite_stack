@@ -1,4 +1,8 @@
 {
+    "InstanceVertex": {
+        "type": "vertex",
+        "file": "shaders/instance.vert"
+    },
     "SliceVertex": {
         "type": "vertex",
         "file": "shaders/slice.vert"

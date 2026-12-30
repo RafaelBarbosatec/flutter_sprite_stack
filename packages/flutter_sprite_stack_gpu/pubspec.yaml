@@ -1,9 +1,9 @@
 name: flutter_sprite_stack_gpu
 description: >-
-  A Flutter GPU renderer for flutter_sprite_stack: every cross-section is a
-  textured quad in one vertex buffer, occluded by depth instead of a per-pixel
-  loop in Dart.
-version: 0.19.0
+  GPU sprite stacking for Flutter with instancing, depth, shadows and pixel-art
+  rendering on native Impeller and WebGL2 browsers.
+version: 0.20.0
+documentation: https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu
 homepage: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 repository: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 topics:
@@ -13,31 +13,31 @@ topics:
   - rendering
   - pixel-art
 
-# Flutter GPU is available on native Impeller targets, but not on the web.
+# Scene Core uses Impeller on native targets and WebGL2 on web.
 platforms:
   android:
   ios:
   linux:
   macos:
   windows:
+  web:
 
 environment:
-  # pub.dev requires a Dart >= 3.6.0 lower bound for packages that ship a
-  # `hook/build.dart` (native-assets build hook — the shader bundle).
+  # Keep the existing Dart source language version; the Flutter minimum and
+  # Scene dependencies require a newer actual SDK.
   sdk: '>=3.6.0 <4.0.0'
-  flutter: '>=3.47.0'
+  flutter: '>=3.47.6'
 
 dependencies:
   flutter:
     sdk: flutter
-  flutter_gpu:
-    sdk: flutter
+  # The internal low-level API is not yet stable. Keep the host and core
+  # pinned to a compatible pair and upgrade together.
+  scene_core: 0.25.0
+  flutter_scene: 0.25.1
   # The core: strip geometry, bounds, pixel access and the atlas packer. The
   # published package — the GPU renders both components from this repository.
   flutter_sprite_stack: ^0.22.0
-  # Build hook that compiles shaders/sprite_stack_bundle.shaderbundle.json
-  # into the bundle listed under `flutter.assets`.
-  flutter_gpu_shaders: ^0.5.3
   hooks: ^2.0.0
   vector_math: ^2.1.4
 
@@ -50,4 +50,12 @@ dev_dependencies:
 
 flutter:
   assets:
-    - build/shaderbundles/sprite_stack.shaderbundle
+    - flutter_scene_generated/
+    - path: flutter_scene_generated/metal_ios/
+      platforms: [ios]
+    - path: flutter_scene_generated/metal_desktop/
+      platforms: [macos]
+    - path: flutter_scene_generated/opengl_es_vulkan/
+      platforms: [android, linux, windows]
+    - path: flutter_scene_generated/opengl_es/
+      platforms: [web]

@@ -22,6 +22,7 @@ pubspec.lock
 # part of the package, so the pub "doc" naming convention does not apply.
 /docs/
 /docs.json
+/Estrategia_Migracao_e_Otimizacao_flutter_sprite_stack_gpu.md
 /example
 /awesome/
 

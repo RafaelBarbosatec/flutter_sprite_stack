@@ -11,6 +11,14 @@ the core (`flutter_sprite_stack`); this package owns the GPU paint and its
 performance path. The flat path and the scene path must keep the staircase
 silhouette.
 
+## Scene Core migration and compact slice streams
+
+The owner confirmed the combined optimizations on Linux, Web and a physical
+Android device. Instancing, persistence and tighter effect bounds are now
+enabled by default. Android timings were not supplied. See the
+[instancing comparison](validation/instancing.md) and the
+[persistence and effects report](validation/persistent.md).
+
 ## Where we are (0.10.0)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
@@ -106,47 +114,16 @@ No optimisation lands without a before/after on a device.
       No ticker, no `setState`, no compositing, so the number is the renderer
       and not the example's UI.
 
-## Now — the five items
-
-The five from the proposal's conclusion, re-checked against the code. They are
-listed in the proposal's order; the recommended attack order is
-**3 → 2 → 5 → 4 → 1** (per-frame allocations first because they are cheap to
-fix and they pollute every measurement; then static geometry; the state machine
-and the entity layer are core-side, independent of the renderer; instancing
-last, once the numbers say CPU vertex build is what is left).
+## Proposal follow-up
 
 ### 1. GPU instancing (proposal 4.3)
 
-The renderer already submits **one draw call per pass** (backdrop, shadows, ink,
-body) for the whole scene: the win here is not fewer draw calls, it is not
-*generating* a slice's vertices per prop on the CPU.
-
-Audit: the projection is baked on the CPU — `GpuSceneBatch` / `SliceQuadBatch`
-write screen-space quads for every slice of every prop every frame, and
-`slice.vert` consumes positions that are already in target pixels. Two
-consequences:
-
-- Instancing only pays if the vertex shader takes over the projection
-  (per-frame view/projection uniform + per-instance transform and slice
-  params), so a stack's slice geometry is built once and reused.
-- Per-prop yaw/pitch/scale/spacing and the slice LOD step vary per instance,
-  so the per-instance record needs those (or a per-LOD mesh), and the ink and
-  shadow passes are separate instances again.
-
-Open question before any code: does the `flutter_gpu` API of the supported
-Flutter (3.47+) expose an instance count / per-instance vertex stream in
-`RenderPass.draw`? Check the SDK on a device first; if it does not, the same
-CPU saving is still reachable by caching per-stack vertex data and applying
-transforms in the vertex shader in one big buffer — measure both.
-
-Estimativa: **L** (shader + batch + atlas record redesign). Last in the wave.
-
-**Decided not to do (2026-12):** the camera stays on the CPU and the projection
-stays baked into the vertices. Instancing / camera-in-shader is cut from this
-wave — it is a large shader + batch redesign that only a device can validate,
-and the scenes the demo ships (one hero, a diorama, a race track) are not
-vertex-bound. Kept here for reference; the consequence for item 2 is that
-feature is only reachable with a still camera.
+- [x] Reuse viewport, cutout and zero shift bindings within a submission.
+- [x] Add per-slice instancing with Scene Core. Each instance supplies
+  the four projected corners, pre-roll positions and shared material data.
+  The vertex shader selects corners for two triangles. CPU projection,
+  culling, slice LOD, sorting and the four outline directions stay intact.
+- [ ] Measure mobile frame times, memory and resource lifetime under sustained load.
 
 ### 2. Static/dynamic batching (proposal 4.1, 4.2)
 
@@ -154,25 +131,14 @@ feature is only reachable with a still camera.
       backdrop / floor batches live on the renderer and are `clear()`ed each
       call, so the growable `Float32List` grown on the first frame is reused
       instead of starting from zero every time.
-- [ ] **Cache static geometry.** A prop whose stack, frame, slice step, cut,
-      motion phase-independent pose and camera projection did not change
-      produces the same quads. With a still camera (paused orbit, decoration
-      mode, the Place mode while dragging one prop) that is most of the scene.
-      Key each prop's slice range by a hash of the inputs it depends on
-      (camera basis is part of it), rebuild only the dirty ranges, and flag
-      what changed for the upload.
-- [ ] **Projection in the shader is the enabler.** While the camera projection
-      is baked into the vertices, a moving orbit camera invalidates every prop
-      every frame, so "static" only helps a still camera. Moving the camera
-      basis into a uniform is what makes a prop's geometry depend on the prop
-      alone — do this together with (1) or right before it.
-
-      *Note (2026-12): item 1 is cut, so this stays a still-camera-only win —
-      a paused orbit, decoration mode, or one prop being dragged. Worth it only
-      if a scene spends most frames with a still camera.*
-
-Acceptance: stress scene with the camera still → Dart time drops with the
-share of unchanged props; moving camera → no regression; vertex counts identical.
+- [x] Reuse matching CPU ranges for individual stacks and footprints.
+- [x] Retain body, ink and shadow streams. Update sparse ranges only after
+  GPU completion. See [partial uploads](validation/partial-uploads.md).
+- [x] Expand and project unrolled pixel-snapped slices in the vertex shader.
+- [ ] Decouple per-asset geometry from camera parameters for moving views.
+  Measure grouping and draw-count costs. Dynamic groups currently rebuild.
+- [ ] Measure resident and peak memory, live composition and device-specific
+  shader precision.
 
 ### 3. Reusable render target (proposal 4.6)
 

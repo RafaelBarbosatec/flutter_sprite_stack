@@ -15,6 +15,10 @@ billboard you can spin in any direction. It is the same trick pixel-art games
 have used since the 90s, with a **1x art-pixel software rasterizer** and no 3D
 pipeline.
 
+For GPU rendering with depth testing and instancing, see the
+[GPU package guide](https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu).
+It covers native Impeller apps and WebGL2 browsers.
+
 ![Turntable of the example F1 car](https://raw.githubusercontent.com/RafaelBarbosatec/flutter_sprite_stack/32573314f88fc7c9f1e936ae54706f03b7c9e67f/doc/turntable.gif)
 
 *The example F1 car spinning at runtime — four arbitrary angles of a 15-slice

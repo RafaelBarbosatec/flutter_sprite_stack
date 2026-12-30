@@ -16,8 +16,8 @@ description: Draw budgets, outline cost, culling and when to bake sprites.
   art-pixel staircase silhouette unless each prop was rasterised to a 1x tile
   first, which cost more than the software path. Two ways to draw without the
   Dart loop remain: bake a turntable (`SpriteStackImageTurntable`) for props
-  that turn around one axis, and the upcoming `flutter_gpu` package for the 3D
-  scene (see `docs/strategy/core-and-gpu.md`).
+  that turn around one axis, and the Scene Core-backed
+  `flutter_sprite_stack_gpu` package for the 3D scene (see [GPU renderer](/guide/gpu)).
 - Every `render` call rebuilds the art-pixel buffer, the occupancy mask and
   the per-color point lists, so a whole scene of props is CPU-bound. Bake what
   does not change: `stack.bake(...)` records a `Picture` and replaying it is a
