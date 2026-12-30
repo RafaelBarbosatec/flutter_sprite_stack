@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 // The instanced record width is an internal detail the smoke asserts on.
+// ignore: implementation_imports
 import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
     show sliceInstanceFloats;
 
