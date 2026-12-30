@@ -13,7 +13,10 @@ import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    if (!kIsWeb) throw UnsupportedError('This smoke app requires a browser.');
+    if (!kIsWeb) {
+      runApp(_result('Testing GPU'));
+      await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    }
     await _exerciseRenderer();
     const result = 'GPU_SMOKE_OK';
     debugPrint(result);
@@ -29,6 +32,26 @@ Widget _result(String result) => Directionality(
       textDirection: TextDirection.ltr,
       child: Center(child: Text(result)),
     );
+
+// Impeller hands out a texture. Read a rasterized Flutter picture so the
+// test observes what the compositor sees. Web frames are already snapshots.
+Future<ByteData> _pixels(ui.Image image) async {
+  const format = ui.ImageByteFormat.rawRgba;
+  if (kIsWeb) return (await image.toByteData(format: format))!;
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
+  final picture = recorder.endRecording();
+  try {
+    final copy = await picture.toImage(image.width, image.height);
+    try {
+      return (await copy.toByteData(format: format))!;
+    } finally {
+      copy.dispose();
+    }
+  } finally {
+    picture.dispose();
+  }
+}
 
 Future<void> _exerciseRenderer() async {
   final background = await _stack((_, __) => const ui.Color(0xFF00FF00));
@@ -66,18 +89,20 @@ Future<void> _exerciseRenderer() async {
       ),
     ];
 
-    final image = renderer.render(width: 64, height: 64, draws: draws);
-    images.add(image);
-    _expectEqual(image.width, 64);
-    _expectEqual(image.height, 64);
-    final rgba = (await image.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    ))!;
-    _expectEqual(_pixel(rgba, 64, 32, 28), const ui.Color(0xFFFF0000));
-    _expectEqual(_pixel(rgba, 64, 32, 36), const ui.Color(0xFF0000FF));
-    _expectEqual(_pixel(rgba, 64, 25, 28), const ui.Color(0xFF00FF00));
-    _expectEqual(_pixel(rgba, 64, 5, 5), const ui.Color(0x00000000));
-
+    // Interior texels must stay solid in all three snapping modes.
+    for (final mode in GpuPixelArt.values) {
+      renderer.pixelArt = mode;
+      final image = renderer.render(width: 64, height: 64, draws: draws);
+      images.add(image);
+      _expectEqual(image.width, 64);
+      _expectEqual(image.height, 64);
+      final rgba = await _pixels(image);
+      _expectEqual(_pixel(rgba, 64, 32, 28), const ui.Color(0xFFFF0000));
+      _expectEqual(_pixel(rgba, 64, 32, 36), const ui.Color(0xFF0000FF));
+      _expectEqual(_pixel(rgba, 64, 25, 28), const ui.Color(0xFF00FF00));
+      _expectEqual(_pixel(rgba, 64, 5, 5), const ui.Color(0x00000000));
+    }
+    final image = images.last;
     // Exercise the ring at a new size; the original WebGL snapshot must not
     // change even after the textures for its size have been released.
     final resized = renderer.render(
@@ -89,13 +114,9 @@ Future<void> _exerciseRenderer() async {
     images.add(resized);
     _expectEqual(resized.width, 80);
     _expectEqual(resized.height, 72);
-    final newPixels = (await resized.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    ))!;
+    final newPixels = await _pixels(resized);
     _expectEqual(_pixel(newPixels, 80, 5, 5), const ui.Color(0xFF112233));
-    final oldPixels = (await image.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    ))!;
+    final oldPixels = await _pixels(image);
     _expectEqual(_pixel(oldPixels, 64, 32, 28), const ui.Color(0xFFFF0000));
 
     final scene = SpriteStackScene(
@@ -123,7 +144,10 @@ Future<void> _exerciseRenderer() async {
 
 void _expectEqual(Object actual, Object expected) {
   if (actual != expected) {
-    throw StateError('Expected $expected, got $actual');
+    String describe(Object value) => value is ui.Color
+        ? '0x${value.toARGB32().toRadixString(16).padLeft(8, '0')}'
+        : value.toString();
+    throw StateError('Expected ${describe(expected)}, got ${describe(actual)}');
   }
 }
 

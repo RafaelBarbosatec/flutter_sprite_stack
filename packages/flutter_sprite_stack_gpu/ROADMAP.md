@@ -11,6 +11,13 @@ the core (`flutter_sprite_stack`); this package owns the GPU paint and its
 performance path. The flat path and the scene path must keep the staircase
 silhouette.
 
+## Scene Core migration — hardware validation in progress
+
+See the [Linux and Chrome measurements](validation/scene-core.md) for
+the comparison against 2955193 and remaining checks. Keep the migration
+gate open pending Android hardware, visual review and owner acceptance.
+Defer changes to geometry, batching and instancing until then.
+
 ## Where we are (0.10.0)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,

@@ -556,8 +556,14 @@ class _GpuDemoPageState extends State<GpuDemoPage>
       });
       _renderOnce();
       _ticker = createTicker(_onTick)..start();
+      if (const bool.fromEnvironment('RUN_GPU_BENCH')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _runBench();
+        });
+      }
     } catch (error, stackTrace) {
       if (!mounted) return;
+      debugPrint('GPU demo initialization failed: $error');
       setState(() => _error = '$error\n\n$stackTrace');
     }
   }
@@ -1415,7 +1421,9 @@ class _GpuDemoPageState extends State<GpuDemoPage>
           ),
         );
       }
+      final samples = List<int>.filled(frames, 0);
       final stopwatch = Stopwatch()..start();
+      var previous = 0;
       for (var i = 0; i < frames; i++) {
         handles.add(
           renderer.renderScene(
@@ -1425,13 +1433,19 @@ class _GpuDemoPageState extends State<GpuDemoPage>
             clearColor: _kClearColor,
           ),
         );
+        final elapsed = stopwatch.elapsedMicroseconds;
+        samples[i] = elapsed - previous;
+        previous = elapsed;
       }
       stopwatch.stop();
+      samples.sort();
+      String percentile(int p) =>
+          (samples[(frames * p / 100).ceil() - 1] / 1000).toStringAsFixed(2);
       final ms = stopwatch.elapsedMicroseconds / frames / 1000;
       final stats = renderer.lastSceneStats;
       lines.add(
         'bench stress $count: ${ms.toStringAsFixed(2)} ms/frame '
-        '(${ms > 0 ? (1000 / ms).round() : 0} fps) · '
+        'p50/p95/p99 ${percentile(50)}/${percentile(95)}/${percentile(99)} ms · '
         'drawn ${stats.drawn} · culled ${stats.culled} · '
         'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
         'ink ${stats.inkQuads} quads',

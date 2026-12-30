@@ -60,12 +60,15 @@ now returns Scene Core's `ShaderLibrary`, not the Flutter SDK type.
 | requirement | what it means for you |
 | --- | --- |
 | **Flutter 3.47.6+** (stable) | The minimum required by the Flutter Scene host. |
-| **Native** | Impeller must be enabled, as before. |
+| **Native** | Enable both Impeller and Flutter GPU. |
 | **Web** (initial WebGL2 path) | A WebGL2-capable browser; no Impeller flag. |
 | **Shader build** | The Scene build hook generates bundles for the consuming target in `flutter_scene_generated/`. No manual compilation. |
 
-On native only, `flutter run --enable-impeller` forces Impeller while debugging;
-don't disable it in AndroidManifest.xml or Info.plist. To run the browser demo:
+On Flutter 3.50.3, Impeller alone can still leave Flutter GPU disabled.
+Use `flutter run --enable-impeller --enable-flutter-gpu` for development.
+For packaged apps enable `io.flutter.embedding.android.EnableFlutterGPU`
+in the Android application metadata or `FLTEnableFlutterGPU` in the Apple
+Info.plist. To run the browser demo:
 
 ```sh
 cd example
@@ -424,9 +427,9 @@ then run on a device (an emulator works too, as long as Impeller is on):
 
 ```sh
 cd example
-flutter create --platforms=macos,ios,android .
+flutter create --platforms=macos,ios,android,linux .
 flutter pub get
-flutter run -d macos      # or an iOS / Android / desktop device
+flutter run -d linux --profile --enable-impeller --enable-flutter-gpu
 ```
 
 On the picture: **drag to turn or orbit, pinch to scale or zoom**; the app bar
@@ -531,8 +534,8 @@ described below):
   off with a few thousand props is deliberately slow — it shows where the CPU
   half of the renderer hits its limit. The **bench** chip runs every preset for
   130 frames (10 warm-up + 120 timed) with a still camera straight through
-  `renderScene` and prints one line per preset — `ms/frame`, the fps
-  equivalent and the counters — so two builds can be compared without reading
+  `renderScene` and prints one line per preset — mean `ms/frame`,
+  p50/p95/p99 and the counters — so two builds can be compared without reading
   a live fps counter. No ticker, no `setState`, no compositing: the number is
   the renderer, not this example's UI.
 
@@ -557,6 +560,21 @@ python3 tool/check_web_smoke.py build/web_smoke
 ```
 
 Set `CHROME_EXECUTABLE` if Chrome or Chromium is not on your PATH.
+The default check forces SwiftShader. For a desktop GPU check, substitute
+a substring of your expected adapter name for Radeon:
+
+```sh
+python3 tool/check_web_smoke.py build/web_smoke --hardware Radeon
+```
+
+This opens Chrome with a temporary profile, checks the WebGL2 renderer
+before loading Flutter and requires the same pixel assertions in all three
+pixel art modes. A masked or unexpected renderer fails the check.
+
+Pass `--dart-define=RUN_GPU_BENCH=true` to the example build or run command
+to run Stress once on startup. Each preset logs the mean and nearest-rank
+p50/p95/p99 wall times for 120 synchronous render calls after 10 warm-ups.
+These timings exclude Flutter composition and may include GPU back-pressure.
 
 ## Troubleshooting
 
