@@ -35,6 +35,11 @@ void dispose()
 return a fresh `ui.Image` owned by the caller. `renderScene` also paints the
 scene's `sky`/`background`, `ground` cells + grid lines and `ground:` patches.
 
+For an interactive view, submit at most once per display frame from the
+ticker. Native images wrap reusable render targets. Multiple submissions
+can overwrite a texture still being displayed. Web images are snapshots,
+but redundant submissions still cost work.
+
 A `ground` in `SpriteStackGroundTextureMode.perspective` is drawn as the CPU
 scene draws it: a 48 px screen-space mesh whose corners are ray-cast onto the
 plane, sampling one image. The image must be uploaded first with

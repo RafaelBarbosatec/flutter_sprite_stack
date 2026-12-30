@@ -1,6 +1,6 @@
 ---
 name: flutter-sprite-stack-gpu-runtime
-description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRenderer, pack the slice atlas and footprint masks, draw the flat path or a core SpriteStackScene on Flutter GPU, show frames with SpriteStackGpuFrame, draw groups, animate with the core SpriteStackAnimator, cutouts, ground patches, outlines, shadows and slice LOD, and diagnose the backend-specific failures (Impeller, GLES shaders).
+description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRenderer, pack the slice atlas and footprint masks, draw the flat path or a core SpriteStackScene on Flutter GPU, show frames with SpriteStackGpuFrame, draw groups, animate with the core SpriteStackAnimator, cutouts, ground patches, outlines, shadows and slice LOD, and diagnose camera stutter, flicker during drag or pinch, and backend failures (Impeller, GLES shaders).
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
@@ -37,6 +37,18 @@ Native VM `flutter test` has no Impeller context. The
 CPU half (`SliceQuadBatch`, `GpuSceneBatch`, `GpuBackdropBatch`) is testable
 headless — test geometry there, and GPU rendering in a browser or on a device.
 
+## Interactive rendering
+
+**Use one ticker per interactive view and submit at most once per display
+frame.** Route both `render` and `renderScene` through that tick. Drag, pinch,
+buttons, resize and editor callbacks update state and mark the view dirty.
+Accumulate every input delta. One tick consumes the latest state after
+simulation and camera updates. Skip clean frames and keep the previous image.
+
+For camera controls, pause handling or an async backend wrapper, follow
+[the ticker recipe](references/recipes.md#1-a-ticker-driven-widget-that-owns-everything).
+A busy flag alone can allow multiple sequential submissions within one vsync.
+
 ## Golden path
 
 ```dart
@@ -57,7 +69,7 @@ final footprints = SpriteStackFootprintAtlas.pack([house, tree, car]);
 final renderer = SpriteStackGpuRenderer(atlas: atlas, footprints: footprints);
 await renderer.initialize(); // async: loads the shader bundle and uploads textures
 
-// 4. Per frame: render to a small art-pixel target, hand the image over.
+// 4. In the ticker, submit the latest state once to a small target.
 final image = renderer.renderScene(
   scene: scene,
   width: 256,               // target px = art px: 1:1, no blur
@@ -77,7 +89,7 @@ State machine that most bugs come from:
   `build`/`paint`. Dispose them in `State.dispose`.
 - **`initialize()` exactly once** (await it; calling it again returns the same
   future). `render`/`renderScene` **throw** if called before it resolves —
-  render from a ticker/callback after the await, never from `build`.
+  start the ticker after the await. Keep rendering out of `build` and `paint`.
 - **Every frame is a new `ui.Image`.** Hand it to `SpriteStackGpuFrame` and drop
   your reference, or dispose the old one yourself after it was painted.
 
@@ -154,6 +166,7 @@ kinds do not interleave with *each other* (different pipelines).
 | `The GPU renderer failed to start:` + `Failed to append draw` / `Could not link pipeline program: Failed to compile fragment shader` | shader bundle failed to compile for the device dialect — on a GLES device that means GLSL ES 1.00: no array constructors, no bitwise operators. `test/shader_source_test.dart` guards the sources. Also check Impeller is on. |
 | `The GPU renderer failed to start:` + missing `...shaderbundle` asset | the build hook did not run — Flutter 3.47.6+ with asset hooks (default on stable); `flutter clean && flutter pub get` and rebuild. |
 | `ArgumentError` about a stack not in the atlas | the stack (or a child/frame of it) was not passed to `SpriteStackAtlas.pack`. |
+| stutter, flicker or black flashes during rotation or zoom | Count actual submissions per vsync, including calls hidden in wrappers. Check image lifetime and test on the affected device with the default full uploads. `SPRITE_STACK_PARTIAL=true` is experimental. |
 | nothing drawn but no error | props behind the camera / outside the canvas (`lastSceneStats.behindCamera`, `.culled`), below `minimumProjectedPixels`, or `clearColor`/sky the same colour. |
 | test fails to initialise the renderer | expected headless — there is no Impeller context; test geometry only. |
 
