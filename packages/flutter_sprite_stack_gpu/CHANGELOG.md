@@ -1,19 +1,20 @@
-## Unreleased
+## 0.20.0
 
-- Add optional retained GPU buffers and shader projection for snapped
-  slices, plus independent tighter outline and footprint bounds. Extend
-  Stress with camera motion and separate effect measurements.
-
+- **Web support:** render in WebGL2 browsers with the same scene and flat
+  drawing APIs used on native platforms. Web frames are snapshots.
+- **Migration:** requires Flutter 3.47.6+ and flutter_sprite_stack ^0.22.0.
+  Native apps must enable Flutter GPU and Impeller. The diagnostic
+  `shaderLibrary` getter now returns Scene Core's `ShaderLibrary`.
+  Remove explicit Flutter SDK shader-library annotations or update the type.
+- Enable GPU instancing, persistent geometry, shader projection for snapped
+  slices and tighter outline and footprint bounds by default. Rebuild with
+  `--dart-define=SPRITE_STACK_INSTANCING=false` for the expanded path.
 - Reuse frame uniforms and size new staging blocks for the incoming payload.
-  Add `lastUploadBytes` and optional slice, outline and footprint instancing
-  with `--dart-define=SPRITE_STACK_INSTANCING=true`.
-
+  Add `lastUploadBytes` and extend Stress with camera and effect measurements.
 - Route the existing GPU renderer through Scene Core with the Flutter Scene
-  host: native Impeller plus the initial WebGL2 browser backend, keeping the
-  batching, depth, shaders and synchronous `ui.Image` rendering API.
+  host. Both backends return `ui.Image` synchronously after initialization.
 - Compile target-specific shader bundles with the Scene build hook. The
-  minimum Flutter version is now 3.47.6, and `shaderLibrary` exposes the
-  Scene Core shader-library type.
+  build selects assets for the consuming platform.
 - Add a web example shell and browser GPU smoke coverage; release GPU textures
   and staging buffers through the backend when retired. Explicit nearest
   sampling preserves pixel-art edges on WebGL2 as on Impeller.

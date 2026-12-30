@@ -11,12 +11,13 @@ The core types (`SpriteStack`, `SpriteStackGroup`, `SpriteStackScene`,
 ## `SpriteStackGpuRenderer`
 
 ```dart
-SpriteStackGpuRenderer({required SpriteStackAtlas atlas, SpriteStackFootprintAtlas? footprints})
+SpriteStackGpuRenderer({required SpriteStackAtlas atlas, SpriteStackFootprintAtlas? footprints, GpuPixelArt pixelArt = GpuPixelArt.soft})
 Future<void> initialize()                      // idempotent; await before the first render
 Future<void> prepareGroundTexture(ui.Image image) // once, for a perspective ground
 bool hasGroundTexture(ui.Image image)
 bool get isInitialized
-gpu.ShaderLibrary? get shaderLibrary
+gpu.ShaderLibrary? get shaderLibrary // Scene Core
+int get lastUploadBytes
 GpuSceneStats get lastSceneStats               // set by the last renderScene
 GpuSceneBatch get sceneBatch                   // headless projection half
 GpuBackdropBatch get backdropBatch
@@ -140,7 +141,7 @@ void addGroupFootprint(SpriteStackGroup group, {...shadowOffset as above})
 ### `GpuSceneBatch`
 
 ```dart
-GpuSceneBatch(SpriteStackAtlas atlas, {SpriteStackFootprintAtlas? footprints})
+GpuSceneBatch(SpriteStackAtlas atlas, {SpriteStackFootprintAtlas? footprints, GpuPixelArt pixelArt = GpuPixelArt.soft})
 GpuSceneStats addScene(SpriteStackScene scene, Size size, SliceQuadBatch batch,
                        {SliceQuadBatch? ink, SliceQuadBatch? shadows,
                         SolidQuadBatch? particles})
@@ -209,10 +210,8 @@ Rect groupBoundsFor(SpriteStackGroup group)
 Throws `StateError` when the masks don't fit `maxWidth`/`maxHeight`, and when a
 stack has no readable pixels (`SpriteStack.fromImage`).
 
-## What is not implemented (0.9.0)
+## Platform notes
 
-- `SpriteStackGroundTextureMode.perspective` — the perspective ground texture is
-  not drawn; cells use the texture's mosaic colours.
-- Groups (`SpriteStackGroup`) on the scene path — a `SpriteStackSceneObject`
-  takes one stack; groups draw through `render(draws: [...])`.
-- No web support, no headless GPU rendering.
+Native rendering uses Impeller and Flutter GPU. Browser rendering uses
+WebGL2 snapshots. Both support groups and perspective ground textures.
+Test geometry in the VM and check rendered pixels in a device or browser app.

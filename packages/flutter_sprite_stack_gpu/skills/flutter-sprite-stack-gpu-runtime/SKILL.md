@@ -4,7 +4,7 @@ description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRe
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.10.0"
+  version: "0.20.0"
 ---
 
 # Sprite-stack GPU runtime
@@ -22,13 +22,16 @@ It uses native Impeller or WebGL2 in supported browsers. WebGPU is outside the i
 | Requirement | Detail |
 | --- | --- |
 | Flutter **3.47.6+** (stable) | Scene Core and the Flutter Scene host are package dependencies. |
-| **Impeller on** | Default on iOS, Android API 29+ (Vulkan), macOS/Windows/Linux 3.47+. Android < 29 or no Vulkan falls back to OpenGL ES — the shaders are kept GLSL ES 1.00-safe for that. |
+| **Native** | Enable Impeller and Flutter GPU. |
 | **Web** | Use a WebGL2-capable browser. No Impeller switch is needed. |
-| **Shaders** | Nothing to do by hand: `hook/build.dart` compiles `shaders/` into target-specific bundles in `flutter_scene_generated/`. |
+| **Shaders** | The build hook generates target-specific bundles. |
+
+Instancing, persistent geometry and tighter effect bounds are enabled by
+default. Use `--dart-define=SPRITE_STACK_INSTANCING=false` for the expanded path.
 
 If the app disables Impeller (`--no-enable-impeller`, `EnableImpeller=false` in
 `AndroidManifest.xml`, `FLTEnableImpeller=false` in `Info.plist`), the renderer
-throws on startup. Force it while debugging with `flutter run --enable-impeller`.
+throws on startup. Force it while debugging with `flutter run --enable-impeller --enable-flutter-gpu`.
 
 Native VM `flutter test` has no Impeller context. The
 CPU half (`SliceQuadBatch`, `GpuSceneBatch`, `GpuBackdropBatch`) is testable

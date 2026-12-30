@@ -16,50 +16,42 @@ the 3D scene and the many-props path.
 > bridge. The Web backend uses WebGL2. See the [migration baseline](validation/scene-core.md)
 > and [slice instancing measurements](validation/instancing.md).
 
-## Experimental slice instancing
+## Rendering defaults
 
-The renderer reuses staging blocks and shares viewport, cutout and zero-shift
-uniforms across passes. Enable compact slice records at build time with
-`--dart-define=SPRITE_STACK_INSTANCING=true`. Omit the flag to use the
-expanded stream. A full rebuild is required when switching paths.
+GPU instancing, persistent geometry and tighter effect bounds are enabled
+automatically. Existing apps can rebuild without any sprite-stack defines.
+Native apps still need Flutter GPU enabled.
 
 ```sh
 cd example
-flutter run --profile --enable-flutter-gpu --dart-define=SPRITE_STACK_INSTANCING=true
-flutter run -d chrome --release --dart-define=SPRITE_STACK_INSTANCING=true
+flutter run --profile --enable-flutter-gpu
+flutter run -d chrome --release
 ```
 
-The instanced path uses a persistent six-vertex quad and 176 bytes per
-body slice, outline or footprint. The expanded path uses 576 bytes per
-quad. Both project on the CPU and preserve draw ordering. The public
-`SliceQuadBatch.vertices` layout stays unchanged. Inspect
-`renderer.lastUploadBytes` after a render to measure dynamic vertex and
+The instanced path uses a shared six-vertex quad and 176 bytes per body
+slice, outline or footprint. The expanded path uses 576 bytes per quad.
+The public `SliceQuadBatch.vertices` layout stays unchanged. The instanced
+shader requires 12 vertex attributes.
+
+Unchanged ranges reuse CPU storage and repeated streams are promoted to
+immutable GPU buffers. The shader projects snapped, unrolled single stacks.
+A changing camera still requires CPU projection and upload. The renderer
+narrows soft-grid outline margins and crops single-stack shadows to each
+frame's nonzero footprint. Four ordered outline directions are preserved.
+
+### Build overrides
+
+Rebuild after changing a flag. Remove the override to restore the default.
+
+| Override | Effect |
+| --- | --- |
+| `--dart-define=SPRITE_STACK_INSTANCING=false` | Use expanded geometry and disable both dependent optimizations. |
+| `--dart-define=SPRITE_STACK_PERSISTENT=false` | Disable geometry retention and local shader projection. |
+| `--dart-define=SPRITE_STACK_TIGHT_EFFECTS=false` | Restore full outline margins and uncropped footprints. |
+
+Use the last two overrides together to benchmark instancing alone.
+Inspect `renderer.lastUploadBytes` after a render to measure vertex and
 uniform payload, excluding padding, textures and the static quad.
-The experimental shader needs 12 vertex attributes. Verify it on target
-devices before shipping. A build without the flag is the fallback.
-
-## Persistent geometry and effect bounds
-
-Two independent build flags enable the instanced renderer automatically.
-Both are experimental and disabled by default.
-
-- `--dart-define=SPRITE_STACK_PERSISTENT=true` keeps unchanged projected
-  ranges in the CPU batch and promotes repeated streams to immutable GPU
-  buffers. The shader projects ordinary snapped, unrolled slices from local
-  bounds. Groups, rolled sprites and continuous sampling keep their explicit
-  corners. A changing camera still requires CPU projection and re-upload.
-- `--dart-define=SPRITE_STACK_TIGHT_EFFECTS=true` narrows the coverage
-  margin on soft-grid outlines of single stacks and crops their shadows to
-  each frame's nonzero footprint. Outlines still use four ordered directions.
-  No quality level is selected automatically.
-
-For the combined path on a physical Android device, run from the example:
-
-```sh
-flutter run --profile --enable-flutter-gpu \
-  --dart-define=SPRITE_STACK_PERSISTENT=true \
-  --dart-define=SPRITE_STACK_TIGHT_EFFECTS=true
-```
 
 Add `--dart-define=RUN_GPU_BENCH=true --dart-define=BENCH_MATRIX=true`
 to include a moving-camera trial and separate outline/shadow trials.
@@ -67,7 +59,7 @@ See [measurements and cache limits](validation/persistent.md).
 
 ## What it does
 
-- **One atlas texture, one vertex buffer for the props** per frame: every drawn
+- **One sprite atlas and instanced quads** per frame: every drawn
   cross-section of every stack becomes a screen-space quad
   (`x, y, u, v, depth, cut, shift`). The bodies go in one draw, the outline in
   four draws over the same stream (one per shift direction); the scene backdrop
@@ -108,7 +100,7 @@ now returns Scene Core's `ShaderLibrary`, not the Flutter SDK type.
 | --- | --- |
 | **Flutter 3.47.6+** (stable) | The minimum required by the Flutter Scene host. |
 | **Native** | Enable both Impeller and Flutter GPU. |
-| **Web** (initial WebGL2 path) | A WebGL2-capable browser; no Impeller flag. |
+| **Web** (WebGL2) | A WebGL2-capable browser; no Impeller flag. |
 | **Shader build** | The Scene build hook generates bundles for the consuming target in `flutter_scene_generated/`. No manual compilation. |
 
 On Flutter 3.50.3, Impeller alone can still leave Flutter GPU disabled.
@@ -136,7 +128,8 @@ Or in `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_sprite_stack_gpu: ^0.10.0
+  flutter_sprite_stack: ^0.22.0
+  flutter_sprite_stack_gpu: ^0.20.0
 ```
 
 The core (`flutter_sprite_stack`) comes in transitively — import it as well for
@@ -215,7 +208,7 @@ owns the ones it is given (paint, swap, dispose after the old frame is drawn,
 dispose the last on unmount), so nothing else needs to track them.
 
 What is **not** allocated per frame is the render target: the colour and depth
-textures come from a reusable ring of **four** per viewport size. The image a
+textures come from a reusable ring of **four** per viewport size. On native platforms the image a
 frame returns wraps the target's texture (it is not a copy) and the raster
 thread may still be reading it a few frames after the widget got it, so the
 ring needs slack: with two targets a dragged overview (the whole town turning
@@ -225,14 +218,10 @@ three frames of slack and costs a few MB at art-sized targets. A steady frame
 rate allocates the ring once; a resize retires it and builds a new one lazily
 (one target per frame).
 
-The frame's vertex streams are reused too: the quad batches live on the
-renderer and are `clear()`ed each call (the growable float buffer stays), and
-the upload goes through `GpuFrameUploads`, a small ring of host-visible device
-buffers the renderer keeps for itself (it does its own bounds check and block
-reuse, because `gpu.HostBuffer` in Flutter 3.41 lets an emplacement straddle
-the end of its block). The command buffer is the one thing still created per
-frame — `CommandBuffer.submit` throws on a second call and the API has no
-reset.
+The renderer reuses batch storage across frames. For dynamic geometry and
+uniforms, `GpuFrameUploads` cycles through four sets of host-visible device
+buffers. It checks that each aligned upload fits and grows the available
+storage when needed. Each frame gets a fresh command buffer.
 
 The geometry half can be reused without the GPU:
 
@@ -469,13 +458,12 @@ house, the tree and the car from the core example (`assets/*_stack.png`), plus
 the chassis and the two front tyres of the `group car`, and packs them into one
 atlas with `SpriteStackAtlas.pack` (plus the footprint masks for the shadows).
 
-The platform runners are **not checked in** — generate the ones you need once,
-then run on a device (an emulator works too, as long as Impeller is on):
+Android, Linux and Web runners are included. From the package directory:
 
 ```sh
 cd example
-flutter create --platforms=macos,ios,android,linux .
 flutter pub get
+flutter run -d chrome
 flutter run -d linux --profile --enable-impeller --enable-flutter-gpu
 ```
 
@@ -640,4 +628,4 @@ do the outline, the ground shadow (it needs a `SpriteStackFootprintAtlas`),
 `StackMotion`, `SliceCut`, `roll` and the cutout window. In scene mode the
 perspective ground texture landed too (see above, `Field` mode in the example).
 Particles (`scene.particles`, both pixel and stack kinds) are drawn in scene
-mode too — see [Particles](#particles). See the [roadmap](ROADMAP.md) for pending device checks and later work.
+mode too — see [Particles](#particles). See the [roadmap](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/packages/flutter_sprite_stack_gpu/ROADMAP.md) for pending device checks and later work.

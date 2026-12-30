@@ -1,11 +1,11 @@
 # Persistent geometry and effect bounds
 
 Experimental paths based on 5ade1ad. The public batch layout, sprite
-assets and scene model stay unchanged. Neither feature is on by default.
+assets and scene model stay unchanged. Both features became defaults after the owner validated the combined Android build.
 
 ## Scope and lifetime
 
-`SPRITE_STACK_PERSISTENT` enables instancing and remembers individual
+`SPRITE_STACK_PERSISTENT` remembers individual
 stack and shadow ranges from the preceding submission. A hit requires
 the same start offset and equal inputs, including projection, atlas frame,
 slice step, depth band, motion time, roll, cut, color and shadow offset
@@ -29,7 +29,7 @@ ordering, depth, LOD and camera-dependent transforms. Moving the camera
 therefore invalidates the projected records. This implementation does
 not cache a world-space mesh independent of the camera.
 
-`SPRITE_STACK_TIGHT_EFFECTS` independently enables instancing and reduces
+`SPRITE_STACK_TIGHT_EFFECTS` reduces
 the projected margin of single-stack soft-grid outlines from one cell of
 the original art to 0.51 art pixels (half-pixel snap plus a guard). The
 fragment shader keeps the original bounds test. Four ordered ink draws
@@ -47,9 +47,11 @@ AMD Radeon machine as the [instancing study](instancing.md). Build the
 example with `RUN_GPU_BENCH=true` and `BENCH_MATRIX=true` as Dart defines.
 Compare three builds in forward and reverse order on each backend:
 
-- **Base** uses only `SPRITE_STACK_INSTANCING=true`.
-- **Cache** uses only `SPRITE_STACK_PERSISTENT=true`.
-- **Both** uses persistence and `SPRITE_STACK_TIGHT_EFFECTS=true`.
+To reproduce the historical variants with current defaults:
+
+- **Base** sets `SPRITE_STACK_PERSISTENT=false` and `SPRITE_STACK_TIGHT_EFFECTS=false`.
+- **Cache** sets only `SPRITE_STACK_TIGHT_EFFECTS=false`.
+- **Both** uses the defaults.
 
 The reference is the instancing path in this checkout, including the
 additional shader branch. Each preset runs 10 warm-up and 120 timed
@@ -98,7 +100,7 @@ alone was 9.20 ms versus 9.75 ms with both. The Web p95 varied even in
 the control without effects. Two runs do not establish a general fill-rate
 gain. Prefer testing persistence alone first. Measure full frame timing,
 memory pressure, moving-camera workloads and pixel parity on Android
-before considering any default change.
+when assessing device-specific regressions.
 
 ## Verification
 

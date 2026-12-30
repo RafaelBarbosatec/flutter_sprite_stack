@@ -1,9 +1,9 @@
 name: flutter_sprite_stack_gpu
 description: >-
-  A cross-platform GPU renderer for flutter_sprite_stack: every cross-section is a
-  textured quad in one vertex buffer, occluded by depth instead of a per-pixel
-  loop in Dart.
-version: 0.19.0
+  GPU sprite stacking for Flutter with instancing, depth, shadows and pixel-art
+  rendering on native Impeller and WebGL2 browsers.
+version: 0.20.0
+documentation: https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu
 homepage: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 repository: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 topics:

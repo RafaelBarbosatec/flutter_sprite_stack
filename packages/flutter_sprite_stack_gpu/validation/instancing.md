@@ -2,7 +2,7 @@
 
 The owner validated the preceding Scene Core migration on a physical
 Android device. The measurements here cover Linux and Chrome only.
-The implementation is based on 3617ff4 and is opt-in.
+The study used 3617ff4 with opt-in instancing. Instancing is now enabled by default.
 
 ## What changed
 
@@ -31,14 +31,14 @@ Both paths passed on Linux Impeller, Chrome WebGL2 on Radeon and SwiftShader.
 
 ## Reproduction
 
-From the GPU example, run each command with and without the instancing
-define. For pixel checks use `-t lib/web_renderer_smoke.dart` in place of
+From the GPU example, run the commands below for instancing alone.
+Repeat with `--dart-define=SPRITE_STACK_INSTANCING=false` for expanded geometry. For pixel checks use `-t lib/web_renderer_smoke.dart` in place of
 the bench define. For Chrome, serve the release build on localhost, verify
 the WebGL2 renderer and collect the console log.
 
 ```sh
-flutter run -d linux --profile --enable-flutter-gpu --dart-define=RUN_GPU_BENCH=true --dart-define=SPRITE_STACK_INSTANCING=true
-flutter build web --release --no-web-resources-cdn --dart-define=RUN_GPU_BENCH=true --dart-define=SPRITE_STACK_INSTANCING=true
+flutter run -d linux --profile --enable-flutter-gpu --dart-define=RUN_GPU_BENCH=true --dart-define=SPRITE_STACK_PERSISTENT=false --dart-define=SPRITE_STACK_TIGHT_EFFECTS=false
+flutter build web --release --no-web-resources-cdn --dart-define=RUN_GPU_BENCH=true --dart-define=SPRITE_STACK_PERSISTENT=false --dart-define=SPRITE_STACK_TIGHT_EFFECTS=false
 python3 -m http.server 8000 --bind 127.0.0.1 -d build/web
 ```
 
@@ -83,7 +83,7 @@ The first expanded run at 5000 props had p99 of 1248.5 ms. The other two
 were 22.9 and 23.0 ms. The outlier is retained in the CSV. Its cause is
 unknown. Three runs on one machine cannot establish mobile behavior.
 
-Keep the experimental switch off by default until Android device checks,
-including resume, repeated disposal, long-running scenes and memory use.
+The owner later confirmed the combined path on Android. Further device
+checks should cover resume, repeated disposal, long runs and memory use.
 The build flag enables the compact stream and instanced draw together.
 The comparison does not isolate the effect of uniform reuse.

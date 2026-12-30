@@ -9,7 +9,7 @@ description: Draw the scene and many props with flutter_sprite_stack_gpu — a F
 [strategy doc](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/docs/strategy/core-and-gpu.md).
 The core rasterises every slice in Dart, pixel by pixel: perfect for a handful
 of props and as a software fallback, but O(props × pixels × slices) per frame. The GPU
-package turns each cross-section into a textured quad in **one vertex buffer**
+package turns each cross-section into a textured quad in an instanced batch
 and lets depth decide what covers what — no per-pixel loop in Dart.
 
 It is a separate package (it is the one that depends on Scene Core and the Flutter Scene host), so the
@@ -17,8 +17,8 @@ core stays engine-free and web-safe.
 
 | | core (Canvas) | `flutter_sprite_stack_gpu` |
 | --- | --- | --- |
-| platforms | every Flutter platform, **including web** | native Impeller and initial WebGL2 path |
-| draws | software rasteriser, pixel by pixel | one atlas, one vertex buffer, depth buffer |
+| platforms | every Flutter platform, **including web** | native Impeller and WebGL2 browsers |
+| draws | software rasteriser, pixel by pixel | atlas, instanced quads and depth testing |
 | scenes | `SpriteStackScene` | the same `SpriteStackScene`, through `renderScene` |
 | tests | pixel-tested headless on CI | geometry tested headless; GPU tests in a browser or on a native device |
 
@@ -26,7 +26,7 @@ core stays engine-free and web-safe.
 
 - **Flutter 3.47.6+** on the stable channel (the minimum for the Flutter Scene
   host).
-- **Native:** Impeller enabled, as before.
+- **Native:** enable both Impeller and Flutter GPU.
 - **Web:** a WebGL2-capable browser. WebGPU is not part of the initial
   validation scope.
 - **Shaders:** `hook/build.dart` generates the target-specific shader bundle
@@ -34,7 +34,7 @@ core stays engine-free and web-safe.
 
 If a native app disables Impeller (`--no-enable-impeller`, Android
 `EnableImpeller`, or iOS `FLTEnableImpeller`), the renderer throws on startup.
-Force it while debugging with `flutter run --enable-impeller`. For web use
+Force it while debugging with `flutter run --enable-impeller --enable-flutter-gpu`. For web use
 `flutter run -d chrome` in the GPU example.
 
 ## Installation
@@ -45,10 +45,26 @@ flutter pub add flutter_sprite_stack_gpu
 
 ```yaml
 dependencies:
-  flutter_sprite_stack_gpu: ^0.10.0
+  flutter_sprite_stack: ^0.22.0
+  flutter_sprite_stack_gpu: ^0.20.0
 ```
 
-The core comes in transitively — import both packages.
+Declare both packages when importing core types directly. When upgrading
+from 0.19.x, the diagnostic `shaderLibrary` getter returns Scene Core's
+`ShaderLibrary`. Apps that infer its type can keep their existing code.
+
+## Rendering defaults in 0.20.0
+
+Instancing, persistent geometry and tighter outline and shadow bounds are
+enabled on native and Web builds. No sprite-stack flags are required.
+Unchanged geometry can remain on the GPU. Moving the camera invalidates
+projected records. Check `renderer.lastUploadBytes` after a render to see
+how much vertex and uniform data was uploaded.
+
+For diagnostics, rebuild with `--dart-define=SPRITE_STACK_INSTANCING=false`
+to restore expanded geometry. To disable just one optimization, set
+`SPRITE_STACK_PERSISTENT=false` or `SPRITE_STACK_TIGHT_EFFECTS=false`
+with `--dart-define`.
 
 ## Drawing with the flat path
 
@@ -124,11 +140,9 @@ SpriteStackGpuFrame(image: image);
 Render to a small target (the example uses 256×256) and let the widget scale it
 up. That is what keeps the silhouette stepped instead of anti-aliased.
 
-The render target itself is reused: the renderer keeps a ring of two colour +
-depth texture pairs per viewport size and cycles them, so a steady frame rate
-allocates no textures — only the command buffer, the vertex upload and the
-`ui.Image` handle per frame. The ring is why a frame can be drawn while the
-previous one is still travelling through the raster thread.
+The renderer cycles through four color and depth targets per viewport
+size. Native frames wrap reusable textures. Web frames are snapshots.
+Dispose each frame when finished or give ownership to `SpriteStackGpuFrame`.
 
 ## Scenes on the GPU
 
@@ -309,30 +323,21 @@ See [Animation & Cutaways](/guide/animation) for the core API.
 
 ## Running the example
 
-The example is an interactive demo (Sprites, Scene, Stress, Drive, Place and
-Field modes) on a 256×256 target. Platform runners are not checked in; generate them
-once and run on a device:
+The example includes Android, Linux and Web runners. Explore Sprites,
+Scene, Stress, Drive, Place, Field and Village on a 256×256 render target.
 
 ```bash
-cd example
-flutter create --platforms=macos,ios,android .
+cd packages/flutter_sprite_stack_gpu/example
 flutter pub get
-flutter run -d macos      # or an iOS / Android / desktop device
+flutter run -d chrome
+flutter run -d linux --profile --enable-impeller --enable-flutter-gpu
 ```
 
-`flutter test` in the package only covers the geometry half: headless tests have
-no Impeller context, so the renderer itself only runs on a device.
-
-## Not drawn yet
-
-- **Groups in the scene path** — groups are a flat-path draw.
-
-The rest of the core's feature set (outline, shadow — including a
-`shadowAnchor: ground` prop keeping its shadow on the floor while it lifts,
-with the height falloff — `StackMotion`, `SliceCut`, `roll`, the cutout
-window, slice LOD) works on both paths. The package's
-[README](https://pub.dev/packages/flutter_sprite_stack_gpu) tracks the current
-state and the troubleshooting table.
+Run `flutter run -d chrome -t lib/web_renderer_smoke.dart` to check WebGL2
+pixels. A successful run logs `GPU_SMOKE_OK`. Regular `flutter test`
+covers geometry without requiring a GPU. See the
+[package README](https://pub.dev/packages/flutter_sprite_stack_gpu)
+for native configuration and troubleshooting.
 
 ## Agent skills
 

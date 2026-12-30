@@ -16,11 +16,14 @@ import 'solid_quad_batch.dart';
 
 const String _kShaderBundleName = 'sprite_stack';
 const String _kPackageName = 'flutter_sprite_stack_gpu';
-const bool _persistent = bool.fromEnvironment('SPRITE_STACK_PERSISTENT');
-const bool _tightEffects = bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS');
-const bool _instancing = _persistent ||
-    _tightEffects ||
-    bool.fromEnvironment('SPRITE_STACK_INSTANCING');
+// Both optimizations depend on the compact instance record. Disabling
+// instancing alone must restore the expanded renderer.
+const bool _instancing =
+    bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
+const bool _persistent = _instancing &&
+    bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
+const bool _tightEffects = _instancing &&
+    bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS', defaultValue: true);
 const String _kVertexShaderName =
     _instancing ? 'InstanceVertex' : 'SliceVertex';
 

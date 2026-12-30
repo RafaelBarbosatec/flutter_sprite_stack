@@ -13,16 +13,11 @@ silhouette.
 
 ## Scene Core migration and compact slice streams
 
-The owner confirmed the migration on a physical Android device after the
-[Linux and Chrome checks](validation/scene-core.md). Device details and
-Android timings were not supplied. The new instanced path requires its own
-Android validation. See the [comparison](validation/instancing.md).
-
-## Persistent geometry and effect bounds (experimental)
-
-See the [validation report](validation/persistent.md) for the two opt-in
-paths, their invalidation rules and moving-camera limitations. Validate
-on mobile before considering a default change.
+The owner confirmed the combined optimizations on Linux, Web and a physical
+Android device. Instancing, persistence and tighter effect bounds are now
+enabled by default. Android timings were not supplied. See the
+[instancing comparison](validation/instancing.md) and the
+[persistence and effects report](validation/persistent.md).
 
 ## Where we are (0.10.0)
 
@@ -124,13 +119,11 @@ No optimisation lands without a before/after on a device.
 ### 1. GPU instancing (proposal 4.3)
 
 - [x] Reuse viewport, cutout and zero shift bindings within a submission.
-- [x] Add opt-in per-slice instancing with Scene Core. Each instance supplies
+- [x] Add per-slice instancing with Scene Core. Each instance supplies
   the four projected corners, pre-roll positions and shared material data.
   The vertex shader selects corners for two triangles. CPU projection,
   culling, slice LOD, sorting and the four outline directions stay intact.
-- [ ] Validate mobile performance, visual parity and resource lifetime before
-  enabling instancing by default. Measure full frames and memory before
-  considering persistent per-asset geometry or moving projection to shaders.
+- [ ] Measure mobile frame times, memory and resource lifetime under sustained load.
 
 ### 2. Static/dynamic batching (proposal 4.1, 4.2)
 

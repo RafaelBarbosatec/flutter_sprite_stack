@@ -1,17 +1,20 @@
-# flutter_sprite_stack_gpu_example
+# Flutter Sprite Stack GPU example
 
-A new Flutter project.
+Run from this directory with Flutter 3.47.6 or newer. The example uses the
+local renderer package. Instancing, persistent geometry and tighter effect
+bounds are enabled by default.
 
-## Getting Started
+```sh
+flutter pub get
+flutter run -d chrome
+```
 
-This project is a starting point for a Flutter application.
+Use a WebGL2 browser. For Linux, run
+`flutter run -d linux --profile --enable-impeller --enable-flutter-gpu`.
+For Android, replace `linux` with the device ID from `flutter devices`.
 
-A few resources to get you started if this is your first Flutter project:
+Open Stress to compare scene sizes and toggle shadows, outlines, culling
+and slice LOD. Run `flutter run -d chrome -t lib/web_renderer_smoke.dart`
+to check pixel output. Look for `GPU_SMOKE_OK` in the console.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+See the [package README](../README.md) for configuration and benchmarks.

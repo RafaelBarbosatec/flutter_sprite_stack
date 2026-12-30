@@ -148,15 +148,13 @@ Future<void> _exerciseRenderer() async {
             _pixel(pixels, 64, x + 24, 32), const ui.Color(0xFF00FFFF));
         _expectEqual(
             _pixel(pixels, 64, x - 13, 32), const ui.Color(0x00000000));
-        const instanced = bool.fromEnvironment('SPRITE_STACK_INSTANCING') ||
-            bool.fromEnvironment('SPRITE_STACK_PERSISTENT') ||
-            bool.fromEnvironment('SPRITE_STACK_TIGHT_EFFECTS');
+        const instanced =
+            bool.fromEnvironment('SPRITE_STACK_INSTANCING', defaultValue: true);
+        const persistent = instanced &&
+            bool.fromEnvironment('SPRITE_STACK_PERSISTENT', defaultValue: true);
         // Three quads, viewport, cutout, zero shift and four ink shifts.
-        _expectEqual(
-            renderer.lastUploadBytes,
-            i == 9 && const bool.fromEnvironment('SPRITE_STACK_PERSISTENT')
-                ? 80
-                : 3 * (instanced ? 176 : 576) + 80);
+        _expectEqual(renderer.lastUploadBytes,
+            i == 9 && persistent ? 80 : 3 * (instanced ? 176 : 576) + 80);
       } finally {
         frame.dispose();
       }

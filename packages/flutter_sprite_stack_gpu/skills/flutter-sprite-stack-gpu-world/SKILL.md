@@ -4,7 +4,7 @@ description: Build complex games and scenarios with flutter_sprite_stack_gpu —
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
-  version: "0.10.0"
+  version: "0.20.0"
 ---
 
 # Building worlds and games on the GPU renderer

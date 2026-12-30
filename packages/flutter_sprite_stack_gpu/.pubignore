@@ -1,3 +1,13 @@
 # Planning documents: kept in the repo, not shipped in the pub package archive.
 ROADMAP.md
 Proposta_Evolucao_flutter_sprite_stack_gpu.md
+
+# Skip local SDK settings, build products and generated shader manifests.
+/example/android/local.properties
+/example/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+/.dart_tool/
+/build/
+/example/.dart_tool/
+/example/build/
+/flutter_scene_generated/manifest.json
+*.shaderbundle
