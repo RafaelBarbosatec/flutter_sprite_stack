@@ -1,3 +1,15 @@
+## Unreleased
+
+- Route the existing GPU renderer through Scene Core with the Flutter Scene
+  host: native Impeller plus the initial WebGL2 browser backend, keeping the
+  batching, depth, shaders and synchronous `ui.Image` rendering API.
+- Compile target-specific shader bundles with the Scene build hook. The
+  minimum Flutter version is now 3.47.6, and `shaderLibrary` exposes the
+  Scene Core shader-library type.
+- Add a web example shell and browser GPU smoke coverage; release GPU textures
+  and staging buffers through the backend when retired. Explicit nearest
+  sampling preserves pixel-art edges on WebGL2 as on Impeller.
+
 ## 0.19.0
 
 - **Needs `flutter_sprite_stack` 0.22.0.** The dependency moves from `^0.21.0`

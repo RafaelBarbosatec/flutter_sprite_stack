@@ -1,4 +1,4 @@
-/// A Flutter GPU renderer for `flutter_sprite_stack`.
+/// A cross-platform GPU renderer for `flutter_sprite_stack`.
 ///
 /// The geometry half ([SliceQuadBatch]) turns stacks into a flat vertex stream
 /// of screen-space quads; [GpuSceneBatch] projects a core `SpriteStackScene`

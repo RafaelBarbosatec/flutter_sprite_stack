@@ -206,9 +206,8 @@ If the scene is over budget: raise `minimumProjectedPixels` (drop specks), keep
    slicesDrawn / slicesTotal / inkQuads` tell you which knob to turn.
 6. **Every stack in the atlas** incl. animation frames and group children;
    footprint atlas for shadows (groups passed via `groups:`).
-7. **No web.** For a web build use the core `SpriteStackScene` (Canvas). If the
-   game must run on both, put the renderer behind an interface and select at
-   runtime with `kIsWeb`.
+7. **Backend requirements.** Use Impeller natively and WebGL2 in the browser.
+   The core Canvas renderer remains an option for browsers without WebGL2.
 8. **One `renderScene` per vsync — only the ticker paints.** The image a
    frame returns wraps its render target's texture, so a second render in the
    same frame lands on the target still on screen: props flicker. Gesture

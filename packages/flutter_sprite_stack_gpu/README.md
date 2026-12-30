@@ -1,24 +1,22 @@
 # flutter_sprite_stack_gpu
 
-A [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md) (`flutter_gpu`)
-renderer for [`flutter_sprite_stack`](https://pub.dev/packages/flutter_sprite_stack).
+A cross-platform GPU renderer backed by [Scene Core](https://pub.dev/packages/scene_core)
+for [`flutter_sprite_stack`](https://pub.dev/packages/flutter_sprite_stack).
 
 The core package rasterises every slice on the CPU, pixel by pixel — perfect for
-a handful of props and for the web, but O(props × pixels × slices) in Dart per
+a handful of props or a software fallback, but O(props × pixels × slices) in Dart per
 frame. This package is the other half of the split described in the
 [strategy doc](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/docs/strategy/core-and-gpu.md):
 the 3D scene and the many-props path.
 
 📖 **Documentation:** https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu
 
-> **Status: 0.10.0 — public preview.**
-> `flutter_gpu` is an early preview (Impeller only, no web, unstable API), so
-> this package is 0.x too. The geometry half is unit tested headless on CI; the
-> GPU half only runs on a device with Impeller — no CI runner can execute it, so
-> the frame-time numbers come from real hardware: the Stress bench (250–5 000
-> props) on a Galaxy M34 and a MacBook Pro is recorded in
-> [ROADMAP.md](ROADMAP.md#measure-first). Run the example and tell us what it
-> looks like on yours.
+> **Status: public preview.** This migration uses Scene Core's GPU interface,
+> with Flutter Scene providing the native Impeller host and the browser image
+> bridge. WebGL2 is the initial web backend; WebGPU and new rendering
+> optimizations are deliberately outside the initial validation scope.
+> Existing frame-time numbers (250–5,000 props) are the pre-migration baseline
+> recorded in [ROADMAP.md](ROADMAP.md#measure-first), not new benchmarks.
 
 ## What it does
 
@@ -51,24 +49,32 @@ the 3D scene and the many-props path.
   owns the `ui.Image` (swap, dispose after the old frame is painted, dispose the
   last on unmount).
 
-## Requirements & enabling Flutter GPU
+## Requirements & enabling the GPU backend
 
-Flutter GPU is not a package you install from pub.dev — it **ships inside the
-Flutter SDK** and draws through **Impeller**, so both have to be on.
+The renderer uses Scene Core 0.25.0 and Flutter Scene 0.25.1, pinned together
+because the low-level command and buffer API is internal. It does not create
+a Flutter Scene 3D scene graph. The public rendering methods and synchronous
+`ui.Image` return values stay the same. The diagnostic `shaderLibrary` getter
+now returns Scene Core's `ShaderLibrary`, not the Flutter SDK type.
 
 | requirement | what it means for you |
 | --- | --- |
-| **Flutter 3.47+** (stable) | `flutter_gpu` is an SDK package (`flutter_gpu: {sdk: flutter}`), declared by this package — nothing to add on your side. 3.47 is also the release where Impeller became the default on macOS, Windows and Linux. |
-| **Impeller enabled** | the default on iOS (the only renderer), on Android API 29+ (Vulkan), and on macOS, Windows and Linux since Flutter 3.47. On Android below API 29, or a device without Vulkan, Impeller falls back to OpenGL ES — the renderer still works there: the shaders are kept GLSL ES 1.00-friendly for exactly that. |
-| **not web** | `flutter_gpu` is a `dart:ffi` API and Impeller does not target the web. A project that imports this package does not compile for web. |
-| **shader build** | no manual step: `hook/build.dart` (`flutter_gpu_shaders` + Dart native assets, on by default on stable since Flutter 3.47) compiles `shaders/` into `build/shaderbundles/sprite_stack.shaderbundle` at build time. |
+| **Flutter 3.47.6+** (stable) | The minimum required by the Flutter Scene host. |
+| **Native** | Impeller must be enabled, as before. |
+| **Web** (initial WebGL2 path) | A WebGL2-capable browser; no Impeller flag. |
+| **Shader build** | The Scene build hook generates bundles for the consuming target in `flutter_scene_generated/`. No manual compilation. |
 
-`flutter run --enable-impeller` forces it while debugging. Make sure nothing
-turns it off: no `--no-enable-impeller`, no
-`io.flutter.embedding.android.EnableImpeller` = `false` meta-data in
-`AndroidManifest.xml`, no `FLTEnableImpeller` = `false` key in `Info.plist`.
-With Impeller off the renderer cannot create a GPU context and throws on
-startup.
+On native only, `flutter run --enable-impeller` forces Impeller while debugging;
+don't disable it in AndroidManifest.xml or Info.plist. To run the browser demo:
+
+```sh
+cd example
+flutter run -d chrome
+```
+
+Web images are synchronous snapshots, unlike the native texture-backed
+images; this is not a claim of zero-copy web presentation. Keep using
+`SpriteStackGpuFrame` or dispose your own images when no longer needed.
 
 ## Install
 
@@ -532,16 +538,33 @@ described below):
 
 `flutter test` inside the package only runs the geometry half (the
 `SliceQuadBatch` / `GpuSceneBatch` / `GpuBackdropBatch` vertex streams and the
-shader-source guard): headless tests have no Impeller context, so a renderer
-can only be exercised on a device.
+shader-source guard): native headless tests have no Impeller context. The browser
+smoke app in the example exercises the actual WebGL2 renderer:
+
+```sh
+cd example
+flutter run -d chrome -t lib/web_renderer_smoke.dart
+```
+
+It checks exact RGBA pixels, transparent cutouts, depth, target resizing,
+retention of a previous snapshot, and scene rendering. A successful run prints
+`GPU_SMOKE_OK`. A real browser app ensures the asset hook runs for the web target.
+For headless validation (as in CI), with Python 3 and Chrome installed:
+
+```sh
+flutter build web --release --no-web-resources-cdn --target lib/web_renderer_smoke.dart --output=build/web_smoke
+python3 tool/check_web_smoke.py build/web_smoke
+```
+
+Set `CHROME_EXECUTABLE` if Chrome or Chromium is not on your PATH.
 
 ## Troubleshooting
 
 | what you see | what it means |
 | --- | --- |
 | `The GPU renderer failed to start:` + `Failed to append draw` / `Could not link pipeline program: Failed to compile fragment shader` | the shader bundle did not compile into the device's shader dialect — on a GLES device that is almost always GLSL ES 1.00 (no array constructors, no bitwise operators) in a shader. `test/shader_source_test.dart` guards the sources on CI. Also check the Impeller switch above. |
-| the app fails to load the shader bundle (`...shaderbundle`) | the build hook did not run: use Flutter 3.47+ with native assets enabled (default on stable), `flutter clean && flutter pub get`, then rebuild. |
-| `flutter test` fails to initialize the renderer | expected: there is no Impeller context in a headless test. Test the geometry batches there and render on a device. |
+| the app fails to load the shader bundle (`...shaderbundle`) | the build hook did not run: use Flutter 3.47.6+ with asset hooks enabled, `flutter clean && flutter pub get`, then rebuild. |
+| `flutter test` fails to initialize the renderer | expected for native VM tests: they have no Impeller context. Test geometry there, and use the browser smoke app or a native device for GPU rendering. |
 
 ## Not aligned with the core yet
 

@@ -1,6 +1,6 @@
 ---
 name: flutter-sprite-stack-gpu-runtime
-description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRenderer, pack the slice atlas and footprint masks, draw the flat path or a core SpriteStackScene on Flutter GPU, show frames with SpriteStackGpuFrame, draw groups, animate with the core SpriteStackAnimator, cutouts, ground patches, outlines, shadows and slice LOD, and diagnose the device-only failures (Impeller, GLES shaders).
+description: Use flutter_sprite_stack_gpu in Flutter — set up SpriteStackGpuRenderer, pack the slice atlas and footprint masks, draw the flat path or a core SpriteStackScene on Flutter GPU, show frames with SpriteStackGpuFrame, draw groups, animate with the core SpriteStackAnimator, cutouts, ground patches, outlines, shadows and slice LOD, and diagnose the backend-specific failures (Impeller, GLES shaders).
 license: MIT
 metadata:
   package: flutter_sprite_stack_gpu
@@ -9,30 +9,30 @@ metadata:
 
 # Sprite-stack GPU runtime
 
-`flutter_sprite_stack_gpu` draws sprite stacks with **Flutter GPU**: every
+`flutter_sprite_stack_gpu` draws sprite stacks with **Scene Core**: every
 cross-section is a textured quad in one vertex buffer, occluded by depth
 instead of a Dart raster loop. It renders the core's `SpriteStackScene` as it
 is (same camera, projection, culling, LOD and picking) and adds a flat path and
 a scene path.
 
-**It only runs on a device/desktop with Impeller, and never on the web.**
+It uses native Impeller or WebGL2 in supported browsers. WebGPU is outside the initial validation scope.
 
 ## Requirements — check these before writing code
 
 | Requirement | Detail |
 | --- | --- |
-| Flutter **3.47+** (stable) | `flutter_gpu` is an SDK package (`flutter_gpu: {sdk: flutter}`, already a dependency of this package). 3.47 is also where Impeller became the default on macOS, Windows and Linux. |
+| Flutter **3.47.6+** (stable) | Scene Core and the Flutter Scene host are package dependencies. |
 | **Impeller on** | Default on iOS, Android API 29+ (Vulkan), macOS/Windows/Linux 3.47+. Android < 29 or no Vulkan falls back to OpenGL ES — the shaders are kept GLSL ES 1.00-safe for that. |
-| **Not web** | `flutter_gpu` is a `dart:ffi` API. A web build does not compile — guard it (`kIsWeb`) or pick the core Canvas renderer for the web target. |
-| **Shaders** | Nothing to do by hand: `hook/build.dart` compiles `shaders/` into `build/shaderbundles/sprite_stack.shaderbundle` with Dart native assets. |
+| **Web** | Use a WebGL2-capable browser. No Impeller switch is needed. |
+| **Shaders** | Nothing to do by hand: `hook/build.dart` compiles `shaders/` into target-specific bundles in `flutter_scene_generated/`. |
 
 If the app disables Impeller (`--no-enable-impeller`, `EnableImpeller=false` in
 `AndroidManifest.xml`, `FLTEnableImpeller=false` in `Info.plist`), the renderer
 throws on startup. Force it while debugging with `flutter run --enable-impeller`.
 
-`flutter test` has no Impeller context: the renderer only runs on a device. The
+Native VM `flutter test` has no Impeller context. The
 CPU half (`SliceQuadBatch`, `GpuSceneBatch`, `GpuBackdropBatch`) is testable
-headless — test geometry there and render on device.
+headless — test geometry there, and GPU rendering in a browser or on a device.
 
 ## Golden path
 
@@ -149,7 +149,7 @@ kinds do not interleave with *each other* (different pipelines).
 | What you see | What it means |
 | --- | --- |
 | `The GPU renderer failed to start:` + `Failed to append draw` / `Could not link pipeline program: Failed to compile fragment shader` | shader bundle failed to compile for the device dialect — on a GLES device that means GLSL ES 1.00: no array constructors, no bitwise operators. `test/shader_source_test.dart` guards the sources. Also check Impeller is on. |
-| `The GPU renderer failed to start:` + missing `...shaderbundle` asset | the build hook did not run — Flutter 3.47+ with native assets (default on stable); `flutter clean && flutter pub get` and rebuild. |
+| `The GPU renderer failed to start:` + missing `...shaderbundle` asset | the build hook did not run — Flutter 3.47.6+ with asset hooks (default on stable); `flutter clean && flutter pub get` and rebuild. |
 | `ArgumentError` about a stack not in the atlas | the stack (or a child/frame of it) was not passed to `SpriteStackAtlas.pack`. |
 | nothing drawn but no error | props behind the camera / outside the canvas (`lastSceneStats.behindCamera`, `.culled`), below `minimumProjectedPixels`, or `clearColor`/sky the same colour. |
 | test fails to initialise the renderer | expected headless — there is no Impeller context; test geometry only. |

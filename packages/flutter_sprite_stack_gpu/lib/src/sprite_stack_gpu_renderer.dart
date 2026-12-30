@@ -1,21 +1,20 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_gpu/gpu.dart' as gpu;
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'cutout_uniform.dart';
 import 'footprint_atlas.dart';
 import 'frame_uploads.dart';
+import 'gpu/gpu.dart' as gpu;
 import 'gpu_backdrop_batch.dart';
 import 'gpu_scene_batch.dart';
 import 'ground_quad_batch.dart';
 import 'slice_quad_builder.dart';
 import 'solid_quad_batch.dart';
 
-const String _kShaderBundleAsset =
-    'build/shaderbundles/sprite_stack.shaderbundle';
+const String _kShaderBundleName = 'sprite_stack';
 const String _kPackageName = 'flutter_sprite_stack_gpu';
 const String _kVertexShaderName = 'SliceVertex';
 const String _kFragmentShaderName = 'SliceFragment';
@@ -43,8 +42,8 @@ const List<ui.Offset> _kInkShiftDirections = <ui.Offset>[
 
 /// How many render targets the renderer cycles through (per viewport size).
 ///
-/// The image a frame hands out **wraps the target's texture** — it is not a
-/// copy — so a target must not be drawn into while the framework may still
+/// On native, the image a frame hands out **wraps the target's texture** — it is
+/// not a copy — so a target must not be drawn into while the framework may still
 /// be reading it. That read happens on the raster thread, which can be more
 /// than one frame behind the widget that called `render`/`renderScene`: a
 /// ring of two was not enough on a phone. Dragging the Village overview (the
@@ -88,10 +87,7 @@ class GpuSpriteStackDraw {
     this.outlineColor = const ui.Color(0xFF181C24),
     this.shadow = SpriteStackShadowMode.cast,
     this.shadowColor = const ui.Color(0x55000000),
-    this.shadowOffset = const ui.Offset(
-      kGpuShadowOffsetX,
-      kGpuShadowOffsetY,
-    ),
+    this.shadowOffset = const ui.Offset(kGpuShadowOffsetX, kGpuShadowOffsetY),
     this.motion,
     this.time = 0,
     this.cut,
@@ -194,8 +190,8 @@ class GpuSpriteStackDraw {
 /// per-pixel loop in Dart.
 ///
 /// The shader bundle is loaded from the asset the build hook produces
-/// (`build/shaderbundles/sprite_stack.shaderbundle`), so the package needs
-/// Flutter GPU enabled (Impeller) and a device/desktop target — not web.
+/// (a target-specific bundle under `flutter_scene_generated/`), so the package needs
+/// Flutter with Impeller on native or WebGL2 in a supported browser.
 ///
 /// `await initialize()` once before the first [render] (loading the bundle is
 /// asynchronous); after that [render] is synchronous so it can be called from
@@ -204,7 +200,7 @@ class GpuSpriteStackDraw {
 /// The render targets (colour + depth) are reused: a ring of four per viewport
 /// size is allocated once and cycled, so a steady frame rate creates no
 /// textures — only the command buffer and the `ui.Image` handle per frame.
-/// Four and not one, because the image a frame returns wraps the target's
+/// Four and not one, because the native image a frame returns wraps the target's
 /// texture and the raster thread may still be reading it a few frames later
 /// (see [_kTargetRing]).
 ///
@@ -216,14 +212,21 @@ class GpuSpriteStackDraw {
 /// reused (`CommandBuffer.submit` throws on a second call and the API has no
 /// reset), so that one is still created per frame.
 class SpriteStackGpuRenderer {
-  SpriteStackGpuRenderer(
-      {required this.atlas,
-      this.footprints,
-      GpuPixelArt pixelArt = GpuPixelArt.soft})
-      : _pixelArt = pixelArt,
+  SpriteStackGpuRenderer({
+    required this.atlas,
+    this.footprints,
+    GpuPixelArt pixelArt = GpuPixelArt.soft,
+  })  : _pixelArt = pixelArt,
         sceneBatch = GpuSceneBatch(atlas, footprints: footprints);
 
   GpuPixelArt _pixelArt;
+
+  // The WebGL backend's texture default is linear if no sampler is supplied.
+  // Sprite (and footprint) pixels must stay nearest-filtered on every backend.
+  final gpu.SamplerOptions _spriteSampler = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+  );
 
   /// How body and ink sampling snaps to the core's art-pixel grid.
   ///
@@ -317,13 +320,14 @@ class SpriteStackGpuRenderer {
 
   /// Loads the shader bundle and uploads the atlas texture.
   ///
-  /// `ShaderLibrary.fromAsset` is asynchronous in current `flutter_gpu`, so
+  /// Shader library loading and GPU backend initialization are asynchronous, so
   /// this must be awaited once before the first [render] call (after which
   /// [render] stays synchronous, so it can run inside a frame callback).
   /// Calling it again returns the same future.
   Future<void> initialize() => _initializing ??= _initialize();
 
   Future<void> _initialize() async {
+    await gpu.initializeGpu();
     final library = await _loadShaderLibrary();
     final vertex = library[_kVertexShaderName];
     final fragment = library[_kFragmentShaderName];
@@ -340,7 +344,7 @@ class SpriteStackGpuRenderer {
         groundVertex == null ||
         groundFragment == null) {
       throw StateError(
-        'Shader bundle $_kShaderBundleAsset is missing '
+        'Shader bundle $_kShaderBundleName is missing '
         '$_kVertexShaderName, $_kFragmentShaderName, '
         '$_kInkFragmentShaderName, '
         '$_kSolidVertexShaderName, $_kSolidFragmentShaderName, '
@@ -356,10 +360,14 @@ class SpriteStackGpuRenderer {
     _groundFragmentShader = groundFragment;
     _pipeline = gpu.gpuContext.createRenderPipeline(vertex, fragment);
     _inkPipeline = gpu.gpuContext.createRenderPipeline(vertex, inkFragment);
-    _solidPipeline =
-        gpu.gpuContext.createRenderPipeline(solidVertex, solidFragment);
-    _groundPipeline =
-        gpu.gpuContext.createRenderPipeline(groundVertex, groundFragment);
+    _solidPipeline = gpu.gpuContext.createRenderPipeline(
+      solidVertex,
+      solidFragment,
+    );
+    _groundPipeline = gpu.gpuContext.createRenderPipeline(
+      groundVertex,
+      groundFragment,
+    );
 
     final texture = gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
@@ -387,30 +395,20 @@ class SpriteStackGpuRenderer {
     }
   }
 
-  /// Loads the shader bundle asset.
-  ///
-  /// A package asset is addressed with its `packages/<name>/` prefix when the
-  /// app bundles it, while `flutter test` inside the package resolves the
-  /// plain key, so both are tried.
+  /// Resolves the target-specific bundle emitted by the Scene build hook.
   Future<gpu.ShaderLibrary> _loadShaderLibrary() async {
-    Object? lastError;
-    for (final key in <String>[
-      'packages/$_kPackageName/$_kShaderBundleAsset',
-      _kShaderBundleAsset,
-    ]) {
-      try {
-        final library = await gpu.ShaderLibrary.fromAsset(key);
-        if (library != null) return library;
-        lastError = null;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    throw StateError(
-      'SpriteStackGpuRenderer could not load $_kShaderBundleAsset'
-      '${lastError == null ? '' : ': $lastError'}. '
-      'Did the build hook produce the shader bundle?',
+    final key = await gpu.resolveShaderBundleKey(
+      _kShaderBundleName,
+      package: _kPackageName,
     );
+    final library = await gpu.loadShaderLibraryAsync(key);
+    if (library == null) {
+      throw StateError(
+        'SpriteStackGpuRenderer could not load shader bundle $key. '
+        'Did the build hook produce the shader bundle?',
+      );
+    }
+    return library;
   }
 
   /// Uploads the decoded image of a perspective ground texture to the GPU, so
@@ -427,6 +425,7 @@ class SpriteStackGpuRenderer {
   /// ready. The textures stay alive until [dispose].
   Future<void> prepareGroundTexture(ui.Image image) async {
     if (_groundTextures.containsKey(image)) return;
+    await gpu.initializeGpu();
     final pixels = await _readImagePixels(image);
     // A second call may have raced this upload while the pixels were being
     // read; keep the first texture either way.
@@ -518,9 +517,8 @@ class SpriteStackGpuRenderer {
   /// `saveLayer` + `dstOut`.
   ///
   /// The stats of the frame land in [lastSceneStats]; the returned image is
-  /// owned by the caller, dispose it when done — it wraps a target from the
-  /// renderer's reusable ring (see the class docs), not a texture allocated
-  /// for this frame.
+  /// owned by the caller, dispose it when done. Native frames wrap a target
+  /// from the renderer's reusable ring; web frames are snapshots.
   ///
   /// Call it at most once per frame. With a ring of two targets, a second call
   /// in the same frame clears and redraws the target behind the image that is
@@ -704,8 +702,10 @@ class SpriteStackGpuRenderer {
         pass.clearBindings();
         final solidStream = backdrop.vertices;
         final solidView = host.emplace(
-          solidStream.buffer
-              .asByteData(solidStream.offsetInBytes, solidStream.lengthInBytes),
+          solidStream.buffer.asByteData(
+            solidStream.offsetInBytes,
+            solidStream.lengthInBytes,
+          ),
         );
         final frameInfo = host.emplace(viewportBytes);
         pass.bindPipeline(_solidPipeline!);
@@ -729,8 +729,10 @@ class SpriteStackGpuRenderer {
         final textureSettings = groundTexture;
         final floorStream = floorMesh.vertices;
         final floorView = host.emplace(
-          floorStream.buffer
-              .asByteData(floorStream.offsetInBytes, floorStream.lengthInBytes),
+          floorStream.buffer.asByteData(
+            floorStream.offsetInBytes,
+            floorStream.lengthInBytes,
+          ),
         );
         final frameInfo = host.emplace(viewportBytes);
         final groundInfo = host.emplace(_groundInfoBytes(textureSettings));
@@ -784,6 +786,7 @@ class SpriteStackGpuRenderer {
         pass.bindTexture(
           _inkFragmentShader!.getUniformSlot(_kTextureUniform),
           _footprintTexture!,
+          sampler: _spriteSampler,
         );
         pass.draw(shadows.vertexCount);
       }
@@ -796,8 +799,10 @@ class SpriteStackGpuRenderer {
         pass.clearBindings();
         final inkStream = ink.vertices;
         final inkView = host.emplace(
-          inkStream.buffer
-              .asByteData(inkStream.offsetInBytes, inkStream.lengthInBytes),
+          inkStream.buffer.asByteData(
+            inkStream.offsetInBytes,
+            inkStream.lengthInBytes,
+          ),
         );
         final frameInfo = host.emplace(viewportBytes);
         final cutoutView = host.emplace(cutoutBytes);
@@ -814,6 +819,7 @@ class SpriteStackGpuRenderer {
         pass.bindTexture(
           _inkFragmentShader!.getUniformSlot(_kTextureUniform),
           _atlasTexture!,
+          sampler: _spriteSampler,
         );
         // The ring is the union of four copies of every slice, shifted one art
         // pixel along +-x and +-y. The stream carries one quad per slice with
@@ -855,6 +861,7 @@ class SpriteStackGpuRenderer {
         pass.bindTexture(
           _fragmentShader!.getUniformSlot(_kTextureUniform),
           _atlasTexture!,
+          sampler: _spriteSampler,
         );
         pass.draw(batch.vertexCount);
       }
@@ -896,7 +903,7 @@ class SpriteStackGpuRenderer {
   _GpuTarget _acquireTarget(int width, int height) {
     final context = gpu.gpuContext;
     if (width != _targetWidth || height != _targetHeight) {
-      _targets.clear();
+      _releaseTargets();
       _targetWidth = width;
       _targetHeight = height;
       _nextTarget = 0;
@@ -908,6 +915,7 @@ class SpriteStackGpuRenderer {
             gpu.StorageMode.devicePrivate,
             width,
             height,
+            format: context.defaultColorFormat,
             enableRenderTargetUsage: true,
             enableShaderReadUsage: true,
           ),
@@ -1120,14 +1128,24 @@ class SpriteStackGpuRenderer {
     }
   }
 
-  /// Drops the GPU resources. `flutter_gpu` has no explicit dispose: the
-  /// dropped textures and pipeline are released when collected.
+  /// Drops the GPU resources. Scene Core can release web textures and buffers
+  /// explicitly; on native the host defers to Flutter GPU's own lifetime.
   void dispose() {
+    final atlasTexture = _atlasTexture;
+    if (atlasTexture != null) gpu.gpuHost.releaseTexture(atlasTexture);
+    final footprintTexture = _footprintTexture;
+    if (footprintTexture != null) {
+      gpu.gpuHost.releaseTexture(footprintTexture);
+    }
     _atlasTexture = null;
     _footprintTexture = null;
+    for (final texture in _groundTextures.values) {
+      gpu.gpuHost.releaseTexture(texture);
+    }
     _groundTextures.clear();
+    _uploads?.dispose();
     _uploads = null;
-    _targets.clear();
+    _releaseTargets();
     _targetWidth = 0;
     _targetHeight = 0;
     _nextTarget = 0;
@@ -1143,6 +1161,14 @@ class SpriteStackGpuRenderer {
     _groundVertexShader = null;
     _groundFragmentShader = null;
     _library = null;
+  }
+
+  void _releaseTargets() {
+    for (final target in _targets) {
+      gpu.gpuHost.releaseTexture(target.color);
+      gpu.gpuHost.releaseTexture(target.depth);
+    }
+    _targets.clear();
   }
 }
 

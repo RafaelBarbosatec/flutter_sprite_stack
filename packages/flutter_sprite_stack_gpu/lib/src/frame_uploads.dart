@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter_gpu/gpu.dart' as gpu;
+import 'gpu/gpu.dart' as gpu;
 
 /// The staging area a frame's vertices and uniforms are written into: a small
 /// ring of host-visible device buffers that is reused frame after frame.
@@ -99,17 +99,26 @@ class GpuFrameUploads {
     final blocks = _blocks[_slot];
     while (blocks.length <= index) {
       blocks.add(
-        _allocate(
-          index == 0 ? _firstBlockLength : _roundUp(_blockGranularity),
-        ),
+        _allocate(index == 0 ? _firstBlockLength : _roundUp(_blockGranularity)),
       );
     }
     var block = blocks[index];
     if (block.sizeInBytes < needed) {
-      block = _allocate(_roundUp(needed));
-      blocks[index] = block;
+      final replacement = _allocate(_roundUp(needed));
+      gpu.gpuHost.releaseBuffer(block);
+      blocks[index] = block = replacement;
     }
     return block;
+  }
+
+  /// Return staging allocations to the backend on renderer disposal.
+  void dispose() {
+    for (final blocks in _blocks) {
+      for (final block in blocks) {
+        gpu.gpuHost.releaseBuffer(block);
+      }
+      blocks.clear();
+    }
   }
 
   gpu.DeviceBuffer _allocate(int length) =>

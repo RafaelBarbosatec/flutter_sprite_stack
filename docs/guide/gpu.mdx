@@ -8,40 +8,34 @@ description: Draw the scene and many props with flutter_sprite_stack_gpu — a F
 `flutter_sprite_stack_gpu` is the GPU half of the split described in the
 [strategy doc](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/docs/strategy/core-and-gpu.md).
 The core rasterises every slice in Dart, pixel by pixel: perfect for a handful
-of props and for the web, but O(props × pixels × slices) per frame. The GPU
+of props and as a software fallback, but O(props × pixels × slices) per frame. The GPU
 package turns each cross-section into a textured quad in **one vertex buffer**
 and lets depth decide what covers what — no per-pixel loop in Dart.
 
-It is a separate package (it is the one that depends on `flutter_gpu`), so the
+It is a separate package (it is the one that depends on Scene Core and the Flutter Scene host), so the
 core stays engine-free and web-safe.
 
 | | core (Canvas) | `flutter_sprite_stack_gpu` |
 | --- | --- | --- |
-| platforms | every Flutter platform, **including web** | mobile and desktop — **not web** |
+| platforms | every Flutter platform, **including web** | native Impeller and initial WebGL2 path |
 | draws | software rasteriser, pixel by pixel | one atlas, one vertex buffer, depth buffer |
 | scenes | `SpriteStackScene` | the same `SpriteStackScene`, through `renderScene` |
-| tests | pixel-tested headless on CI | geometry tested headless; the GPU half runs on a device |
+| tests | pixel-tested headless on CI | geometry tested headless; GPU tests in a browser or on a native device |
 
 ## Requirements
 
-`flutter_gpu` ships **inside the Flutter SDK** (it is an SDK dependency, not a
-package from pub.dev) and draws through **Impeller**. So:
+- **Flutter 3.47.6+** on the stable channel (the minimum for the Flutter Scene
+  host).
+- **Native:** Impeller enabled, as before.
+- **Web:** a WebGL2-capable browser. WebGPU is not part of the initial
+  validation scope.
+- **Shaders:** `hook/build.dart` generates the target-specific shader bundle
+  with the Scene build helpers.
 
-- **Flutter 3.47+** on the stable channel — the release where Impeller became
-  the default on macOS, Windows and Linux too (it was already the default on
-  iOS and on Android API 29+);
-- **Impeller enabled** — on Android below API 29, or a device without Vulkan,
-  Impeller falls back to OpenGL ES and the renderer still works: the shaders are
-  kept GLSL ES 1.00-friendly on purpose;
-- **not web** — `flutter_gpu` is a `dart:ffi` API, so a web build does not
-  compile;
-- nothing to do for shaders: `hook/build.dart` (`flutter_gpu_shaders` + Dart
-  native assets, on by default on stable) compiles them at build time.
-
-If your app disables Impeller (`--no-enable-impeller`, the
-`io.flutter.embedding.android.EnableImpeller` meta-data on Android,
-`FLTEnableImpeller` in `Info.plist`), the renderer throws on startup. Force it
-while debugging with `flutter run --enable-impeller`.
+If a native app disables Impeller (`--no-enable-impeller`, Android
+`EnableImpeller`, or iOS `FLTEnableImpeller`), the renderer throws on startup.
+Force it while debugging with `flutter run --enable-impeller`. For web use
+`flutter run -d chrome` in the GPU example.
 
 ## Installation
 

@@ -131,3 +131,13 @@ jobs:
       - name: Test example handling
         working-directory: packages/flutter_sprite_stack_gpu/example
         run: flutter test
+
+      - name: Build GPU example for web
+        working-directory: packages/flutter_sprite_stack_gpu/example
+        run: flutter build web --release
+
+      - name: Validate browser GPU pixels
+        working-directory: packages/flutter_sprite_stack_gpu/example
+        run: |
+          flutter build web --release --no-web-resources-cdn --target lib/web_renderer_smoke.dart --output=build/web_smoke
+          python3 tool/check_web_smoke.py build/web_smoke
