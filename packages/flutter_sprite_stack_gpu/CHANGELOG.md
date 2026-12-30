@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Reuse frame uniforms and size new staging blocks for the incoming payload.
+  Add `lastUploadBytes` and optional slice, outline and footprint instancing
+  with `--dart-define=SPRITE_STACK_INSTANCING=true`.
+
 - Route the existing GPU renderer through Scene Core with the Flutter Scene
   host: native Impeller plus the initial WebGL2 browser backend, keeping the
   batching, depth, shaders and synchronous `ui.Image` rendering API.

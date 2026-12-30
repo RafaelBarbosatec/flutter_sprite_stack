@@ -62,6 +62,7 @@ Future<void> _exerciseRenderer() async {
   final atlas = await SpriteStackAtlas.pack([background, foreground]);
   final renderer = SpriteStackGpuRenderer(
     atlas: atlas,
+    footprints: SpriteStackFootprintAtlas.pack([background, foreground]),
     pixelArt: GpuPixelArt.off,
   );
   final images = <ui.Image>[];
@@ -118,6 +119,39 @@ Future<void> _exerciseRenderer() async {
     _expectEqual(_pixel(newPixels, 80, 5, 5), const ui.Color(0xFF112233));
     final oldPixels = await _pixels(image);
     _expectEqual(_pixel(oldPixels, 64, 32, 28), const ui.Color(0xFFFF0000));
+
+    // Cycle every staging slot twice. Each pass has exactly one instance,
+    // and the same quad must pick up the current position, mask and shift.
+    for (var i = 0; i < 8; i++) {
+      final x = 16 + i;
+      final frame = renderer.render(width: 64, height: 64, draws: [
+        GpuSpriteStackDraw(
+          stack: background,
+          position: ui.Offset(x.toDouble(), 40),
+          pitch: math.pi / 2,
+          scale: 4,
+          outlineColor: const ui.Color(0xFFFF00FF),
+          shadowOffset: const ui.Offset(6, 0),
+          shadowColor: const ui.Color(0xFF00FFFF),
+        ),
+      ]);
+      try {
+        final pixels = await _pixels(frame);
+        _expectEqual(_pixel(pixels, 64, x, 32), const ui.Color(0xFF00FF00));
+        _expectEqual(
+            _pixel(pixels, 64, x - 10, 32), const ui.Color(0xFFFF00FF));
+        _expectEqual(
+            _pixel(pixels, 64, x + 24, 32), const ui.Color(0xFF00FFFF));
+        _expectEqual(
+            _pixel(pixels, 64, x - 13, 32), const ui.Color(0x00000000));
+        const instanced = bool.fromEnvironment('SPRITE_STACK_INSTANCING');
+        // Three quads, viewport, cutout, zero shift and four ink shifts.
+        _expectEqual(
+            renderer.lastUploadBytes, 3 * (instanced ? 176 : 576) + 80);
+      } finally {
+        frame.dispose();
+      }
+    }
 
     final scene = SpriteStackScene(
       camera: SpriteStackCamera.orbit(yaw: 0, pitch: 0.7, distance: 300),

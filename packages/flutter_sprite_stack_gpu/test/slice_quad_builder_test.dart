@@ -5,10 +5,95 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
+import 'package:flutter_sprite_stack_gpu/src/slice_quad_builder.dart'
+    show instanceBatch, sliceInstanceFloats;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final mode in GpuPixelArt.values) {
+    test('packed streams preserve expanded attributes and reuse storage: $mode',
+        () async {
+      final stack = await _stack([0xffff0000, 0xff00ff00, 0xff0000ff]);
+      final atlas = await SpriteStackAtlas.pack([stack]);
+      addTearDown(() {
+        atlas.dispose();
+        stack.dispose();
+      });
+      final group = SpriteStackGroup(stack, children: [
+        SpriteStackChild(stack: stack, offset: const ui.Offset(2, -3)),
+      ]);
+      final reference = SliceQuadBatch(atlas, pixelArt: mode);
+      final instances = instanceBatch(atlas, mode);
+      final footprints =
+          SpriteStackFootprintAtlas.pack([stack], groups: [group]);
+      const pos = ui.Offset(50.5, 42.1);
+      for (final batch in [reference, instances]) {
+        batch.addStack(stack,
+            position: pos,
+            yaw: 0.73,
+            pitch: 0.4,
+            roll: 0.3,
+            scale: 1.8,
+            cutout: true,
+            motion: const StackMotion(lean: ui.Offset(1, -1)),
+            cut: const SliceCut(top: 2.5),
+            sliceStep: 2);
+        batch.addGroup(group, position: pos, yaw: 1.2, roll: -0.13);
+        batch.addStack(stack, position: pos, pixelSnap: false);
+        batch.addInk(stack,
+            position: pos,
+            color: const ui.Color(0xff012345),
+            depth: 0.3,
+            shift: 2,
+            roll: 0.2,
+            cutout: true);
+        batch.addGroupInk(group,
+            position: pos,
+            color: const ui.Color(0xff654321),
+            depth: 0.2,
+            shift: 1.5,
+            roll: -0.2);
+        batch.addFootprint(stack,
+            uvRect: footprints.uvRectFor(stack),
+            position: pos,
+            color: const ui.Color(0x88000000),
+            yaw: 0.7);
+        batch.addGroupFootprint(group,
+            footprints: footprints,
+            position: pos,
+            color: const ui.Color(0x44000000),
+            roll: 0.5);
+      }
+      final packed = instances.vertices;
+      final expanded = reference.vertices;
+      expect(instances.sliceCount, reference.sliceCount);
+      expect(instances.inkQuadCount, reference.inkQuadCount);
+      expect(instances.footprintQuadCount, 2);
+      expect(packed.length, reference.vertexCount ~/ 6 * sliceInstanceFloats);
+      for (var i = 0; i < reference.vertexCount; i++) {
+        final start = i ~/ 6 * sliceInstanceFloats;
+        final corner = const [0, 1, 2, 0, 2, 3][i % 6];
+        final xyuv = start + 4 * corner;
+        final art = start + 16 + 2 * corner;
+        final grid = packed[start + 42] > 0;
+        expect([
+          ...packed.getRange(start + 24, start + 28),
+          ...packed.getRange(xyuv, xyuv + 4),
+          ...packed.getRange(start + 28, start + 31),
+          grid ? packed[art] : 0.0,
+          ...packed.getRange(start + 32, start + 43),
+          grid ? packed[art + 1] : 0.0,
+        ], expanded.sublist(i * 24, i * 24 + 24));
+      }
+      instances
+        ..clear()
+        ..addStack(stack, position: pos);
+      expect(instances.vertices.buffer, packed.buffer);
+      expect(instances.vertices.length, 3 * sliceInstanceFloats);
+    });
+  }
 
   group('SliceQuadBatch', () {
     test('lays the slices on the software rasterizer grid', () async {

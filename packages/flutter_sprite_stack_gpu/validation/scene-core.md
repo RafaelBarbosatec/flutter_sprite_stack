@@ -1,6 +1,6 @@
 # Scene Core hardware validation — 2026-12-30
 
-Gate 1 remains open. No renderer optimizations were applied.
+This report records the pre-optimization baseline. The owner subsequently confirmed physical Android validation and authorized the [instancing experiment](instancing.md).
 
 ## Setup
 

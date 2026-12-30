@@ -13,10 +13,30 @@ the 3D scene and the many-props path.
 
 > **Status: public preview.** This migration uses Scene Core's GPU interface,
 > with Flutter Scene providing the native Impeller host and the browser image
-> bridge. WebGL2 is the initial web backend; WebGPU and new rendering
-> optimizations are deliberately outside the initial validation scope.
-> Existing frame-time numbers (250–5,000 props) are the pre-migration baseline
-> recorded in [ROADMAP.md](ROADMAP.md#measure-first), not new benchmarks.
+> bridge. The Web backend uses WebGL2. See the [migration baseline](validation/scene-core.md)
+> and [slice instancing measurements](validation/instancing.md).
+
+## Experimental slice instancing
+
+The renderer reuses staging blocks and shares viewport, cutout and zero-shift
+uniforms across passes. Enable compact slice records at build time with
+`--dart-define=SPRITE_STACK_INSTANCING=true`. Omit the flag to use the
+expanded stream. A full rebuild is required when switching paths.
+
+```sh
+cd example
+flutter run --profile --enable-flutter-gpu --dart-define=SPRITE_STACK_INSTANCING=true
+flutter run -d chrome --release --dart-define=SPRITE_STACK_INSTANCING=true
+```
+
+The instanced path uses a persistent six-vertex quad and 176 bytes per
+body slice, outline or footprint. The expanded path uses 576 bytes per
+quad. Both project on the CPU and preserve draw ordering. The public
+`SliceQuadBatch.vertices` layout stays unchanged. Inspect
+`renderer.lastUploadBytes` after a render to measure dynamic vertex and
+uniform payload, excluding padding, textures and the static quad.
+The experimental shader needs 12 vertex attributes. Verify it on target
+devices before shipping. A build without the flag is the fallback.
 
 ## What it does
 
@@ -593,8 +613,4 @@ do the outline, the ground shadow (it needs a `SpriteStackFootprintAtlas`),
 `StackMotion`, `SliceCut`, `roll` and the cutout window. In scene mode the
 perspective ground texture landed too (see above, `Field` mode in the example).
 Particles (`scene.particles`, both pixel and stack kinds) are drawn in scene
-mode too — see [Particles](#particles). What is left is a device benchmark of
-the stress scene. The queue for what
-comes after (per-frame allocation reuse, static/dynamic batching, instancing,
-the animation state machine, entities, then 1.0) is the
-[ROADMAP](https://github.com/RafaelBarbosatec/flutter_sprite_stack/blob/main/packages/flutter_sprite_stack_gpu/ROADMAP.md).
+mode too — see [Particles](#particles). See the [roadmap](ROADMAP.md) for pending device checks and later work.

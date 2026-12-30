@@ -11,12 +11,12 @@ the core (`flutter_sprite_stack`); this package owns the GPU paint and its
 performance path. The flat path and the scene path must keep the staircase
 silhouette.
 
-## Scene Core migration — hardware validation in progress
+## Scene Core migration and compact slice streams
 
-See the [Linux and Chrome measurements](validation/scene-core.md) for
-the comparison against 2955193 and remaining checks. Keep the migration
-gate open pending Android hardware, visual review and owner acceptance.
-Defer changes to geometry, batching and instancing until then.
+The owner confirmed the migration on a physical Android device after the
+[Linux and Chrome checks](validation/scene-core.md). Device details and
+Android timings were not supplied. The new instanced path requires its own
+Android validation. See the [comparison](validation/instancing.md).
 
 ## Where we are (0.10.0)
 
@@ -113,47 +113,18 @@ No optimisation lands without a before/after on a device.
       No ticker, no `setState`, no compositing, so the number is the renderer
       and not the example's UI.
 
-## Now — the five items
-
-The five from the proposal's conclusion, re-checked against the code. They are
-listed in the proposal's order; the recommended attack order is
-**3 → 2 → 5 → 4 → 1** (per-frame allocations first because they are cheap to
-fix and they pollute every measurement; then static geometry; the state machine
-and the entity layer are core-side, independent of the renderer; instancing
-last, once the numbers say CPU vertex build is what is left).
+## Proposal follow-up
 
 ### 1. GPU instancing (proposal 4.3)
 
-The renderer already submits **one draw call per pass** (backdrop, shadows, ink,
-body) for the whole scene: the win here is not fewer draw calls, it is not
-*generating* a slice's vertices per prop on the CPU.
-
-Audit: the projection is baked on the CPU — `GpuSceneBatch` / `SliceQuadBatch`
-write screen-space quads for every slice of every prop every frame, and
-`slice.vert` consumes positions that are already in target pixels. Two
-consequences:
-
-- Instancing only pays if the vertex shader takes over the projection
-  (per-frame view/projection uniform + per-instance transform and slice
-  params), so a stack's slice geometry is built once and reused.
-- Per-prop yaw/pitch/scale/spacing and the slice LOD step vary per instance,
-  so the per-instance record needs those (or a per-LOD mesh), and the ink and
-  shadow passes are separate instances again.
-
-Open question before any code: does the `flutter_gpu` API of the supported
-Flutter (3.47+) expose an instance count / per-instance vertex stream in
-`RenderPass.draw`? Check the SDK on a device first; if it does not, the same
-CPU saving is still reachable by caching per-stack vertex data and applying
-transforms in the vertex shader in one big buffer — measure both.
-
-Estimativa: **L** (shader + batch + atlas record redesign). Last in the wave.
-
-**Decided not to do (2026-12):** the camera stays on the CPU and the projection
-stays baked into the vertices. Instancing / camera-in-shader is cut from this
-wave — it is a large shader + batch redesign that only a device can validate,
-and the scenes the demo ships (one hero, a diorama, a race track) are not
-vertex-bound. Kept here for reference; the consequence for item 2 is that
-feature is only reachable with a still camera.
+- [x] Reuse viewport, cutout and zero shift bindings within a submission.
+- [x] Add opt-in per-slice instancing with Scene Core. Each instance supplies
+  the four projected corners, pre-roll positions and shared material data.
+  The vertex shader selects corners for two triangles. CPU projection,
+  culling, slice LOD, sorting and the four outline directions stay intact.
+- [ ] Validate mobile performance, visual parity and resource lifetime before
+  enabling instancing by default. Measure full frames and memory before
+  considering persistent per-asset geometry or moving projection to shaders.
 
 ### 2. Static/dynamic batching (proposal 4.1, 4.2)
 

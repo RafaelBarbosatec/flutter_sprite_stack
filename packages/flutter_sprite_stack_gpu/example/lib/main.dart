@@ -1448,7 +1448,7 @@ class _GpuDemoPageState extends State<GpuDemoPage>
         'p50/p95/p99 ${percentile(50)}/${percentile(95)}/${percentile(99)} ms · '
         'drawn ${stats.drawn} · culled ${stats.culled} · '
         'slices ${stats.slicesDrawn}/${stats.slicesTotal} · '
-        'ink ${stats.inkQuads} quads',
+        'ink ${stats.inkQuads} quads · upload ${renderer.lastUploadBytes} B',
       );
       // Let the UI breathe between presets so a long run does not freeze the
       // screen; the timed loop itself stays synchronous.

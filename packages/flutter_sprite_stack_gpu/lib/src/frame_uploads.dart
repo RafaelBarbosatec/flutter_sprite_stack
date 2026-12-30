@@ -31,7 +31,7 @@ class GpuFrameUploads {
 
   /// How many frames the ring cycles through before a slot is reused: enough
   /// for the frames the raster thread may still hold when the next one is
-  /// recorded (the renderer keeps two targets; one spare).
+  /// recorded. The default matches the four render targets.
   final int _slots;
 
   /// The blocks each ring slot used on its last turn.
@@ -50,12 +50,16 @@ class GpuFrameUploads {
   /// uniform binding.
   late final int _alignment = _context.minimumUniformByteAlignment;
 
+  /// Payload only, excluding alignment padding and persistent buffers.
+  int bytesWritten = 0;
+
   int _slot = -1;
   int _block = 0;
   int _offset = 0;
 
   /// Starts a frame on the next ring slot, reusing the blocks that slot holds.
   void reset() {
+    bytesWritten = 0;
     _slot = (_slot + 1) % _slots;
     _block = 0;
     _offset = 0;
@@ -89,6 +93,7 @@ class GpuFrameUploads {
     // `flush` takes the length as given; the older SDKs turn `-1` into an
     // unsigned all-ones, so always pass the exact range.
     block.flush(offsetInBytes: offset, lengthInBytes: length);
+    bytesWritten += length;
     _offset = offset + length;
     return gpu.BufferView(block, offsetInBytes: offset, lengthInBytes: length);
   }
@@ -99,7 +104,7 @@ class GpuFrameUploads {
     final blocks = _blocks[_slot];
     while (blocks.length <= index) {
       blocks.add(
-        _allocate(index == 0 ? _firstBlockLength : _roundUp(_blockGranularity)),
+        _allocate(index == 0 ? _firstBlockLength : _roundUp(needed)),
       );
     }
     var block = blocks[index];

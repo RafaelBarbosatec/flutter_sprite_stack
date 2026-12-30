@@ -124,7 +124,20 @@ const double kGpuShadowOffsetY = 3;
 /// every child's slices into the parent's height order and depth band the way
 /// the core's `renderComposite` does.
 class SliceQuadBatch {
-  SliceQuadBatch(this.atlas, {this.pixelArt = GpuPixelArt.off});
+  SliceQuadBatch(this.atlas, {this.pixelArt = GpuPixelArt.off})
+      : _stride = kSpriteStackVertexFloats;
+
+  SliceQuadBatch._packed(this.atlas, this.pixelArt, this._stride);
+
+  final int _stride;
+  bool get _instanced => _stride == sliceInstanceFloats;
+  int _corner = 0;
+
+  void _reserveQuad() {
+    assert(_corner == 0);
+    _ensure(_length +
+        (_instanced ? _stride : kSpriteStackVerticesPerSlice * _stride));
+  }
 
   /// How body and ink sampling snaps to the core's art-pixel grid.
   ///
@@ -146,8 +159,8 @@ class SliceQuadBatch {
   /// emitting a prop the scene's cutout window cuts, 0 otherwise.
   double _cutout = 0;
 
-  /// Number of vertices written so far.
-  int get vertexCount => _length ~/ kSpriteStackVertexFloats;
+  /// Number of vertex records (instance records for the internal packed batch).
+  int get vertexCount => _length ~/ _stride;
 
   /// Number of cross-sections written by [addStack] so far.
   int get sliceCount => _sliceCount;
@@ -169,6 +182,7 @@ class SliceQuadBatch {
 
   /// Forgets everything written so far, keeping the backing buffer.
   void clear() {
+    _corner = 0;
     _length = 0;
     _sliceCount = 0;
     _inkQuadCount = 0;
@@ -372,7 +386,7 @@ class SliceQuadBatch {
       scale: scale,
     );
 
-    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    _reserveQuad();
     final u0 = -halfWidth;
     final u1 = halfWidth;
     final v0 = -halfHeight;
@@ -383,10 +397,12 @@ class SliceQuadBatch {
         depth, color, Offset.zero, 1, rollTransform, 0);
     _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
-    _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform, 0);
-    _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
-        depth, color, Offset.zero, 1, rollTransform, 0);
+    if (!_instanced) {
+      _push(u0, v0, uvRect.left, uvRect.top, cx, cy, ca, sa, squash, scale, 0,
+          depth, color, Offset.zero, 1, rollTransform, 0);
+      _push(u1, v1, uvRect.right, uvRect.bottom, cx, cy, ca, sa, squash, scale,
+          0, depth, color, Offset.zero, 1, rollTransform, 0);
+    }
     _push(u0, v1, uvRect.left, uvRect.bottom, cx, cy, ca, sa, squash, scale, 0,
         depth, color, Offset.zero, 1, rollTransform, 0);
     _footprintQuadCount++;
@@ -605,17 +621,19 @@ class SliceQuadBatch {
     final tr = corner(bounds.right, bounds.top);
     final br = corner(bounds.right, bounds.bottom);
     final bl = corner(bounds.left, bounds.bottom);
-    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    _reserveQuad();
     _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
         rollTransform, 0);
     _writeVertex(tr.dx, tr.dy, uvRect.right, uvRect.top, depth, color, 1,
         rollTransform, 0);
     _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
         rollTransform, 0);
-    _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
-        rollTransform, 0);
-    _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
-        rollTransform, 0);
+    if (!_instanced) {
+      _writeVertex(tl.dx, tl.dy, uvRect.left, uvRect.top, depth, color, 1,
+          rollTransform, 0);
+      _writeVertex(br.dx, br.dy, uvRect.right, uvRect.bottom, depth, color, 1,
+          rollTransform, 0);
+    }
     _writeVertex(bl.dx, bl.dy, uvRect.left, uvRect.bottom, depth, color, 1,
         rollTransform, 0);
     _footprintQuadCount++;
@@ -853,13 +871,14 @@ class SliceQuadBatch {
 
       final l = u0 - padU, r = u1 + padU;
       final t = v0 - padV, b = v1 + padV;
-      _ensure(
-          _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+      _reserveQuad();
       push(l, t);
       push(r, t);
       push(r, b);
-      push(l, t);
-      push(r, b);
+      if (!_instanced) {
+        push(l, t);
+        push(r, b);
+      }
       push(l, b);
       _grid = null;
       if (ink) {
@@ -895,7 +914,7 @@ class SliceQuadBatch {
     final cosPart = math.cos(piece.partYaw);
     final sinPart = math.sin(piece.partYaw);
     final visibility = piece.visibility;
-    _ensure(_length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+    _reserveQuad();
     void push(double u, double v, double su, double sv) {
       _pushGroupVertex(
         piece,
@@ -925,8 +944,10 @@ class SliceQuadBatch {
     push(u0, vy0, su0, svTop);
     push(u1, vy0, su1, svTop);
     push(u1, vy1, su1, svBottom);
-    push(u0, vy0, su0, svTop);
-    push(u1, vy1, su1, svBottom);
+    if (!_instanced) {
+      push(u0, vy0, su0, svTop);
+      push(u1, vy1, su1, svBottom);
+    }
     push(u0, vy1, su0, svBottom);
     if (ink) {
       _inkQuadCount++;
@@ -1099,13 +1120,14 @@ class SliceQuadBatch {
 
         final l = u0 - padU, r = u1 + padU;
         final t = v0 - padV, b = v1 + padV;
-        _ensure(
-            _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+        _reserveQuad();
         push(l, t);
         push(r, t);
         push(r, b);
-        push(l, t);
-        push(r, b);
+        if (!_instanced) {
+          push(l, t);
+          push(r, b);
+        }
         push(l, b);
         _grid = null;
         if (ink) {
@@ -1162,8 +1184,7 @@ class SliceQuadBatch {
               motionOffset.dy.roundToDouble() * scale,
             );
 
-      _ensure(
-          _length + kSpriteStackVerticesPerSlice * kSpriteStackVertexFloats);
+      _reserveQuad();
 
       // Two triangles: TL, TR, BR and TL, BR, BL. The outline's four shifted
       // copies are the pass's four draws (direction uniform × the `shift`
@@ -1175,10 +1196,12 @@ class SliceQuadBatch {
           depth, color, slide, visibility, rollTransform, shift);
       _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
           lift, depth, color, slide, visibility, rollTransform, shift);
-      _push(u0, vy0, su0, svTop, anchorX, anchorY, ca, sa, squash, scale, lift,
-          depth, color, slide, visibility, rollTransform, shift);
-      _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
-          lift, depth, color, slide, visibility, rollTransform, shift);
+      if (!_instanced) {
+        _push(u0, vy0, su0, svTop, anchorX, anchorY, ca, sa, squash, scale,
+            lift, depth, color, slide, visibility, rollTransform, shift);
+        _push(u1, vy1, su1, svBottom, anchorX, anchorY, ca, sa, squash, scale,
+            lift, depth, color, slide, visibility, rollTransform, shift);
+      }
       _push(u0, vy1, su0, svBottom, anchorX, anchorY, ca, sa, squash, scale,
           lift, depth, color, slide, visibility, rollTransform, shift);
       if (ink) {
@@ -1234,6 +1257,33 @@ class SliceQuadBatch {
       x = roll.pivotX + dx * roll.cos - dy * roll.sin;
       y = roll.pivotY + dx * roll.sin + dy * roll.cos;
     }
+    if (_instanced) {
+      // Preserve each projected corner exactly (including roll and UV bias).
+      // TL/TR/BR/BL use four vec4s, then two vec4s for pre-roll positions.
+      final pos = at + _corner * 4;
+      _vertices[pos] = x;
+      _vertices[pos + 1] = y;
+      _vertices[pos + 2] = su;
+      _vertices[pos + 3] = sv;
+      final art = at + 16 + _corner * 2;
+      _vertices[art] = artX;
+      _vertices[art + 1] = artY;
+      if (++_corner < 4) return;
+      _corner = 0;
+      _vertices[at + 24] = color.r;
+      _vertices[at + 25] = color.g;
+      _vertices[at + 26] = color.b;
+      _vertices[at + 27] = color.a * visibility;
+      _vertices[at + 28] = depth;
+      _vertices[at + 29] = _cutout;
+      _vertices[at + 30] = shift;
+      final grid = _grid;
+      for (var i = 0; i < 11; i++) {
+        _vertices[at + 32 + i] = grid == null ? 0 : grid.values[i];
+      }
+      _length += sliceInstanceFloats;
+      return;
+    }
     _vertices[at + _kColorOffset] = color.r;
     _vertices[at + _kColorOffset + 1] = color.g;
     _vertices[at + _kColorOffset + 2] = color.b;
@@ -1247,13 +1297,13 @@ class SliceQuadBatch {
     _vertices[at + _kDepthOffset] = depth;
     _vertices[at + _kCutOffset] = _cutout;
     _vertices[at + _kShiftOffset] = shift;
+    _length = at + _stride;
     _vertices[at + 11] = _grid == null ? 0 : artX;
     final grid = _grid;
     for (var i = 12; i < kSpriteStackVertexFloats; i++) {
       _vertices[at + i] = grid == null ? 0 : grid.values[i - 12];
     }
     if (grid != null) _vertices[at + 23] = artY;
-    _length = at + kSpriteStackVertexFloats;
   }
 
   /// The screen-space tilt of `roll` about the pivot `rollPivot` of the way up
@@ -1360,3 +1410,10 @@ class _PixelGrid {
       : values = [duDx, dvDx, duDy, dvDy, u0, v0, u1, v1, x, y, scale, 0];
   final List<double> values;
 }
+
+/// Layout of the 11 vec4s in instance.vert. Entries 31 and 43 are padding.
+const int sliceInstanceFloats = 44;
+
+/// Renderer-only factory. The exported constructor always emits six vertices.
+SliceQuadBatch instanceBatch(SpriteStackAtlas atlas, GpuPixelArt mode) =>
+    SliceQuadBatch._packed(atlas, mode, sliceInstanceFloats);
