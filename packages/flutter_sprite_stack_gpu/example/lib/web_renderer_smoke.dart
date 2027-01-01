@@ -267,6 +267,47 @@ Future<void> _exerciseRenderer() async {
     _expectEqual(renderer.lastSceneStats.drawn, 1);
     _expectEqual(sceneImage.width, 64);
 
+    // Two 50% black footprints over white should leave 25% white across
+    // the entire intersection, regardless of triangle interpolation or order.
+    final shadowScene = SpriteStackScene(
+      camera: SpriteStackCamera.orbit(distance: 300),
+      shadowOffset: ui.Offset.zero,
+      objects: [
+        for (final x in [-0.4, 0.4])
+          SpriteStackSceneObject(
+            stack: background,
+            position: SpriteStackPoint(x, 0, 0),
+            shadow: SpriteStackShadowMode.only,
+            shadowColor: const ui.Color(0x80000000),
+            yaw: x,
+          ),
+      ],
+    );
+    for (var step = 0; step < 12; step++) {
+      shadowScene.camera.yaw = step * math.pi / 6;
+      shadowScene.zoom = 8 + step % 3 * 2.0;
+      final frame = renderer.renderScene(
+        scene: shadowScene,
+        width: 64,
+        height: 64,
+        clearColor: const ui.Color(0xFFFFFFFF),
+      );
+      try {
+        final rgba = await _pixels(frame);
+        for (var y = 30; y < 34; y++) {
+          for (var x = 30; x < 34; x++) {
+            final value = rgba.getUint8((y * 64 + x) * 4);
+            if ((value - 63).abs() > 2) {
+              throw StateError(
+                  'Shadow overlap at ($x, $y), step $step: $value');
+            }
+          }
+        }
+      } finally {
+        frame.dispose();
+      }
+    }
+
     // The front outline must still cover the rear body after the 8-bit
     // stencil reference wraps. Extra opaque props share a distant footprint.
     Future<ByteData> overlap(int copies, {double zoom = 4}) async {

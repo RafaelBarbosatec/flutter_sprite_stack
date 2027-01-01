@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Fix flickering where translucent scene shadows overlap during camera
+  movement. The shadows still test against the floor, but no longer write
+  depth over one another. Flat draws retain their explicit depth bands.
 - Allow retries after initialization failures. Disposing a renderer now
   invalidates pending initialization and ground texture reads. Concurrent
   requests for the same ground image share one upload.

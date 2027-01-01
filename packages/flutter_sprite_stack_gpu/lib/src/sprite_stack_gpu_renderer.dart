@@ -630,11 +630,8 @@ class SpriteStackGpuRenderer {
   ///
   /// The backdrop of the scene — its `sky` gradient (or `background` colour)
   /// and its `ground` grid — is painted first, in the same render pass, by
-  /// [backdropBatch]. Then each prop's ground shadow (a masked footprint quad,
-  /// when [footprints] holds its stack and the scene / prop flags ask for it)
-  /// and its outline (ink quads), before the bodies — so a shadow lies on the
-  /// floor, the ring sits under the art it belongs to and over the props
-  /// behind it.
+  /// [backdropBatch]. Translucent shadows blend over the floor without
+  /// writing depth. Bodies then write scene depth for the outline pass.
   ///
   /// `scene.cutout` works too: the window is resolved from the scene, a prop
   /// nearer than the subject whose bounds touch it is flagged in its vertices,
@@ -707,6 +704,7 @@ class SpriteStackGpuRenderer {
       ink: ink,
       outlineRanges: sceneBatch.outlineRanges,
       shadows: shadows,
+      writeShadowDepth: false,
       backdrop: backdrop,
       floor: floor,
       particles: particleBatch,
@@ -734,6 +732,7 @@ class SpriteStackGpuRenderer {
     List<({int bodyStart, int bodyEnd, int inkStart, int inkEnd})>?
         outlineRanges,
     SliceQuadBatch? shadows,
+    bool writeShadowDepth = true,
     SolidQuadBatch? backdrop,
     GroundQuadBatch? floor,
     SolidQuadBatch? particles,
@@ -879,8 +878,7 @@ class SpriteStackGpuRenderer {
 
       // The ground shadows are masked quads, so they ride the ink pipeline
       // with the footprint texture instead of the atlas: the vertex carries
-      // the shadow colour and the mask's alpha is the coverage. They sit at
-      // the bottom of each prop's band, under its outline and its body.
+      // the shadow colour and the mask's alpha is the coverage.
       if (hasShadows) {
         pass.clearBindings();
         final shadowView = _shadowStorage.upload(host, shadows, readers);
@@ -903,7 +901,12 @@ class SpriteStackGpuRenderer {
           _footprintTexture!,
           sampler: _spriteSampler,
         );
+        // Coplanar scene shadows interpolate the same depth through different
+        // triangles. Rounding can otherwise reject part of a second shadow.
+        // Keep the floor depth test and the flat API's explicit depth bands.
+        if (!writeShadowDepth) pass.setDepthWriteEnable(false);
         _drawSlices(pass, shadows);
+        if (!writeShadowDepth) pass.setDepthWriteEnable(true);
       }
 
       late final bodyView = _bodyStorage.upload(host, batch, readers);
