@@ -1,3 +1,23 @@
+## 0.23.0 — 2027-01-01
+
+**Cheaper per-frame scene work: the camera caches its transforms and large
+depth sorts skip pairs that cannot overlap.** No public API changed — same
+order, same tie-breaks, same rendered frames.
+
+- `SpriteStackCamera` reuses its eye and basis until `yaw`, the clamped
+  `pitch`, `distance` or `target` changes; `zoom` still applies immediately.
+  `depthOf`, `horizontalOf` and `verticalOf` no longer build an intermediate
+  point, and `sortSpriteStackDepth` allocates less per overlapping pair.
+- `sortSpriteStackDepth` moved to its own `part` file and, from 1024 entries
+  up, sweeps the screen in horizontal bands so pairs separated on `y`. It is
+  still exported from the same library, and a pair that crosses a band
+  boundary is carried into the next one, so the resulting order is identical
+  to the single sweep. Small or vertically dense scenes keep the single sweep.
+- `SpriteStackWidget` reuses its ticker instead of creating one per spin
+  restart — `spin: 2 → 0 → 2` threw before. Widgets showing the same stack now
+  share one pending height measurement, and the temporary image is released
+  even when the pixel readback throws.
+
 ## 0.22.0 — 2026-12-29
 
 **Depth order now follows the props' world boxes**, and **`objectAt` picks by the

@@ -147,3 +147,15 @@ jobs:
           python3 tool/check_web_smoke.py build/web_instanced
           flutter build web --release --no-web-resources-cdn --dart-define=SPRITE_STACK_INSTANCING=false --target lib/web_renderer_smoke.dart --output=build/web_expanded
           python3 tool/check_web_smoke.py build/web_expanded
+
+      # The release checks above resolve the published core. Also exercise
+      # changes to scene projection and sorting from the same checkout.
+      - name: Test GPU geometry with the local core
+        run: |
+          cat > pubspec_overrides.yaml <<'YAML'
+          dependency_overrides:
+            flutter_sprite_stack:
+              path: ../..
+          YAML
+          flutter pub get --no-example
+          flutter test --no-pub

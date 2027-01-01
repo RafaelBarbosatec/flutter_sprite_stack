@@ -7,6 +7,72 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('screen bands preserve the single sweep order across zoom and rotation',
+      () async {
+    final stack = await SpriteStack.box(
+      width: 30,
+      depth: 8,
+      height: 14,
+      material: const SpriteStackMaterial(front: Color(0xFFAA7744)),
+    );
+    addTearDown(stack.dispose);
+    const size = Size(640, 480);
+    final scene = SpriteStackScene();
+    final random = math.Random(430);
+    double coord() => random.nextDouble() * 300 - 150;
+    final objects = List.generate(
+        160,
+        (i) => SpriteStackSceneObject(
+              stack: stack,
+              position: SpriteStackPoint(coord(), coord(), i % 20 + 1.0),
+              yaw: random.nextDouble() * math.pi,
+              scale: i % 31 == 0 ? 4 : 1,
+              billboard: i % 17 == 0,
+              shadowAnchor: SpriteStackShadowAnchor.ground,
+            ));
+
+    for (final zoom in [0.5, 1.0, 2.0]) {
+      scene.zoom = zoom;
+      scene.camera.yaw += 1.4;
+      final projections = [
+        for (final object in objects) ...[
+          scene.projectObject(object, size)!,
+          scene.projectGroundShadow(object, size)!,
+        ],
+      ];
+      final n = projections.length;
+      List<int> sorted() {
+        final order = List.generate(projections.length, (i) => i)
+          ..sort(
+              (a, b) => projections[b].depth.compareTo(projections[a].depth));
+        sortSpriteStackDepth(
+          order,
+          eye: scene.camera.eye,
+          objectOf: (i) => objects[(i ~/ 2) % objects.length],
+          projectionOf: (i) => projections[i],
+          groundShadowOf: (i) => i.isOdd,
+        );
+        return order;
+      }
+
+      final expected = sorted();
+      // Force partitioning with isolated entries beyond the right edge.
+      // They cannot add constraints to the original props and shadows.
+      for (var i = 0; i < 1100; i++) {
+        final position = Offset(5000.0 + 2 * i, i * 2.0 - 300);
+        projections.add(SpriteStackSceneProjection(
+          position: position,
+          depth: 1,
+          scale: 1,
+          yaw: 0,
+          pitch: 0,
+          bounds: position & const Size(1, 1),
+        ));
+      }
+      expect(sorted().where((i) => i < n), orderedEquals(expected));
+    }
+  });
+
   test('a long wall occludes the counter when viewed from outside', () async {
     const material = SpriteStackMaterial(front: Color(0xFFAA7744));
     final wall = await SpriteStack.box(

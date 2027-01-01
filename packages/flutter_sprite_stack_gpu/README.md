@@ -62,7 +62,9 @@ Add `--dart-define=RUN_GPU_BENCH=true --dart-define=BENCH_MATRIX=true`
 to include rotation, separate outline/shadow trials and continuous zoom
 from 0.5× to 2× with 1,000 and 5,000 props. Each case reports p50/p95/p99,
 the longest frame, frames over 16.67 ms and peak upload size.
-See [scene depth benchmarks](validation/scene-depth.md) and the
+See the [renderer lifecycle checks](validation/renderer-lifecycle.md),
+[screen-band results](validation/depth-bands.md),
+[scene depth benchmarks](validation/scene-depth.md) and
 [original cache measurements](validation/persistent.md).
 
 ## What it does
@@ -209,9 +211,14 @@ final image = renderer.render(
 SpriteStackGpuFrame(image: image);
 ```
 
-`initialize()` is asynchronous because `ShaderLibrary.fromAsset` is; after it
-resolves, `render()` is synchronous so it can be called straight from a ticker
-or painter. Each returned image is a fresh `ui.Image`; `SpriteStackGpuFrame`
+Await `initialize()` before rendering. Concurrent calls share the same work.
+If initialization fails, the next call retries. Call `dispose()` when the
+renderer is no longer needed. This discards pending initialization and ground
+texture uploads. If a widget can unmount while awaiting either operation,
+check that it is still mounted and owns the same renderer before drawing.
+
+`render()` runs synchronously and can be called from a ticker or painter.
+Each returned image is a fresh `ui.Image`. `SpriteStackGpuFrame`
 owns the ones it is given (paint, swap, dispose after the old frame is drawn,
 dispose the last on unmount), so nothing else needs to track them.
 

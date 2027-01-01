@@ -1,7 +1,8 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'slice_cut.dart';
@@ -145,6 +146,8 @@ class _SpriteStackWidgetState extends State<SpriteStackWidget>
   /// same stack shown in three widgets is only measured once.
   static final Expando<double> _heights = Expando<double>('projectedHeight');
 
+  static final _measuring = Expando<Future<double>>('pendingHeight');
+
   static final double _referenceSquash =
       SpriteStack.squashFor(SpriteStack.defaultPitch);
 
@@ -187,14 +190,13 @@ class _SpriteStackWidgetState extends State<SpriteStackWidget>
 
   void _syncTicker() {
     if (widget.spin == 0) {
-      _ticker?.dispose();
-      _ticker = null;
+      _ticker?.stop();
       return;
     }
-    if (_ticker != null) return;
+    if (_ticker?.isActive ?? false) return;
 
     _lastTick = Duration.zero;
-    _ticker = createTicker(_onTick)..start();
+    (_ticker ??= createTicker(_onTick)).start();
   }
 
   void _onTick(Duration elapsed) {
@@ -219,13 +221,22 @@ class _SpriteStackWidgetState extends State<SpriteStackWidget>
 
     final stack = widget.stack;
     try {
-      final height = await _measureBodyHeight(stack);
-      _heights[stack] = height;
+      final height = await (_measuring[stack] ??= _measureOnce(stack));
       if (!mounted || stack != widget.stack) return;
       setState(() => _bodyHeight = height);
     } catch (_) {
       // Measuring is an optimisation: if `toImage` is unavailable (some web
       // setups), the slice-box estimate below still centres the stack closely.
+    }
+  }
+
+  static Future<double> _measureOnce(SpriteStack stack) async {
+    try {
+      final height = await _measureBodyHeight(stack);
+      _heights[stack] = height;
+      return height;
+    } finally {
+      _measuring[stack] = null;
     }
   }
 
@@ -253,13 +264,22 @@ class _SpriteStackWidgetState extends State<SpriteStackWidget>
         shadow: SpriteStackShadowMode.none,
       );
       final picture = recorder.endRecording();
-      final image = await picture.toImage(side, side);
-      picture.dispose();
-      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      image.dispose();
+      final ui.Image image;
+      try {
+        image = await picture.toImage(side, side);
+      } finally {
+        picture.dispose();
+      }
+      final ByteData? data;
+      try {
+        data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      } finally {
+        image.dispose();
+      }
       if (data == null) continue;
 
-      final bytes = data.buffer.asUint8List();
+      final bytes =
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
       var top = side;
       for (var y = 0; y < top; y++) {
         final row = y * side * 4 + 3;

@@ -17,12 +17,15 @@ import 'sprite_stack_point.dart';
 /// canvas — use [SpriteStackScene.fitCamera].
 class SpriteStackCamera {
   SpriteStackCamera.orbit({
-    this.yaw = 0.6,
+    double yaw = 0.6,
     double pitch = 0.55,
-    this.distance = 900,
-    this.target = SpriteStackPoint.zero,
+    double distance = 900,
+    SpriteStackPoint target = SpriteStackPoint.zero,
     this.near = 1,
-  }) : _pitch = _clampPitch(pitch);
+  })  : _yaw = yaw,
+        _pitch = _clampPitch(pitch),
+        _distance = distance,
+        _target = target;
 
   /// Highest allowed pitch: just short of `pi / 2`.
   static const double maxPitch = math.pi / 2 - 0.001;
@@ -30,26 +33,55 @@ class SpriteStackCamera {
   static double _clampPitch(double value) =>
       value.clamp(0.0, maxPitch).toDouble();
 
-  /// Rotation around the vertical axis, in radians.
-  double yaw;
+  SpriteStackPoint? _cachedEye;
+  SpriteStackCameraBasis? _cachedBasis;
 
+  void _invalidate() {
+    _cachedEye = null;
+    _cachedBasis = null;
+  }
+
+  double _yaw;
   double _pitch;
+  double _distance;
+  SpriteStackPoint _target;
+
+  /// Rotation around the vertical axis, in radians.
+  double get yaw => _yaw;
+  set yaw(double value) {
+    if (_yaw != value) _invalidate();
+    _yaw = value;
+  }
 
   /// Distance from [target] to the camera, in world units.
-  double distance;
+  double get distance => _distance;
+  set distance(double value) {
+    if (_distance != value) _invalidate();
+    _distance = value;
+  }
 
   /// Point the camera looks at.
-  SpriteStackPoint target;
+  SpriteStackPoint get target => _target;
+  set target(SpriteStackPoint value) {
+    if (_target != value) _invalidate();
+    _target = value;
+  }
 
   /// Anything closer than this to the camera is clipped.
   final double near;
 
   /// Elevation above the ground plane, in radians (`0..pi / 2`).
   double get pitch => _pitch;
-  set pitch(double value) => _pitch = _clampPitch(value);
+  set pitch(double value) {
+    value = _clampPitch(value);
+    if (_pitch != value) _invalidate();
+    _pitch = value;
+  }
 
   /// Camera position in world space.
-  SpriteStackPoint get eye {
+  SpriteStackPoint get eye => _cachedEye ??= _computeEye();
+
+  SpriteStackPoint _computeEye() {
     final cosPitch = math.cos(_pitch);
     return SpriteStackPoint(
       target.x + distance * math.sin(yaw) * cosPitch,
@@ -58,8 +90,10 @@ class SpriteStackCamera {
     );
   }
 
-  /// Orthonormal camera basis, recomputed from [eye], [target] and [pitch].
-  SpriteStackCameraBasis get basis {
+  /// Orthonormal camera basis, reused until the orbit changes.
+  SpriteStackCameraBasis get basis => _cachedBasis ??= _computeBasis();
+
+  SpriteStackCameraBasis _computeBasis() {
     final eye = this.eye;
     final forward = (target - eye).normalized;
     var right = forward.cross(const SpriteStackPoint(0, 0, 1));
@@ -101,12 +135,17 @@ class SpriteStackCameraBasis {
   /// Unit vector pointing up on screen.
   final SpriteStackPoint up;
 
+  double _coordinate(SpriteStackPoint point, SpriteStackPoint axis) =>
+      (point.x - eye.x) * axis.x +
+      (point.y - eye.y) * axis.y +
+      (point.z - eye.z) * axis.z;
+
   /// Camera-space depth of [point]: smaller is closer, negative is behind.
-  double depthOf(SpriteStackPoint point) => (point - eye).dot(forward);
+  double depthOf(SpriteStackPoint point) => _coordinate(point, forward);
 
   /// Camera-space horizontal coordinate of [point].
-  double horizontalOf(SpriteStackPoint point) => (point - eye).dot(right);
+  double horizontalOf(SpriteStackPoint point) => _coordinate(point, right);
 
   /// Camera-space vertical coordinate of [point].
-  double verticalOf(SpriteStackPoint point) => (point - eye).dot(up);
+  double verticalOf(SpriteStackPoint point) => _coordinate(point, up);
 }

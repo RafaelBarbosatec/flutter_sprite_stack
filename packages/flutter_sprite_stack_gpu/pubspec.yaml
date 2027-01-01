@@ -2,7 +2,7 @@ name: flutter_sprite_stack_gpu
 description: >-
   GPU sprite stacking for Flutter with instancing, depth, shadows and pixel-art
   rendering on native Impeller and WebGL2 browsers.
-version: 0.20.0
+version: 0.21.0
 documentation: https://docs.page/RafaelBarbosatec/flutter_sprite_stack/guide/gpu
 homepage: https://github.com/RafaelBarbosatec/flutter_sprite_stack
 repository: https://github.com/RafaelBarbosatec/flutter_sprite_stack

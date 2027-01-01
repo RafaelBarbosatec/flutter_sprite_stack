@@ -1,3 +1,20 @@
+## 0.21.0 — 2027-01-01
+
+**Translucent scene shadows no longer flicker where they overlap.** Ground
+shadows keep their depth test against the floor but stop writing depth, so one
+shadow can neither reject another (coplanar quads interpolate depth through
+different triangles, and rounding used to clip a corner of the second one) nor
+hide a prop standing behind it. Flat `render()` draws keep writing depth, and
+with it their explicit depth bands.
+
+- Allow retries after initialization failures. Disposing a renderer now
+  invalidates pending initialization and ground texture reads. Concurrent
+  requests for the same ground image share one upload.
+- Grow the four-target ring one frame at a time after a resize and release
+  partially allocated textures if creation or upload fails.
+- Reuse depth planes across equivalent projections. Clearing a slice batch
+  resets the active scene depth even after an interrupted draw.
+
 ## 0.20.0
 
 - **Web support:** render in WebGL2 browsers with the same scene and flat

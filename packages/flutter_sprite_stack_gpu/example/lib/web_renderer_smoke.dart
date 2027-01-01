@@ -71,6 +71,24 @@ Future<void> _exerciseRenderer() async {
   );
   final images = <ui.Image>[];
   try {
+    // Disposal cancels pending work without repopulating the renderer.
+    final staleInit = renderer.initialize();
+    _expectEqual(identical(staleInit, renderer.initialize()), true);
+    final staleGround = renderer.prepareGroundTexture(atlas.image);
+    renderer.dispose();
+    await Future.wait([staleInit, staleGround]);
+    _expectEqual(renderer.isInitialized, false);
+    _expectEqual(renderer.hasGroundTexture(atlas.image), false);
+
+    await renderer.initialize();
+    final ground = renderer.prepareGroundTexture(atlas.image);
+    _expectEqual(
+        identical(ground, renderer.prepareGroundTexture(atlas.image)), true);
+    await ground;
+    _expectEqual(renderer.hasGroundTexture(atlas.image), true);
+    renderer.dispose();
+    renderer.dispose();
+    _expectEqual(renderer.hasGroundTexture(atlas.image), false);
     await renderer.initialize();
 
     final draws = [
@@ -248,6 +266,47 @@ Future<void> _exerciseRenderer() async {
     images.add(sceneImage);
     _expectEqual(renderer.lastSceneStats.drawn, 1);
     _expectEqual(sceneImage.width, 64);
+
+    // Two 50% black footprints over white should leave 25% white across
+    // the entire intersection, regardless of triangle interpolation or order.
+    final shadowScene = SpriteStackScene(
+      camera: SpriteStackCamera.orbit(distance: 300),
+      shadowOffset: ui.Offset.zero,
+      objects: [
+        for (final x in [-0.4, 0.4])
+          SpriteStackSceneObject(
+            stack: background,
+            position: SpriteStackPoint(x, 0, 0),
+            shadow: SpriteStackShadowMode.only,
+            shadowColor: const ui.Color(0x80000000),
+            yaw: x,
+          ),
+      ],
+    );
+    for (var step = 0; step < 12; step++) {
+      shadowScene.camera.yaw = step * math.pi / 6;
+      shadowScene.zoom = 8 + step % 3 * 2.0;
+      final frame = renderer.renderScene(
+        scene: shadowScene,
+        width: 64,
+        height: 64,
+        clearColor: const ui.Color(0xFFFFFFFF),
+      );
+      try {
+        final rgba = await _pixels(frame);
+        for (var y = 30; y < 34; y++) {
+          for (var x = 30; x < 34; x++) {
+            final value = rgba.getUint8((y * 64 + x) * 4);
+            if ((value - 63).abs() > 2) {
+              throw StateError(
+                  'Shadow overlap at ($x, $y), step $step: $value');
+            }
+          }
+        }
+      } finally {
+        frame.dispose();
+      }
+    }
 
     // The front outline must still cover the rear body after the 8-bit
     // stencil reference wraps. Extra opaque props share a distant footprint.
