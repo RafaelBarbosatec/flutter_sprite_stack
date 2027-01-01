@@ -4,6 +4,11 @@
   changes. Scene zoom still takes effect immediately.
 - Reduce temporary allocations in camera coordinates and depth sorting for
   Canvas and GPU scenes. Preserve the existing overlap and tie-breaking rules.
+- Partition large depth sorts into horizontal screen bands to skip distant
+  pairs. Small or vertically dense scenes keep the single sweep.
+- Fix restarting spin after pausing a `SpriteStackWidget`. Widgets showing
+  the same stack share pending measurements and release temporary images
+  even if pixel readback fails.
 
 ## 0.22.0 — 2026-12-29
 

@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,8 +68,9 @@ Future<Uint8List> _capture(WidgetTester tester, GlobalKey key) async {
 }
 
 Widget _host(GlobalKey key, Widget child) {
-  return MaterialApp(
-    home: Center(
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: Center(
       child: RepaintBoundary(
         key: key,
         child: SizedBox(width: 200, height: 200, child: child),
@@ -147,6 +148,37 @@ void main() {
     final after = await _capture(tester, still);
 
     expect(before, equals(after), reason: 'a still stack should not change');
+  });
+
+  testWidgets('spin can pause and resume on the same widget state',
+      (tester) async {
+    final image = await tester.runAsync(() => _notchedStrip());
+    final stack = SpriteStack.fromImage(image!, sliceCount: 8);
+    addTearDown(stack.dispose);
+    final key = GlobalKey();
+    Future<void> spin(double speed) async {
+      await tester.pumpWidget(_host(
+          key,
+          SpriteStackWidget(
+            stack: stack,
+            scale: 4,
+            spin: speed,
+            shadow: SpriteStackShadowMode.none,
+          )));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    }
+
+    await spin(2);
+    await tester.pump(const Duration(milliseconds: 300));
+    await spin(0);
+    final paused = await _capture(tester, key);
+    await tester.pump(const Duration(seconds: 1));
+    expect(await _capture(tester, key), equals(paused));
+    await spin(2);
+    expect(await _capture(tester, key), equals(paused));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await _capture(tester, key), isNot(equals(paused)));
   });
 
   testWidgets('center: false keeps the natural bottom anchor', (tester) async {

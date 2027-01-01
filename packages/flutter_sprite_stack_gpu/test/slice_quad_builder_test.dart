@@ -138,6 +138,46 @@ void main() {
     expect(draw(60), second.shift(const ui.Offset(-20, 0)));
   });
 
+  test('clear drops interrupted scene state but keeps equivalent camera planes',
+      () async {
+    final stack = await _frameStack();
+    final atlas = await SpriteStackAtlas.pack([stack]);
+    addTearDown(() {
+      atlas.dispose();
+      stack.dispose();
+    });
+    final camera = SpriteStackCamera.orbit(distance: 100);
+    const position = ui.Offset(50, 50);
+    final batch = instanceBatch(atlas, GpuPixelArt.soft)
+      ..setSceneDepth(_CountingProjection(camera, 1))
+      ..addStack(stack, position: position);
+    final first = Float32List.fromList(batch.vertices);
+    batch
+      ..clear()
+      ..addStack(stack, position: position);
+    final flat = instanceBatch(atlas, GpuPixelArt.soft)
+      ..addStack(stack, position: position);
+    expect(batch.vertices, orderedEquals(flat.vertices));
+    expect(batch.vertices, isNot(orderedEquals(first)));
+
+    final equivalent = _CountingProjection(camera, 1);
+    batch
+      ..clear()
+      ..setSceneDepth(equivalent)
+      ..addStack(stack, position: position);
+    expect(batch.vertices, orderedEquals(first));
+    expect(equivalent.calls, 0);
+
+    camera.pitch += 0.1;
+    final moved = _CountingProjection(camera, 1);
+    batch
+      ..clear()
+      ..setSceneDepth(moved)
+      ..addStack(stack, position: position);
+    expect(moved.calls, stack.sliceCount);
+    expect(batch.vertices, isNot(orderedEquals(first)));
+  });
+
   test('repeated heights share planes until depth inputs or zoom change',
       () async {
     final stack = await _frameStack();

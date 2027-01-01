@@ -170,7 +170,11 @@ class SliceQuadBatch {
     if (projection == null) return;
     // Each scene submission owns an immutable camera projection.
     if (!identical(projection, _planeCamera)) {
-      _planes.fillRange(0, _planes.length, null);
+      // Fresh projections often describe the same camera. Each slot also
+      // checks world height, normalization and bias below.
+      if (_planeCamera?.planeKey != projection.planeKey) {
+        _planes.fillRange(0, _planes.length, null);
+      }
       _planeCamera = projection;
     }
     final worldZ = _baseZ + z * _zScale;
@@ -322,6 +326,8 @@ class SliceQuadBatch {
 
   /// Forgets everything written so far, keeping the backing buffer.
   void clear() {
+    // An interrupted scene draw may not have restored flat draw state.
+    if (_sceneDepth != null) setSceneDepth(null);
     _history?.advance();
     _corner = 0;
     _length = 0;

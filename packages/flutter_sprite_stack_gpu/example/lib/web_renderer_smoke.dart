@@ -71,6 +71,24 @@ Future<void> _exerciseRenderer() async {
   );
   final images = <ui.Image>[];
   try {
+    // Disposal cancels pending work without repopulating the renderer.
+    final staleInit = renderer.initialize();
+    _expectEqual(identical(staleInit, renderer.initialize()), true);
+    final staleGround = renderer.prepareGroundTexture(atlas.image);
+    renderer.dispose();
+    await Future.wait([staleInit, staleGround]);
+    _expectEqual(renderer.isInitialized, false);
+    _expectEqual(renderer.hasGroundTexture(atlas.image), false);
+
+    await renderer.initialize();
+    final ground = renderer.prepareGroundTexture(atlas.image);
+    _expectEqual(
+        identical(ground, renderer.prepareGroundTexture(atlas.image)), true);
+    await ground;
+    _expectEqual(renderer.hasGroundTexture(atlas.image), true);
+    renderer.dispose();
+    renderer.dispose();
+    _expectEqual(renderer.hasGroundTexture(atlas.image), false);
     await renderer.initialize();
 
     final draws = [
