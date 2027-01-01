@@ -3653,8 +3653,8 @@ void sortSpriteStackDepth<T>(
   final byLeft = List<int>.generate(n, (i) => i)
     ..sort((a, b) =>
         projections[a].bounds.left.compareTo(projections[b].bounds.left));
-  final next = List<List<int>>.generate(n, (_) => <int>[]);
-  final incoming = List<int>.filled(n, 0);
+  final next = List<List<int>?>.filled(n, null);
+  final incoming = Int32List(n);
   var constraints = 0;
   for (var a = 0; a < n; a++) {
     final i = byLeft[a];
@@ -3676,7 +3676,7 @@ void sortSpriteStackDepth<T>(
       if (order == 0) continue;
       final far = order < 0 ? i : j;
       final near = order < 0 ? j : i;
-      next[far].add(near);
+      (next[far] ??= <int>[]).add(near);
       incoming[near]++;
       constraints++;
     }
@@ -3685,18 +3685,25 @@ void sortSpriteStackDepth<T>(
 
   // Original indices are the centre-depth priority for unconstrained entries.
   final ready = SplayTreeSet<int>();
-  final remaining = SplayTreeSet<int>.from(List<int>.generate(n, (i) => i));
+  // Negative counts mark emitted entries. On cycles, take the smallest
+  // remaining index, advancing the cursor at most n times across the sort.
+  var firstRemaining = 0;
   for (var i = 0; i < n; i++) {
     if (incoming[i] == 0) ready.add(i);
   }
-  final result = <T>[];
-  while (remaining.isNotEmpty) {
-    final i = ready.isNotEmpty ? ready.first : remaining.first;
+  final result = List<T>.filled(n, entries.first);
+  for (var k = 0; k < n; k++) {
+    while (incoming[firstRemaining] < 0) {
+      firstRemaining++;
+    }
+    final i = ready.isNotEmpty ? ready.first : firstRemaining;
     ready.remove(i);
-    remaining.remove(i);
-    result.add(entries[i]);
-    for (final j in next[i]) {
-      if (!remaining.contains(j)) continue;
+    incoming[i] = -1;
+    result[k] = entries[i];
+    final edges = next[i];
+    if (edges == null) continue;
+    for (final j in edges) {
+      if (incoming[j] < 0) continue;
       incoming[j]--;
       if (incoming[j] == 0) ready.add(j);
     }
@@ -3744,7 +3751,14 @@ class _DepthBox {
   /// Negative means this box is farther, positive means it is nearer.
   int compareFrom(_DepthBox other, SpriteStackPoint eye) {
     var order = 0;
-    for (final axis in [xAxis, yAxis, other.xAxis, other.yAxis, zAxis]) {
+    for (var i = 0; i < 5; i++) {
+      final axis = switch (i) {
+        0 => xAxis,
+        1 => yAxis,
+        2 => other.xAxis,
+        3 => other.yAxis,
+        _ => zAxis,
+      };
       final a = center.dot(axis), b = other.center.dot(axis);
       final ra = radiusOn(axis), rb = other.radiusOn(axis);
       const epsilon = 1e-6;

@@ -1,3 +1,10 @@
+## Unreleased
+
+- Reuse the camera eye and basis until yaw, clamped pitch, distance or target
+  changes. Scene zoom still takes effect immediately.
+- Reduce temporary allocations in camera coordinates and depth sorting for
+  Canvas and GPU scenes. Preserve the existing overlap and tie-breaking rules.
+
 ## 0.22.0 — 2026-12-29
 
 **Depth order now follows the props' world boxes**, and **`objectAt` picks by the
