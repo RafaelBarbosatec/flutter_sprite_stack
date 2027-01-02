@@ -8,12 +8,16 @@ import 'package:flutter_sprite_stack/flutter_sprite_stack.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 
 import 'orbit.dart';
+import 'walk.dart';
 
 class Village {
   final scene = SpriteStackScene(
     camera: SpriteStackCamera.orbit(distance: 300000),
     shadowOffset: const Offset(-4, 3),
   );
+  late final Walk walk;
+  late final SpriteStackSceneObject nina;
+  late final SpriteStackSceneCutout window;
   final models = <String, SpriteStack>{};
   SpriteStackAtlas? atlas;
   SpriteStackGpuRenderer? renderer;
@@ -41,6 +45,27 @@ class Village {
         sliceCount: data['stacks'][id]['slices'],
       );
     }
+    walk = Walk(Paths(data['objects']));
+    final traveler = await SpriteStack.load(
+      'assets/nina.png',
+      sliceCount: 36,
+      frameCount: 9,
+    );
+    models['nina'] = traveler;
+    nina = SpriteStackSceneObject(
+      stack: traveler,
+      scale: .68,
+      outline: false,
+      pixelSnap: false,
+      shadowAnchor: SpriteStackShadowAnchor.ground,
+      shadowColor: const Color(0x80321d32),
+    );
+    window = SpriteStackSceneCutout(
+      subject: nina,
+      subjectHeight: 12,
+      style: SpriteStackCutoutStyle.pixel,
+      feather: .38,
+    );
     final stacks = models.values.toList();
     final packed = await SpriteStackAtlas.pack(stacks, maxWidth: 4096);
     atlas = packed;
@@ -73,11 +98,39 @@ class Village {
   }
 
   ui.Image render(Orbit orbit, Size size) {
-    scene.camera
-      ..yaw = orbit.yaw
-      ..pitch = orbit.pitch
-      ..target = SpriteStackPoint(orbit.target.dx, orbit.target.dy, 0);
-    scene.zoom = orbit.scale(size);
+    if (walk.active) {
+      if (scene.cutout == null) {
+        scene.objects.add(nina);
+        scene.cutout = window;
+      }
+      final focus = walk.target(size);
+      scene.camera
+        ..yaw = walk.yaw
+        ..pitch = walk.pitch
+        ..target = SpriteStackPoint(focus.dx, focus.dy, 0);
+      scene.zoom = walk.scale(size);
+      window
+        ..radius = 22 * scene.zoom
+        ..pixelSize = max(2.0, (nina.scale * scene.zoom).roundToDouble());
+      nina
+        ..position = SpriteStackPoint(
+          walk.position.dx,
+          walk.position.dy,
+          walk.height,
+        )
+        ..frame = walk.frame
+        ..yaw = pi + walk.heading;
+    } else {
+      if (scene.cutout != null) {
+        scene.cutout = null;
+        scene.objects.remove(nina);
+      }
+      scene.camera
+        ..yaw = orbit.yaw
+        ..pitch = orbit.pitch
+        ..target = SpriteStackPoint(orbit.target.dx, orbit.target.dy, 0);
+      scene.zoom = orbit.scale(size);
+    }
     return renderer!.renderScene(
       scene: scene,
       width: size.width.toInt(),

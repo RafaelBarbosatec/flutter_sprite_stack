@@ -76,6 +76,8 @@ props=[p for p in props if p['stack'] in ('train','platform','station') or
 for i in range(6):
     for j in range(4):
         add('oak' if j<3 else 'pot',155+i*14+j*8,465+i*4-j*4,.31 if j<3 else .73)
+# The animated traveler is packed separately and shared across all views.
+import traveler  # noqa: F401
 plan=dict(canvas=dict(width=1152,height=768),camera=dict(yaw=0,pitch=pi/6,distance=300000,zoom=1.5),stacks=stacks,objects=props,atlas=dict(maxSide=4096,padding=1))
 with open('assets/village.json','w') as out: json.dump(plan,out,indent=1)
 

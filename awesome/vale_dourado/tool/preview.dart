@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vale_dourado/main.dart';
 import 'package:vale_dourado/orbit.dart';
@@ -28,6 +29,22 @@ Future<void> main() async {
 
   for (int i = 0; i < 100 && orbit.dirty; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  if (const bool.fromEnvironment('WALK')) {
+    final box =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final size = box.size;
+    void send(PointerEvent e) => GestureBinding.instance.handlePointerEvent(e);
+    final start = Offset(size.width / 2 + 20, size.height - 32);
+    send(PointerDownEvent(pointer: 1, position: start));
+    send(PointerUpEvent(pointer: 1, position: start));
+    await shot('nina');
+    final pad = Offset(38, size.height - 80);
+    send(PointerDownEvent(pointer: 2, position: pad));
+    await shot('step');
+    send(PointerUpEvent(pointer: 2, position: pad));
+    await shot('rest');
+    exit(0);
   }
   await shot('valley');
   for (int i = 0; i < 96; i++) {

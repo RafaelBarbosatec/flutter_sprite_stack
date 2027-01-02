@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_sprite_stack_gpu/flutter_sprite_stack_gpu.dart';
 
+import 'controls.dart';
 import 'orbit.dart';
 import 'village.dart';
 
@@ -34,7 +35,8 @@ class Viewer extends StatefulWidget {
   State<Viewer> createState() => _ViewerState();
 }
 
-class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
+class _ViewerState extends State<Viewer>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   Orbit get orbit => widget.orbit;
   Village? village;
   late final Ticker ticker;
@@ -44,9 +46,61 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   double pinch = 1;
   ui.Image? frame;
   bool controls = true;
+  bool get walking => village?.walk.active ?? false;
+  void changed() => orbit.dirty = true;
+  void toggle() {
+    if (village == null) return;
+    final walk = village!.walk;
+    walk.stop();
+    walk.active = !walk.active;
+    orbit.playing = false;
+    controls = true;
+    changed();
+  }
+
+  void home() {
+    if (walking) {
+      final w = village!.walk;
+      w.yaw = w.heading;
+      w.zoom = 1;
+      w.pitch = .56;
+      changed();
+    } else {
+      orbit.reset();
+    }
+  }
+
+  void magnify(double factor) {
+    if (walking) {
+      village!.walk.magnify(factor);
+      changed();
+    } else {
+      orbit.magnify(factor);
+    }
+  }
+
+  bool key(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.keyE ||
+            (event.logicalKey == LogicalKeyboardKey.escape && walking))) {
+      toggle();
+      return true;
+    }
+    if (walking) changed();
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    village?.walk.stop();
+    changed();
+  }
+
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(key);
+    WidgetsBinding.instance.addObserver(this);
     ticker = createTicker(tick);
     load();
   }
@@ -73,11 +127,30 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   }
 
   void tick(Duration elapsed) {
-    final dt = ((elapsed - (previous ?? elapsed)).inMicroseconds / 1e6).clamp(
-      0,
-      .05,
-    );
+    final dt = ((elapsed - (previous ?? elapsed)).inMicroseconds / 1e6)
+        .clamp(0.0, .05)
+        .toDouble();
     previous = elapsed;
+    if (walking) {
+      final w = village!.walk;
+      final kb = HardwareKeyboard.instance;
+      double down(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
+          kb.isLogicalKeyPressed(a) || kb.isLogicalKeyPressed(b) ? 1 : 0;
+      final direction = Offset(
+        down(LogicalKeyboardKey.keyD, LogicalKeyboardKey.arrowRight) -
+            down(LogicalKeyboardKey.keyA, LogicalKeyboardKey.arrowLeft),
+        down(LogicalKeyboardKey.keyS, LogicalKeyboardKey.arrowDown) -
+            down(LogicalKeyboardKey.keyW, LogicalKeyboardKey.arrowUp),
+      );
+      if (direction != Offset.zero ||
+          w.stick != Offset.zero ||
+          w.settling ||
+          w.frame != 0 ||
+          orbit.dirty) {
+        w.tick(dt, direction, kb.isShiftPressed);
+        changed();
+      }
+    }
     if (view.isEmpty || (!orbit.dirty && !orbit.playing)) return;
     if (orbit.playing) orbit.yaw += dt * .22;
     orbit.dirty = false;
@@ -92,6 +165,8 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(key);
+    WidgetsBinding.instance.removeObserver(this);
     ticker.dispose();
     village?.dispose();
     super.dispose();
@@ -142,20 +217,26 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
             Listener(
               onPointerSignal: (event) {
                 if (event is PointerScrollEvent) {
-                  orbit.magnify(exp(-event.scrollDelta.dy * .0016));
+                  magnify(exp(-event.scrollDelta.dy * .0016));
                 }
               },
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => controls = !controls),
-                onDoubleTap: orbit.reset,
+                onTap: walking
+                    ? null
+                    : () => setState(() => controls = !controls),
+                onDoubleTap: home,
                 onScaleStart: (_) {
                   pinch = 1;
                 },
                 onScaleUpdate: (d) {
                   if (d.scale <= 0) return;
-                  orbit.magnify(d.scale / pinch);
+                  magnify(d.scale / pinch);
                   pinch = d.scale;
+                  if (walking) {
+                    village!.walk.look(d.focalPointDelta, screen);
+                    return;
+                  }
                   orbit.drag(
                     d.focalPointDelta,
                     screen,
@@ -177,10 +258,13 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
                 ),
               ),
             ),
+            if (walking) WalkPad(walk: village!.walk, changed: changed),
             if (controls)
               SafeArea(
                 child: Align(
-                  alignment: Alignment.bottomCenter,
+                  alignment: walking
+                      ? Alignment.topCenter
+                      : Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: FittedBox(
@@ -198,40 +282,50 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             button(
-                              'Voltar à vista inicial',
+                              walking
+                                  ? 'Centralizar câmera'
+                                  : 'Voltar à vista inicial',
                               Icons.home_rounded,
-                              orbit.reset,
+                              home,
                             ),
-                            button(
-                              'Afastar',
-                              Icons.remove,
-                              () => orbit.magnify(.83),
-                            ),
+                            button('Afastar', Icons.remove, () => magnify(.83)),
                             button(
                               'Aproximar',
                               Icons.add,
-                              () => orbit.magnify(1 / .83),
+                              () => magnify(1 / .83),
                             ),
                             button(
-                              'Mover a câmera',
-                              Icons.pan_tool_alt_outlined,
-                              () {
-                                orbit.moving = !orbit.moving;
-                                orbit.dirty = true;
-                              },
-                              orbit.moving,
+                              walking
+                                  ? 'Voltar à órbita (E)'
+                                  : 'Explorar a pé (E)',
+                              walking
+                                  ? Icons.public
+                                  : Icons.directions_walk_rounded,
+                              toggle,
+                              true,
                             ),
-                            button(
-                              'Órbita automática',
-                              orbit.playing
-                                  ? Icons.pause
-                                  : Icons.play_arrow_rounded,
-                              () {
-                                orbit.playing = !orbit.playing;
-                                orbit.dirty = true;
-                              },
-                              orbit.playing,
-                            ),
+                            if (!walking)
+                              button(
+                                'Mover a câmera',
+                                Icons.pan_tool_alt_outlined,
+                                () {
+                                  orbit.moving = !orbit.moving;
+                                  orbit.dirty = true;
+                                },
+                                orbit.moving,
+                              ),
+                            if (!walking)
+                              button(
+                                'Órbita automática',
+                                orbit.playing
+                                    ? Icons.pause
+                                    : Icons.play_arrow_rounded,
+                                () {
+                                  orbit.playing = !orbit.playing;
+                                  orbit.dirty = true;
+                                },
+                                orbit.playing,
+                              ),
                           ],
                         ),
                       ),

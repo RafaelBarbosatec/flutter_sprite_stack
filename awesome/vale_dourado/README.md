@@ -43,7 +43,28 @@ git ls-files 'vale-dourado/assets/packages/flutter_sprite_stack_gpu/flutter_scen
 git ls-files 'vale-dourado/assets/packages/flutter_sprite_stack_gpu/flutter_scene_generated/opengl_es/*.shaderbundle'
 ```
 
-## Explorar a cena
+## Explorar a pé
+
+Na barra inferior, toque no ícone de caminhada ou aperte **E**. Nina, a cartógrafa, começa na praça da estação. Para chegar à ponte, saia pela esquerda entre o banco e o guarda-sol e siga a trilha de terra em direção ao rio.
+
+![Nina na praça da estação](preview/nina.png)
+
+| Ação | Toque ou mouse | Teclado |
+| --- | --- | --- |
+| Caminhar | Analógico esquerdo | WASD ou setas |
+| Correr | Segurar o botão de corrida enquanto anda | Segurar Shift |
+| Olhar em volta | Arrastar a cena | |
+| Zoom | Pinça, roda do mouse ou + e − | |
+| Centralizar atrás de Nina | Casa ou toque duplo | |
+| Voltar ao diorama | Globo | E ou Esc |
+
+A câmera acompanha as curvas e mantém espaço à frente de Nina. Para mudar de direção enquanto anda, arraste a cena. Ao alternar os modos, cada um mantém sua posição durante a sessão.
+
+A [personagem](tool/traveler.py) tem 36 cortes por pose, uma pose parada e oito de caminhada. Cada passada acompanha a distância percorrida. A [simulação](lib/walk.dart) usa colisões simplificadas com as construções, troncos, objetos da praça, rio e margens. A ponte permite a travessia e acompanha o arco do tablado. O recorte pixelado (`SpriteStackCutoutStyle.pixel`) mantém Nina visível atrás dos obstáculos. O tamanho dos pixels acompanha o zoom.
+
+Para capturar o passeio no Linux, execute `flutter run -d linux --enable-flutter-gpu --dart-define=WALK=true -t tool/preview.dart`.
+
+## Explorar em órbita
 
 | Gesto ou botão | Ação |
 | --- | --- |
