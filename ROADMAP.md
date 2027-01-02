@@ -159,9 +159,10 @@ trees, and the camera keeps the character readable from any orbit angle.
 - A GPU renderer in this package. The scene calls `SpriteStack.render` per
   prop and stays CPU/Canvas so it runs everywhere (web included). The
   `flutter_gpu` path lives in `packages/flutter_sprite_stack_gpu` (0.x,
-  experimental, mobile/desktop only) and reads its geometry from the core —
+  native and WebGL2) and reads its geometry from the core —
   see [docs/strategy/core-and-gpu.md](docs/strategy/core-and-gpu.md).
 - Dynamic lighting and real-time shadows beyond the baked slice shading and the
-  flat ground shadow.
+  flat ground shadow in the CPU renderer. See the separate
+  [GPU lighting proposal](docs/strategy/gpu-lighting.md).
 - Physics beyond walking on the ground plane.
 - Multiplayer/networking.

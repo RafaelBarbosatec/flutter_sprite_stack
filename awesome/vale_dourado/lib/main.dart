@@ -60,10 +60,7 @@ class _ViewerState extends State<Viewer>
 
   void home() {
     if (walking) {
-      final w = village!.walk;
-      w.yaw = w.heading;
-      w.zoom = 1;
-      w.pitch = .56;
+      village!.walk.recenter();
       changed();
     } else {
       orbit.reset();
@@ -84,6 +81,12 @@ class _ViewerState extends State<Viewer>
         (event.logicalKey == LogicalKeyboardKey.keyE ||
             (event.logicalKey == LogicalKeyboardKey.escape && walking))) {
       toggle();
+      return true;
+    }
+    if (walking &&
+        event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyC) {
+      home();
       return true;
     }
     if (walking) changed();
@@ -143,7 +146,7 @@ class _ViewerState extends State<Viewer>
             down(LogicalKeyboardKey.keyW, LogicalKeyboardKey.arrowUp),
       );
       if (direction != Offset.zero ||
-          w.stick != Offset.zero ||
+          w.stickActive ||
           w.settling ||
           w.frame != 0 ||
           orbit.dirty) {
@@ -234,6 +237,7 @@ class _ViewerState extends State<Viewer>
                   magnify(d.scale / pinch);
                   pinch = d.scale;
                   if (walking) {
+                    if (d.pointerCount > 1) return;
                     village!.walk.look(d.focalPointDelta, screen);
                     return;
                   }
@@ -283,9 +287,11 @@ class _ViewerState extends State<Viewer>
                           children: [
                             button(
                               walking
-                                  ? 'Centralizar câmera'
+                                  ? 'Atrás da Nina (C)'
                                   : 'Voltar à vista inicial',
-                              Icons.home_rounded,
+                              walking
+                                  ? Icons.center_focus_strong
+                                  : Icons.home_rounded,
                               home,
                             ),
                             button('Afastar', Icons.remove, () => magnify(.83)),

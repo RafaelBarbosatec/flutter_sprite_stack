@@ -1,9 +1,22 @@
 # Roadmap — `flutter_sprite_stack_gpu`
 
-Where the GPU renderer goes next, in build order. The input is the proposal in
-[Proposta_Evolucao_flutter_sprite_stack_gpu.md](Proposta_Evolucao_flutter_sprite_stack_gpu.md);
-it was audited against the code (0.9.x) and the items the code already covers
-are not repeated here — the adjustments are noted inline.
+## Next priorities from 0.21.0
+
+The [performance, lighting and shadow plan](../../docs/strategy/gpu-lighting.md)
+covers the current experiments, measurement gates and the Vale Dourado demo.
+It supersedes older priorities below where they differ.
+
+1. Reproduce zoom and orbit costs on real devices. Evaluate Flutter Scene
+   and Scene Core 0.25.4 together in an isolated compatibility change.
+2. Measure conservative spatial culling, then camera-independent slice data.
+   Keep partial uploads experimental.
+3. Prototype offline volume normals, optional directional lighting and stable
+   projected ground shadows. Measure each separately against the unlit path.
+4. Evaluate emissive windows and bounded local lights before inter-object
+   shadows. Keep the existing footprint shadow available.
+
+The historical benchmarks and the original
+[proposal](Proposta_Evolucao_flutter_sprite_stack_gpu.md) remain below for context.
 
 Guiding constraint: this is a **2.5D sprite-stack renderer**, not an engine.
 The scene model, gameplay helpers and everything both renderers share live in
@@ -19,7 +32,7 @@ enabled by default. Android timings were not supplied. See the
 [instancing comparison](validation/instancing.md) and the
 [persistence and effects report](validation/persistent.md).
 
-## Where we are (0.10.0)
+## Historical baseline (0.10.0)
 
 - **Flat path** — `render(draws:)`: one atlas, one pass, groups, sockets,
   `StackMotion`, `SliceCut`, `roll`, frames, outline, shadow.
@@ -41,7 +54,7 @@ enabled by default. Android timings were not supplied. See the
   `ui.Image` handle; the bench numbers below lack the device / Flutter / GPU
   versions and the live fps + `cpu X ms` footer.
 
-## Measure first
+## Historical measurements and open device checks
 
 No optimisation lands without a before/after on a device.
 
@@ -311,9 +324,8 @@ running through it.
   in `example/sprites/*` and the skills; a visual tool is out of scope.
 - **A full engine**: ECS framework, physics engine, netcode. The core guides
   a character and collides boxes; that stays small.
-- **Dynamic lighting / normal maps** (proposal 3.5) and **skeletal
-  animation** — the sprite-stack look is baked shading and discrete frames;
-  neither is on the table before a concrete game asks for it.
+- **Skeletal animation** remains outside the current plan. The lighting
+  prototype uses existing discrete animation frames.
 - **A formal CPU/GPU renderer interface** (proposal 6): the core
   `SpriteStackScene` already is the shared model the GPU renderer consumes;
   a second backend is the only reason to abstract it.

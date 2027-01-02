@@ -70,6 +70,7 @@ class Village {
     final packed = await SpriteStackAtlas.pack(stacks, maxWidth: 4096);
     atlas = packed;
     renderer = SpriteStackGpuRenderer(
+      pixelArt: GpuPixelArt.soft,
       atlas: packed,
       footprints: SpriteStackFootprintAtlas.pack(stacks),
     );

@@ -25,6 +25,8 @@ void main() {
       w.tick(1 / 60, const Offset(-1, 0), false);
     }
     expect(w.position.dx, lessThan(160));
+    expect(w.yaw, 0);
+    w.recenter();
     for (int i = 0; i < 80; i++) {
       w.tick(1 / 60, Offset.zero, false);
     }
@@ -51,7 +53,8 @@ void main() {
     for (int i = 0; i < 90; i++) {
       w.tick(1 / 60, const Offset(1, 0), false);
     }
-    expect(w.yaw, closeTo(-pi / 2, .015));
+    expect(w.yaw, 0);
+    expect(w.heading, closeTo(-pi / 2, .015));
     expect(w.position.dx, greaterThan(Walk.spawn.dx + 50));
     expect(w.position.dy, closeTo(Walk.spawn.dy, .01));
     expect(w.frame, inInclusiveRange(1, 8));
@@ -64,7 +67,7 @@ void main() {
       final delta = w.target(size) - w.position;
       expect(
         delta.dy * w.scale(size) * sin(w.pitch),
-        closeTo(size.height * .19, .01),
+        closeTo(size.height * .12, .01),
       );
     }
     expect(paths.allows(const Offset(450, 0)), isFalse);
