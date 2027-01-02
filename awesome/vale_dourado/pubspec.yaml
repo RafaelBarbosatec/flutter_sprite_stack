@@ -1,0 +1,30 @@
+name: vale_dourado
+description: "Vale Dourado • Diorama ferroviário em Sprite Stack"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  flutter_sprite_stack:
+    path: ../..
+  flutter_sprite_stack_gpu:
+    path: ../../packages/flutter_sprite_stack_gpu
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
+
+dependency_overrides:
+  flutter_sprite_stack:
+    path: ../..
